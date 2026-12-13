@@ -55,6 +55,15 @@ pub fn cols_for(width: f32, min_w: f32, max_w: f32, gap: f32, max_cols: usize) -
     Cols { n, w: w.max(1.0), gap }
 }
 
+/// How many number boxes sit in a row: two in a side dock (as they always have), then as many as fit at `min_w` each, up to `max`. A bottom
+/// dock gets the whole set (X, Y, Width, Height, Turn, Slant) in one row.
+pub fn cells_per_row(width: f32, min_w: f32, gap: f32, max: usize) -> usize {
+    let fit = (((width + gap) / (min_w.max(1.0) + gap)).floor() as usize).max(2);
+    let n = fit.min(max.max(2));
+    // Five to a row leaves one stranded on the next: four and two look tidier.
+    if n == 5 { 4 } else { n }
+}
+
 /// Which column each section goes in. Sections stay in order, so a column is a run of neighbours; the split keeps the tallest column as
 /// short as it can be. `heights` are what each section needs (a guess is fine, a section that is always tall can say so).
 pub fn assign(heights: &[f32], n: usize) -> Vec<usize> {
@@ -254,6 +263,18 @@ mod tests {
         assert_eq!(n(520.0), 3);
         assert_eq!(n(560.0), 4);
         assert_eq!(n(1200.0), 4, "never more than there are ramps");
+    }
+
+    #[test]
+    fn number_boxes_go_two_to_a_row_in_a_side_dock_and_all_in_one_row_along_the_bottom() {
+        let n = |w: f32| cells_per_row(w, 120.0, 8.0, 6);
+        assert_eq!(n(190.0), 2, "a narrow side dock");
+        assert_eq!(n(440.0), 3);
+        assert_eq!(n(700.0), 4, "five would strand one");
+        assert_eq!(n(850.0), 6, "a bottom dock beside the right panels");
+        assert_eq!(n(900.0), 6, "never more than the set");
+        assert_eq!(n(1380.0), 6);
+        assert_eq!(n(40.0), 2, "never fewer than two");
     }
 
     #[test]

@@ -5,7 +5,7 @@
 use super::cmds::{EditCmd, InstanceField, NumChange};
 use super::commands::{picked_count, Queue};
 use super::state::EditState;
-use super::widgets::{chip, note, num_box, shown, two_cells, NumOut};
+use super::widgets::{chip, note, num_box, shown, NumOut};
 use crate::app::controls::Skin;
 use crate::app::dock::panel::{Panel, PanelCx};
 use crate::app::draw::clip::{selected_shapes, ToolCmd};
@@ -292,21 +292,22 @@ impl Panel for PositionPanel {
                 Body::Pixels => note(ui, s, "Position and size for selected pixels, in whole pixels of the art, comes with the pixel work. Shapes work here already."),
                 Body::Shapes(b) => {
                     ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-                    let (a, c) = two_cells(ui, s);
+                    let mut cells = super::widgets::Cells::new(ui, 6);
+                    let (a, c) = (cells.next(ui, s), cells.next(ui, s));
                     if let Some(o) = num_box(ui, s, Id::unique("num-x"), "X", &len(b.x), suffix, a, step, std::mem::take(&mut focus)) {
                         send(EditCmd::Number(NumChange::Move { x: Some(px(o)), y: None }));
                     }
                     if let Some(o) = num_box(ui, s, Id::unique("num-y"), "Y", &len(b.y), suffix, c, step, false) {
                         send(EditCmd::Number(NumChange::Move { x: None, y: Some(px(o)) }));
                     }
-                    let (a, c) = two_cells(ui, s);
+                    let (a, c) = (cells.next(ui, s), cells.next(ui, s));
                     if let Some(o) = num_box(ui, s, Id::unique("num-w"), "Width", &len(b.w), suffix, a, step, false) {
                         send(EditCmd::Number(NumChange::Size { w: Some(px(o)), h: None, keep }));
                     }
                     if let Some(o) = num_box(ui, s, Id::unique("num-h"), "Height", &len(b.h), suffix, c, step, false) {
                         send(EditCmd::Number(NumChange::Size { w: None, h: Some(px(o)), keep }));
                     }
-                    let (a, c) = two_cells(ui, s);
+                    let (a, c) = (cells.next(ui, s), cells.next(ui, s));
                     if let Some(o) = num_box(ui, s, Id::unique("num-turn"), "Turn by", "0", "\u{b0}", a, 1.0, false) {
                         send(EditCmd::Number(NumChange::Turn(plain(o))));
                     }
@@ -318,23 +319,24 @@ impl Panel for PositionPanel {
                 }
                 Body::Symbol(inst, b) => {
                     ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                    let mut cells = super::widgets::Cells::new(ui, 6);
                     let t = &inst["transform"];
                     let f = |k: &str, d: f64| t.get(k).and_then(Value::as_f64).unwrap_or(d);
-                    let (a, c) = two_cells(ui, s);
+                    let (a, c) = (cells.next(ui, s), cells.next(ui, s));
                     if let Some(o) = num_box(ui, s, Id::unique("inst-x"), "X", &len(f("x", 0.0)), suffix, a, step, std::mem::take(&mut focus)) {
                         send(EditCmd::Instance { field: InstanceField::X, value: px(o) });
                     }
                     if let Some(o) = num_box(ui, s, Id::unique("inst-y"), "Y", &len(f("y", 0.0)), suffix, c, step, false) {
                         send(EditCmd::Instance { field: InstanceField::Y, value: px(o) });
                     }
-                    let (a, c) = two_cells(ui, s);
+                    let (a, c) = (cells.next(ui, s), cells.next(ui, s));
                     if let Some(o) = num_box(ui, s, Id::unique("inst-sx"), "Width", &shown(f("scaleX", 1.0) * 100.0), "%", a, 1.0, false) {
                         send(EditCmd::Instance { field: InstanceField::ScaleX, value: plain(o) / 100.0 });
                     }
                     if let Some(o) = num_box(ui, s, Id::unique("inst-sy"), "Height", &shown(f("scaleY", 1.0) * 100.0), "%", c, 1.0, false) {
                         send(EditCmd::Instance { field: InstanceField::ScaleY, value: plain(o) / 100.0 });
                     }
-                    let (a, c) = two_cells(ui, s);
+                    let (a, c) = (cells.next(ui, s), cells.next(ui, s));
                     if let Some(o) = num_box(ui, s, Id::unique("inst-rot"), "Turn", &shown(f("rotation", 0.0)), "\u{b0}", a, 1.0, false) {
                         send(EditCmd::Instance { field: InstanceField::Rotation, value: plain(o) });
                     }

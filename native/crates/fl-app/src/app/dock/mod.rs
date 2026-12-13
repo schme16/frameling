@@ -11,6 +11,8 @@ pub mod drag;
 pub mod fit;
 pub mod floats;
 pub mod flow;
+#[cfg(test)]
+pub mod idcheck;
 pub mod info;
 pub mod lock;
 pub mod menus;

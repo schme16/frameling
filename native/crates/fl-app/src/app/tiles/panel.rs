@@ -296,8 +296,13 @@ impl Panel for TilesetPanel {
                         }
                         ui.add_space(8.0);
                     }
-                    // The bar: new, copy, draw, delete on the left, then tile mode and the size.
-                    ui.horizontal(|ui| {
+                    // The tiles at the left and what the picked one does (its parts, terrain) at the right, when the room is wide; the
+                    // tiles first and the parts under them when it is not.
+                    let mut two = crate::app::dock::flow::Two::new(ui, 460.0, 300.0, 300.0, 520.0);
+                    {
+                    let ui = two.left(ui);
+                    // The bar: new, copy, draw, delete on the left, then tile mode and the size (which drop to a second row in a narrow dock).
+                    ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing.x = 2.0;
                         if icon_button(ui, sk, icons, "tz-new", "plus", 30.0, "New tile", true, false) {
                             acts.push(Act::Run("tiles.new"));
@@ -406,16 +411,22 @@ impl Panel for TilesetPanel {
                             acts.push(Act::Run("tiles.addLayer"));
                         }
                     }
+                    }
                     if !tiles.is_empty() {
-                        ui.add_space(8.0);
-                        // The line above the picked tile's parts (`.tz-props`).
-                        let (lr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-                        ui.painter().rect_filled(lr, 0.0, pal.line);
-                        ui.add_space(8.0);
+                        let split = two.is_split();
+                        let ui = two.right(ui);
+                        if !split {
+                            ui.add_space(8.0);
+                            // The line above the picked tile's parts (`.tz-props`).
+                            let (lr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+                            ui.painter().rect_filled(lr, 0.0, pal.line);
+                            ui.add_space(8.0);
+                        }
                         let tile = find_tile(doc, if editing != 0 { editing } else { chosen });
                         self.props(ui, sk, icons, doc, blobs, ts, tile, &ui_state, &mut acts);
                         ui.add_space(6.0);
                     }
+                    two.finish(ui);
                 });
                 used = ui.min_rect().bottom() - top;
             });

@@ -27,6 +27,10 @@ What holds the app together, so a change can't quietly break it:
   shortcut set, every command has a name and a help topic, every topic a picture or clip in `native/help` in both
   themes, every file there is used, every `help:` link (and `#heading`) goes somewhere, every shortcut a topic names is
   real, and no topic is over 500 words.
+- **Widget ids used twice** (`crates/fl-app/src/app/dock/idcheck.rs`). In a debug build egui paints a red box and a fire line over
+  a widget whose id another one already used in the frame, which looks like a broken overlay. `idcheck::clashes` reads those
+  warnings back out of a frame's shapes, so a test that draws a panel in each of its states (the Symbol and motion panel has one)
+  fails on a doubled id. A source scan in the same file fails when a file writes the same `Id::unique("words")` for two widgets.
 - **The goldens** (`native/goldens/`): recorded answers each crate's tests compare against, first written by the
   TypeScript app the native one replaced, so the two behaved the same. They are frozen now: when a behaviour changes on
   purpose, change the golden by hand (or from the Rust side) in the same commit and say why.

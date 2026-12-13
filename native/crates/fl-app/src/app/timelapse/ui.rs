@@ -206,7 +206,7 @@ fn form(t: &Timelapse, w: &mut Window, ctx: &Context, cx: &mut Cx, pictures: &[f
                         if fui::io_btn(ui, cx, Id::unique("timelapse-start"), "Start recording", true, true) {
                             out = Do::Start;
                         }
-                        if fui::io_btn(ui, cx, Id::unique("timelapse-close"), "Not now", false, false) {
+                        if fui::io_btn(ui, cx, Id::unique("timelapse-not-now"), "Not now", false, false) {
                             out = Do::Close;
                         }
                     } else {

@@ -184,108 +184,121 @@ impl RigPanel {
         let tree = bone_tree(&rig["rig"]);
         let picked = acts.tools.borrow().ui.selected.clone();
 
-        controls::head(ui, s, "Bones", None);
-        ui.add_space(4.0);
-        for (b, depth) in &tree {
-            let id = s_or_empty(b, "id").to_string();
-            let name = s_or_empty(b, "name").to_string();
-            let on = picked.as_deref() == Some(id.as_str());
-            if self.naming.as_ref().is_some_and(|n| n.id == id) {
-                self.name_box(ui, s, true);
-                continue;
-            }
-            let rid = Id::unique(("rig-bone-row", &id));
-            let r = row(ui, s, rid, *depth as f32 * 12.0, &name, on, 34.0);
-            if r.double_clicked() {
-                self.naming = Some(Naming { id: id.clone(), text: name.clone() });
-            } else if r.clicked() {
-                acts.pick(Some(&id));
-            }
-            if r.secondary_clicked() {
-                // The bone under the pointer is the one the menu is about.
-                acts.pick(Some(&id));
-                if let Some(at) = r.interact_pointer_pos() {
-                    self.menu = Some(crate::app::draw::sel_menu::SelMenu::open(at, crate::app::draw::sel_menu::Kind::Bone));
+        // Bones, the parts on them and the pose library: three columns in a wide dock (along the bottom), one under another in a narrow one.
+        let heights = [30.0 + tree.len() as f32 * 34.0, 90.0 + layers.len() as f32 * 40.0, 70.0 + list(&rig["rig"], "poses").len() as f32 * 62.0];
+        let stacked = crate::app::dock::flow::cols_for(ui.available_width(), 300.0, 420.0, crate::app::dock::flow::GAP, 3).n <= 1;
+        crate::app::dock::flow::columns(ui, 300.0, 420.0, 3, &heights, |ui, i| match i {
+            0 => {
+            controls::head(ui, s, "Bones", None);
+            ui.add_space(4.0);
+            for (b, depth) in &tree {
+                let id = s_or_empty(b, "id").to_string();
+                let name = s_or_empty(b, "name").to_string();
+                let on = picked.as_deref() == Some(id.as_str());
+                if self.naming.as_ref().is_some_and(|n| n.id == id) {
+                    self.name_box(ui, s, true);
+                    continue;
+                }
+                let rid = Id::unique(("rig-bone-row", &id));
+                let r = row(ui, s, rid, *depth as f32 * 12.0, &name, on, 34.0);
+                if r.double_clicked() {
+                    self.naming = Some(Naming { id: id.clone(), text: name.clone() });
+                } else if r.clicked() {
+                    acts.pick(Some(&id));
+                }
+                if r.secondary_clicked() {
+                    // The bone under the pointer is the one the menu is about.
+                    acts.pick(Some(&id));
+                    if let Some(at) = r.interact_pointer_pos() {
+                        self.menu = Some(crate::app::draw::sel_menu::SelMenu::open(at, crate::app::draw::sel_menu::Kind::Bone));
+                    }
+                }
+                let pin = has(b, "pin");
+                let rect = egui::Rect::from_min_size(pos2(r.rect.right() + 4.0, r.rect.top() + 2.0), vec2(26.0, ROW_H - 4.0));
+                let rect = egui::Rect::from_min_size(pos2(ui.max_rect().right().min(ui.min_rect().right()) - 28.0, rect.top()), rect.size());
+                if tool_button(ui, s, rid.with("pin"), rect, Glyph::Pin, pin, if pin { "Pinned: stays put while you move other bones. Click to free it." } else { "Pin it, so it stays put while you move other bones (like a planted foot)" }) {
+                    acts.set_pin_of(&id, !pin);
                 }
             }
-            let pin = has(b, "pin");
-            let rect = egui::Rect::from_min_size(pos2(r.rect.right() + 4.0, r.rect.top() + 2.0), vec2(26.0, ROW_H - 4.0));
-            let rect = egui::Rect::from_min_size(pos2(ui.max_rect().right().min(ui.min_rect().right()) - 28.0, rect.top()), rect.size());
-            if tool_button(ui, s, rid.with("pin"), rect, Glyph::Pin, pin, if pin { "Pinned: stays put while you move other bones. Click to free it." } else { "Pin it, so it stays put while you move other bones (like a planted foot)" }) {
-                acts.set_pin_of(&id, !pin);
             }
-        }
-
-        ui.add_space(FIELD_GAP);
-        controls::head(ui, s, "Parts", None);
-        ui.add_space(4.0);
-        controls::tip(ui, s, "Each layer follows one bone, like a paper cut-out. Pick \"Bends\" to let it stretch smoothly over the joints instead.");
-        ui.add_space(8.0);
-        let bone_names: Vec<(String, String)> = tree.iter().map(|(b, _)| (s_or_empty(b, "id").to_string(), s_or_empty(b, "name").to_string())).collect();
-        for l in &layers {
-            let lid = s_or_empty(l, "id").to_string();
-            let mine = fl_doc::jv::s(&l["bind"], "rig") == Some(rig_id.as_str());
-            let mesh = mine && has(&l["bind"], "mesh");
-            let current = if !mine { 0 } else if mesh { bone_names.len() + 1 } else { bone_names.iter().position(|b| Some(b.0.as_str()) == fl_doc::jv::s(&l["bind"], "bone")).map_or(0, |i| i + 1) };
-            let mut labels: Vec<&str> = vec!["Not attached"];
-            labels.extend(bone_names.iter().map(|b| b.1.as_str()));
-            labels.push("Bends with the bones");
-            let (name_w, h) = (ui.available_width() * 0.4, select_height(s.look));
-            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
-            let g = layout_fit(ui.painter(), s_or_empty(l, "name"), font(s.look, 600, s.look.metrics().fs), s.pal.text, name_w - 8.0, false);
-            ui.painter().galley(pos2(r.left(), r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
-            let box_r = egui::Rect::from_min_max(pos2(r.left() + name_w, r.top()), r.right_bottom());
-            let picked_i = select(ui, s.look, s.pal, &Select { id: Id::unique(("rig-part", &lid)), labels: &labels, selected: current, enabled: true }, box_r);
-            if let Some(i) = picked_i {
-                if i == 0 {
-                    acts.attach_to(&lid, &rig_id, None);
-                } else if i == labels.len() - 1 {
-                    acts.bend_named(&lid, &rig_id);
-                } else {
-                    acts.attach_to(&lid, &rig_id, Some(&bone_names[i - 1].0));
+            1 => {
+                if stacked {
+                    ui.add_space(FIELD_GAP);
+                }
+            controls::head(ui, s, "Parts", None);
+            ui.add_space(4.0);
+            controls::tip(ui, s, "Each layer follows one bone, like a paper cut-out. Pick \"Bends\" to let it stretch smoothly over the joints instead.");
+            ui.add_space(8.0);
+            let bone_names: Vec<(String, String)> = tree.iter().map(|(b, _)| (s_or_empty(b, "id").to_string(), s_or_empty(b, "name").to_string())).collect();
+            for l in &layers {
+                let lid = s_or_empty(l, "id").to_string();
+                let mine = fl_doc::jv::s(&l["bind"], "rig") == Some(rig_id.as_str());
+                let mesh = mine && has(&l["bind"], "mesh");
+                let current = if !mine { 0 } else if mesh { bone_names.len() + 1 } else { bone_names.iter().position(|b| Some(b.0.as_str()) == fl_doc::jv::s(&l["bind"], "bone")).map_or(0, |i| i + 1) };
+                let mut labels: Vec<&str> = vec!["Not attached"];
+                labels.extend(bone_names.iter().map(|b| b.1.as_str()));
+                labels.push("Bends with the bones");
+                let (name_w, h) = (ui.available_width() * 0.4, select_height(s.look));
+                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
+                let g = layout_fit(ui.painter(), s_or_empty(l, "name"), font(s.look, 600, s.look.metrics().fs), s.pal.text, name_w - 8.0, false);
+                ui.painter().galley(pos2(r.left(), r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+                let box_r = egui::Rect::from_min_max(pos2(r.left() + name_w, r.top()), r.right_bottom());
+                let picked_i = select(ui, s.look, s.pal, &Select { id: Id::unique(("rig-part", &lid)), labels: &labels, selected: current, enabled: true }, box_r);
+                if let Some(i) = picked_i {
+                    if i == 0 {
+                        acts.attach_to(&lid, &rig_id, None);
+                    } else if i == labels.len() - 1 {
+                        acts.bend_named(&lid, &rig_id);
+                    } else {
+                        acts.attach_to(&lid, &rig_id, Some(&bone_names[i - 1].0));
+                    }
+                }
+                ui.add_space(6.0);
+            }
+            if controls::button(ui, s, "rig-attach-rest", "Attach the rest", false, true).clicked() {
+                acts.hub.run_command("rig.autoAttach");
+            }
+            }
+            _ => {
+                if stacked {
+                    ui.add_space(FIELD_GAP);
+                }
+            controls::head(ui, s, "Pose library", None);
+            ui.add_space(4.0);
+            let poses: Vec<Value> = list(&rig["rig"], "poses").to_vec();
+            if poses.is_empty() {
+                ui.add_space(6.0);
+            }
+            for p in &poses {
+                let id = s_or_empty(p, "id").to_string();
+                if self.naming.as_ref().is_some_and(|n| n.id == id) {
+                    self.name_box(ui, s, false);
+                    continue;
+                }
+                let rid = Id::unique(("rig-pose-row", &id));
+                let r = row(ui, s, rid, 0.0, s_or_empty(p, "name"), false, 62.0);
+                if r.double_clicked() {
+                    self.naming = Some(Naming { id: id.clone(), text: s_or_empty(p, "name").to_string() });
+                } else if r.clicked() {
+                    acts.apply_pose(&id, false);
+                }
+                let right = ui.max_rect().right().min(ui.min_rect().right());
+                let top = r.rect.top() + 2.0;
+                if tool_button(ui, s, rid.with("mirror"), egui::Rect::from_min_size(pos2(right - 58.0, top), vec2(26.0, ROW_H - 4.0)), Glyph::Mirror, false, "Put it on mirrored (left and right swapped)") {
+                    acts.apply_pose(&id, true);
+                }
+                if tool_button(ui, s, rid.with("bin"), egui::Rect::from_min_size(pos2(right - 28.0, top), vec2(26.0, ROW_H - 4.0)), Glyph::Bin, false, "Delete this pose") {
+                    acts.delete_pose(&id);
                 }
             }
-            ui.add_space(6.0);
-        }
-        if controls::button(ui, s, "rig-attach-rest", "Attach the rest", false, true).clicked() {
-            acts.hub.run_command("rig.autoAttach");
-        }
-
-        ui.add_space(FIELD_GAP);
-        controls::head(ui, s, "Pose library", None);
-        ui.add_space(4.0);
-        let poses: Vec<Value> = list(&rig["rig"], "poses").to_vec();
-        if poses.is_empty() {
-            ui.add_space(6.0);
-        }
-        for p in &poses {
-            let id = s_or_empty(p, "id").to_string();
-            if self.naming.as_ref().is_some_and(|n| n.id == id) {
-                self.name_box(ui, s, false);
-                continue;
-            }
-            let rid = Id::unique(("rig-pose-row", &id));
-            let r = row(ui, s, rid, 0.0, s_or_empty(p, "name"), false, 62.0);
-            if r.double_clicked() {
-                self.naming = Some(Naming { id: id.clone(), text: s_or_empty(p, "name").to_string() });
-            } else if r.clicked() {
-                acts.apply_pose(&id, false);
-            }
-            let right = ui.max_rect().right().min(ui.min_rect().right());
-            let top = r.rect.top() + 2.0;
-            if tool_button(ui, s, rid.with("mirror"), egui::Rect::from_min_size(pos2(right - 58.0, top), vec2(26.0, ROW_H - 4.0)), Glyph::Mirror, false, "Put it on mirrored (left and right swapped)") {
-                acts.apply_pose(&id, true);
-            }
-            if tool_button(ui, s, rid.with("bin"), egui::Rect::from_min_size(pos2(right - 28.0, top), vec2(26.0, ROW_H - 4.0)), Glyph::Bin, false, "Delete this pose") {
-                acts.delete_pose(&id);
-            }
-        }
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-            for (text, cmd) in [("Save this pose", "rig.savePose"), ("Mirror", "rig.mirrorPose"), ("Reset", "rig.resetPose")] {
-                if controls::button(ui, s, ("rig-pose-button", cmd), text, false, true).clicked() {
-                    acts.hub.run_command(cmd);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                for (text, cmd) in [("Save this pose", "rig.savePose"), ("Mirror", "rig.mirrorPose"), ("Reset", "rig.resetPose")] {
+                    if controls::button(ui, s, ("rig-pose-button", cmd), text, false, true).clicked() {
+                        acts.hub.run_command(cmd);
+                    }
                 }
+            });
             }
         });
     }
