@@ -292,7 +292,7 @@ fn the_two_colour_boxes_match() {
             }
             "stroke none" => set_active_none(ui),
             "swap" | "swap back" | "swap with a none fill" | "swap again" => swap_colours(ui),
-            "reset" => reset_colours(ui, &theme),
+            "reset" => reset_colours(ui, fl_doc::colour::DEFAULT_STROKE, &theme),
             "(read)" => {}
             other => panic!("{other}"),
         });

@@ -54,6 +54,10 @@ word_enum!(
     OffLayer { Hide = "hide", Grey = "grey" }
 );
 word_enum!(
+    /// The pair of colours A and B a fresh start and Shift+D give: black and white, or the older dark ink with the theme's highlight.
+    StartColours { BlackWhite = "blackWhite", Classic = "classic" }
+);
+word_enum!(
     /// Theme picking: Basic keeps each mode to its own themes, Advanced lets any theme be either.
     ThemePicking { Basic = "basic", Advanced = "advanced" }
 );

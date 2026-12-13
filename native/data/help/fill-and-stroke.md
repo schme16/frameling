@@ -13,12 +13,12 @@ Rectangles, ellipses, polygons and stars are **filled with A and outlined with B
 
 - **X** swaps A and B (it's the curved arrow at the top corner of the boxes). Gradients swap too, so a gradient fill becomes a gradient outline.
 - **Shift+X** brings the other box to the front, so the picker changes it.
-- **Shift+D** goes back to the default colours (the small black and white pair at the bottom corner): a dark A, and a B in your theme's highlight colour (gold in most themes, aqua or lavender in others).
+- **Shift+D** goes back to the starting colours (the small black and white pair at the bottom corner): **black A** and **white B**. **Starting colours** in Preferences, under General, can use a dark ink and your theme's highlight colour instead.
 - **/** sets the box in front to none (or pick the **None** picture in the row under the boxes).
 
 ## Changing shapes you've already drawn
 
-Select shapes with the Select tool (**V**), then pick a colour. **A** changes their fill (and the colour of brush strokes, buckets of paint and text). **B** changes their outline.
+Select shapes with the Select tool (**V**), then change a colour with the picker, a swatch, the eyedropper, or **X**. **A** changes their fill (and the colour of brush strokes, buckets of paint and text). **B** changes their outline. **Undo** takes a swap back at once.
 
 Picking a shape shows its own colours in the two boxes. Picking only looks: the boxes (and so the next shape you draw) change when you change a colour, not when you pick.
 

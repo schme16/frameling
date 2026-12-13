@@ -305,7 +305,7 @@ impl Ctx<'_> {
         let ui = self.store.ui();
         let (b, a) = (fl_doc::colour::colour_b(ui), fl_doc::colour::colour_a(ui));
         let label = if w.is_a() { "Change colour A" } else { "Change colour B" };
-        let key = format!("recolour-{}", w.id());
+        let key = format!("recolour-{}-{}", w.id(), self.wells.borrow().gesture);
         self.edit_shapes(label, key, move |shapes| {
             for sh in shapes.iter_mut().filter(|x| ids.iter().any(|i| Some(i.as_str()) == s(x, "id"))) {
                 let t = s(sh, "type").map(String::from);
@@ -335,12 +335,15 @@ impl Ctx<'_> {
     /// Sets the colour of the box in front (`setActiveColor`): picked shapes that hold a plain colour on this side come first, then shapes
     /// with nothing there; otherwise the box changes and the selection takes it.
     pub fn set_active_colour(&mut self, c: &str) {
-        let w = Well::of(&self.store.ui().active_well.clone());
+        // In the Pixel workspace the colour in front is always colour A here.
+        let w = if self.pixel_wells { Well::Stroke } else { Well::of(&self.store.ui().active_well.clone()) };
+        self.set_colour_in(w, c);
+    }
+
+    /// Sets the colour of one named box (the palette's "use as colour A / B" does this whichever box is in front); the picked shapes follow.
+    pub fn set_colour_in(&mut self, w: Well, c: &str) {
         if self.pixel_wells {
-            self.store.set_ui_with(|ui| {
-                ui.color = c.to_string();
-                ui.stroke_on = true;
-            });
+            self.set_box_colour(w, c);
             return;
         }
         match self.view(w) {
@@ -357,6 +360,27 @@ impl Ctx<'_> {
         }
         self.set_box_colour(w, c);
         self.apply_to_selection(w);
+    }
+
+    /// The box in front changed colour by something that set it directly (the eyedropper): the picked shapes take it, the way a pick does.
+    /// `before` is what the box held, so a pick that changed nothing leaves the drawing alone.
+    pub fn follow_box_change(&mut self, before: &str) {
+        if self.pixel_wells {
+            return;
+        }
+        let w = Well::of(&self.store.ui().active_well.clone());
+        let Some(now) = fl_doc::colour::active_colour(self.store.ui()) else { return };
+        if now == before {
+            return;
+        }
+        if self.view(w).style().is_some() {
+            return self.set_stop_colour(w, &now);
+        }
+        match self.view(w) {
+            View::Colour { .. } | View::Colours { .. } => self.write_colour(w, &now),
+            View::Nothing { .. } => self.give_bare(w, &now, None),
+            _ => self.apply_to_selection(w),
+        }
     }
 
     /// Gives the picked shapes this plain colour on one side, and the box too. Only the shapes that hold a colour there change. The box stops
@@ -659,20 +683,27 @@ impl Ctx<'_> {
         };
         self.wells.borrow_mut().swap();
         self.store.set_ui_with(fl_doc::colour::swap_colours);
+        // Both sides of the picked shapes change together, so one Undo takes the swap back.
+        let mark = self.store.start_group();
         self.apply_to_selection(Well::Fill);
         self.apply_to_selection(Well::Stroke);
         if had {
             self.apply_gradient_to_selection(Well::Fill, false);
             self.apply_gradient_to_selection(Well::Stroke, false);
         }
+        self.store.end_group(&mark, "Swap colours A and B");
+        self.wells.borrow_mut().end_gesture();
     }
 
     /// Shift+D: the default pair, on the picked shapes too (`resetColors`).
-    pub fn reset_boxes(&mut self, theme_fill: &str) {
-        self.store.set_ui_with(|ui| fl_doc::colour::reset_colours(ui, theme_fill));
+    pub fn reset_boxes(&mut self, a: &str, b: &str) {
+        self.store.set_ui_with(|ui| fl_doc::colour::reset_colours(ui, a, b));
         if !self.pixel_wells {
+            let mark = self.store.start_group();
             self.apply_to_selection(Well::Fill);
             self.apply_to_selection(Well::Stroke);
+            self.store.end_group(&mark, "Reset colours A and B");
+            self.wells.borrow_mut().end_gesture();
         }
     }
 
@@ -1006,6 +1037,97 @@ mod tests {
         with_well_gradients(&mut shape, Some(&st), None);
         assert_eq!(shape["fillGradient"]["from"]["x"].as_f64(), Some(100.0));
         assert!(shape.get("strokeGradient").is_none());
+    }
+
+    fn put_boxes(t: &mut T, a: &str, b: &str) {
+        t.store.set_ui_with(|u| {
+            u.color = a.into();
+            u.stroke_on = true;
+            u.fill_color = Some(b.into());
+        });
+    }
+
+    #[test]
+    fn swapping_a_and_b_swaps_the_picked_shapes_too_in_one_undo_step() {
+        let mut t = T::new();
+        t.store.set_ui(UiPatch { selection: Some(vec!["a".into()]), ..Default::default() });
+        // Shape "a" is filled red (A) and outlined black (B).
+        put_boxes(&mut t, "#ff0000", "#000000");
+        let before = t.steps();
+        t.ctx().swap_boxes();
+        assert_eq!((t.store.ui().color.as_str(), t.store.ui().fill_color.as_deref()), ("#000000", Some("#ff0000")));
+        assert_eq!(t.shape("a")["fill"], "#000000");
+        assert_eq!(t.shape("a")["stroke"]["color"], "#ff0000");
+        assert_eq!(t.shape("b")["fill"], "#00ff00", "shapes that are not picked stay");
+        assert_eq!(t.steps(), before + 1, "both sides change in one step");
+        t.store.undo();
+        assert_eq!((t.shape("a")["fill"].as_str(), t.shape("a")["stroke"]["color"].as_str()), (Some("#ff0000"), Some("#000000")));
+        // Two swaps in a row are two steps, not one run together (the boxes are not part of Undo, so put them back first).
+        put_boxes(&mut t, "#ff0000", "#000000");
+        t.ctx().swap_boxes();
+        t.ctx().swap_boxes();
+        assert_eq!(t.steps(), before + 2);
+    }
+
+    #[test]
+    fn a_colour_set_in_a_named_box_reaches_the_picked_shapes_whichever_box_is_in_front() {
+        let mut t = T::new();
+        t.store.set_ui(UiPatch { selection: Some(vec!["a".into()]), ..Default::default() });
+        t.store.set_ui_with(|u| u.active_well = "stroke".into());
+        // The palette's "use as colour B" while A is in front.
+        t.ctx().set_colour_in(Well::Fill, "#123456");
+        assert_eq!(t.shape("a")["stroke"]["color"], "#123456");
+        assert_eq!(t.shape("a")["fill"], "#ff0000");
+        assert_eq!(t.store.ui().fill_color.as_deref(), Some("#123456"));
+        t.ctx().set_colour_in(Well::Stroke, "#654321");
+        assert_eq!(t.shape("a")["fill"], "#654321");
+        assert_eq!(t.shape("b")["fill"], "#00ff00");
+    }
+
+    #[test]
+    fn two_quick_swatch_clicks_are_two_undo_steps_once_the_gesture_ends() {
+        let mut t = T::new();
+        t.store.set_ui(UiPatch { selection: Some(vec!["a".into()]), ..Default::default() });
+        t.store.set_ui_with(|u| u.active_well = "stroke".into());
+        let before = t.steps();
+        t.ctx().pick_colour("#111111");
+        t.wells.borrow_mut().end_gesture();
+        t.ctx().pick_colour("#222222");
+        assert_eq!(t.steps(), before + 2);
+        assert_eq!(t.shape("a")["fill"], "#222222");
+    }
+
+    #[test]
+    fn pixel_work_and_pixel_layers_are_not_recoloured_by_a_swap() {
+        let mut t = T::new();
+        t.store.set_ui(UiPatch { selection: Some(vec!["a".into()]), ..Default::default() });
+        put_boxes(&mut t, "#ff0000", "#000000");
+        // The Pixel workspace's boxes are plain colours: the shape stays as it is.
+        let mut c = Ctx { store: &mut t.store, choices: &t.choices, wells: &t.wells, pixel_wells: true };
+        c.swap_boxes();
+        c.set_colour_in(Well::Stroke, "#abcdef");
+        assert_eq!(t.shape("a")["fill"], "#ff0000");
+        assert_eq!(t.store.ui().color, "#abcdef");
+        // A pixel layer's selection is not a list of shapes at all.
+        t.store.update("pixel", |d| { d.put_key(&fl_doc::path!["drawings", "d1"], "kind", Some(json!("pixel"))); }, Default::default());
+        let steps = t.steps();
+        t.ctx().swap_boxes();
+        assert_eq!(t.steps(), steps, "nothing to recolour on a pixel drawing");
+    }
+
+    #[test]
+    fn a_colour_set_from_outside_reaches_the_picked_shapes_only_when_it_changed() {
+        let mut t = T::new();
+        t.store.set_ui(UiPatch { selection: Some(vec!["a".into()]), ..Default::default() });
+        t.store.set_ui_with(|u| u.active_well = "stroke".into());
+        put_boxes(&mut t, "#ff0000", "#000000");
+        let steps = t.steps();
+        t.ctx().follow_box_change("#ff0000");
+        assert_eq!(t.steps(), steps, "same colour as before: nothing to do");
+        t.store.set_ui_with(|u| u.color = "#0000ff".into());
+        t.ctx().follow_box_change("#ff0000");
+        assert_eq!(t.shape("a")["fill"], "#0000ff");
+        assert_eq!(t.shape("b")["fill"], "#00ff00");
     }
 
     #[test]

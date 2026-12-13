@@ -20,6 +20,7 @@ use crate::app::shell::pointer::PointerExt;
 use crate::app::shell::theme::font;
 use crate::app::shell::tip::TipExt;
 use crate::app::shell::widgets::{layout, select_height, themed_scroll, with_alpha};
+use crate::app::colours::gradients::{Ctx, Well};
 use crate::app::colours::Recent;
 use egui::{pos2, vec2, Color32, CornerRadius, Id, Rect, Sense, Stroke, StrokeKind, Ui};
 use fl_doc::choices::{AskOpts, Choices};
@@ -130,6 +131,8 @@ pub struct PalettePanel {
     height: f32,
     /// The Pixel workspace is showing: colours A and B sit at the top of the Palette.
     wells: Rc<std::cell::Cell<bool>>,
+    /// The colour boxes' gradients, so a colour picked here reaches the picked vector shapes the way the Colours panel's does.
+    grad: crate::app::colours::gradients::Handle,
     /// The recent palettes list is open, under the button that opens it (where it was last drawn).
     recent_open: bool,
     recent_at: Option<Rect>,
@@ -155,8 +158,8 @@ impl PalettePanel {
         self
     }
 
-    pub fn new(choices: Choices, recent: Rc<RefCell<Recent>>, wells: Rc<std::cell::Cell<bool>>) -> PalettePanel {
-        PalettePanel { used_cache: None, reqs: Default::default(), wells, choices, recent, name: String::new(), name_for: String::new(), renaming: false, focus_name: false, menu: None, pick: None, edit: None, picker: None, picture: None, drag: None, height: 260.0, recent_open: false, recent_at: None }
+    pub fn new(choices: Choices, recent: Rc<RefCell<Recent>>, wells: Rc<std::cell::Cell<bool>>, grad: crate::app::colours::gradients::Handle) -> PalettePanel {
+        PalettePanel { grad, used_cache: None, reqs: Default::default(), wells, choices, recent, name: String::new(), name_for: String::new(), renaming: false, focus_name: false, menu: None, pick: None, edit: None, picker: None, picture: None, drag: None, height: 260.0, recent_open: false, recent_at: None }
     }
 }
 
@@ -712,6 +715,13 @@ impl PalettePanel {
         }
     }
 
+    /// A colour picked here goes into one box and, in the Vector workspaces, onto the picked shapes too, as one undo step.
+    fn set_box(&self, store: &mut Store, w: Well, c: &str) {
+        let mut ctx = Ctx { store, choices: &self.choices, wells: &self.grad, pixel_wells: self.wells.get() };
+        ctx.set_colour_in(w, c);
+        self.grad.borrow_mut().end_gesture();
+    }
+
     fn apply(&mut self, a: Act, store: &Rc<RefCell<Store>>, cx: &mut PanelCx<'_>) {
         let say = |cx: &mut PanelCx<'_>, m: &str| cx.shell.say(m.to_string());
         let mut b = store.borrow_mut();
@@ -719,30 +729,22 @@ impl PalettePanel {
         match a {
             Act::Pick(c) => {
                 let fill = b.ui().active_well == "fill" && !self.wells.get();
-                b.set_ui_with(|ui| if fill { ui.fill_color = Some(c.clone()) } else { ui.color = c.clone(); ui.stroke_on = true });
+                let w = if fill { Well::Fill } else { Well::Stroke };
+                self.set_box(&mut b, w, &c);
                 self.recent.borrow_mut().note(&c);
             }
             Act::UseAsStroke(c) => {
-                b.set_ui_with(|ui| {
-                    ui.color = c.clone();
-                    ui.stroke_on = true;
-                });
+                self.set_box(&mut b, Well::Stroke, &c);
                 self.recent.borrow_mut().note(&c);
             }
             Act::UseAsFill(c) => {
-                b.set_ui_with(|ui| ui.fill_color = Some(c.clone()));
+                self.set_box(&mut b, Well::Fill, &c);
                 self.recent.borrow_mut().note(&c);
             }
             Act::Well(w) => b.set_ui_with(|ui| ui.active_well = w.to_string()),
             Act::Swap => {
-                if let Some(back) = b.ui().fill_color.clone().filter(|c| !c.is_empty()) {
-                    let paint = b.ui().color.clone();
-                    b.set_ui_with(|ui| {
-                        ui.color = back;
-                        ui.fill_color = Some(paint);
-                        ui.stroke_on = true;
-                    });
-                }
+                let mut ctx = Ctx { store: &mut b, choices: &self.choices, wells: &self.grad, pixel_wells: self.wells.get() };
+                ctx.swap_boxes();
             }
             Act::SetColour(i, c) => {
                 let Some(old) = p.colors.get(i).cloned() else { return };

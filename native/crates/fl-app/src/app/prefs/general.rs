@@ -88,6 +88,14 @@ pub fn rows() -> Vec<GRow> {
             when: None,
         },
         GRow {
+            key: "startColours",
+            label: "Starting colours",
+            hint: "The pair of colours you start with, and the pair Shift+D brings back. Black and white is colour A black and colour B white. Ink and highlight is a dark ink and your theme's highlight colour. Colours you have already picked stay as they are.",
+            ctl: Seg(seg::<()>(&[("blackWhite", "Black and white", None), ("classic", "Ink and highlight", None)]), |p| p.start_colours.id().to_string(), |p, v| p.start_colours = StartColours::from_id(v).unwrap_or(StartColours::BlackWhite)),
+            later: None,
+            when: None,
+        },
+        GRow {
             key: "cleanTimeline",
             label: "Clean timeline",
             hint: "Off shows the detailed timeline: keys as diamonds, tweens with their easing, and rows for what changes on each layer. On shows one plain block per drawing.",

@@ -102,6 +102,10 @@ pub struct Prefs {
     pub history_steps: f64,
     pub ui_scale: f64,
     pub theme_picking: ThemePicking,
+    /// The pair of colours A and B at a fresh start and after Shift+D (native only).
+    pub start_colours: StartColours,
+    /// The Tool options panel has been closed once for a layout that still had the app's own arrangement (native only).
+    pub tool_options_tidied: bool,
     pub plugin_diagnostics: bool,
     pub stream_safe: bool,
     pub obs_link: bool,
@@ -176,6 +180,8 @@ impl Default for Prefs {
             history_steps: HISTORY_DEFAULT,
             ui_scale: 1.0,
             theme_picking: ThemePicking::Basic,
+            start_colours: StartColours::BlackWhite,
+            tool_options_tidied: false,
             plugin_diagnostics: false,
             stream_safe: false,
             obs_link: false,
@@ -297,6 +303,8 @@ impl Prefs {
             tools_off_layer: text("toolsOffLayer").and_then(OffLayer::from_id).unwrap_or(d.tools_off_layer),
             fade_tile_copies: flag("fadeTileCopies", d.fade_tile_copies),
             units: text("units").filter(|u| is_unit(u)).map(str::to_string).unwrap_or(d.units),
+            tool_options_tidied: flag("toolOptionsTidied", d.tool_options_tidied),
+            start_colours: text("startColours").and_then(StartColours::from_id).unwrap_or(d.start_colours),
             theme_picking: if text("themePicking") == Some("advanced") { ThemePicking::Advanced } else { ThemePicking::Basic },
             ui_scale: num("uiScale").map(|n| clamp(n, UI_SCALE_MIN, UI_SCALE_MAX)).unwrap_or(d.ui_scale),
             history_steps: num("historySteps").map(|n| js_round(clamp(n, HISTORY_MIN, HISTORY_MAX))).unwrap_or(d.history_steps),
@@ -355,6 +363,8 @@ impl Prefs {
         m.insert("fadeTileCopies".into(), json!(self.fade_tile_copies));
         m.insert("units".into(), json!(self.units));
         m.insert("themePicking".into(), json!(self.theme_picking.id()));
+        m.insert("startColours".into(), json!(self.start_colours.id()));
+        m.insert("toolOptionsTidied".into(), json!(self.tool_options_tidied));
         m.insert("uiScale".into(), json!(self.ui_scale));
         m.insert("historySteps".into(), json!(self.history_steps));
         m.insert("onboarded".into(), json!(self.onboarded));

@@ -5,6 +5,7 @@
   "icon": "sliders",
   "zone": "right",
   "order": 10,
+  "startsAway": true,
   "help": "tool-options"
  },
  {

@@ -543,7 +543,7 @@ impl QState {
             Eff::WellA => store.borrow_mut().set_ui_with(|u| u.active_well = fl_doc::colour::WELL_A.into()),
             Eff::VisibleA => store.borrow_mut().set_ui_with(|u| {
                 // White paint on white paper looks like nothing happened, so start with a colour that shows. The usual dark ink is swapped for the sunny yellow the step talks about.
-                if !u.stroke_on || u.color.eq_ignore_ascii_case("#ffffff") || u.color.eq_ignore_ascii_case(fl_doc::colour::DEFAULT_STROKE) {
+                if !u.stroke_on || u.color.eq_ignore_ascii_case("#ffffff") || u.color.eq_ignore_ascii_case(fl_doc::colour::DEFAULT_STROKE) || u.color.eq_ignore_ascii_case(fl_doc::colour::START_A) {
                     u.color = fl_doc::colour::DEFAULT_FILL.into();
                     u.stroke_on = true;
                 }

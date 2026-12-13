@@ -132,7 +132,7 @@ pub struct App {
     repeat_tool: crate::app::edit::repeat_tool::RepeatTool,
     /// The colours used lately and the highlight colour the theme goes with (the Colours panel and the tools share them).
     recent: Rc<RefCell<crate::app::colours::Recent>>,
-    theme_fill: Rc<RefCell<String>>,
+    start_pair: crate::app::colours::StartPair,
     /// The pencil's and eraser's sizes and the pen options the Tool options panel changes, and the version of them last copied over.
     tool_state: Rc<RefCell<crate::app::tool_options::ToolState>>,
     /// The Pixel workspace is showing (the Palette panel shows colours A and B).
@@ -258,6 +258,11 @@ impl App {
                 let keep_onion = shell.prefs_win.choices.current_choice("memory.onion").as_deref() != Some("fresh");
                 b.set_ui_with(|ui| fl_doc::ui_memory::apply_remembered(ui, &saved, keep_onion));
             }
+            // Colours nobody has picked yet start as the Starting colours preference says (black and white unless it says otherwise).
+            if saved.get("color").is_none() {
+                let (a, bb) = crate::app::colours::start_pair_of(shell.prefs.start_colours.id(), shell.palette());
+                b.set_ui_with(|ui| fl_doc::colour::reset_colours(ui, &a, &bb));
+            }
         }
         let wells = Rc::new(std::cell::Cell::new(false));
         crate::app::draw::pixel::commands::register(&mut shell.commands, &store, &tool_state, &draw.cmds);
@@ -320,6 +325,13 @@ impl App {
             }));
         }
         let mut dock = Dock::new(&shell.registry, shell.dock_pref());
+        // The Tool options panel starts closed now that the tool bar has its main settings. A saved layout that is still the app's own is
+        // tidied the first time; one the person arranged stays, and so does a panel they open again afterwards.
+        if !shell.prefs.tool_options_tidied {
+            shell.prefs.tool_options_tidied = true;
+            shell.prefs_changed();
+            dock.model.borrow_mut().close_untouched_tool_options();
+        }
         dock.register_commands(&mut shell);
         // A part with a panel of its own plugs it in here, in place of the placeholder.
         dock.plug(Box::new(TimelineDock::new(timeline.clone())));
@@ -330,10 +342,10 @@ impl App {
         plugins.register(&mut shell);
         dock.plug(Box::new(crate::app::plugins::scripts::ScriptsPanel::new(plugins.clone())));
         let recent = Rc::new(RefCell::new(crate::app::colours::Recent::load()));
-        let theme_fill = Rc::new(RefCell::new(crate::app::colours::theme_fill_of(shell.palette())));
+        let start_pair = Rc::new(RefCell::new(crate::app::colours::start_pair_of(shell.prefs.start_colours.id(), shell.palette())));
         let grad_wells = crate::app::colours::gradients::load();
-        crate::app::colours::register(&mut shell.commands, &store, theme_fill.clone(), &grad_wells, &shell.prefs_win.choices, &wells);
-        dock.plug(Box::new(crate::app::colours::ColoursPanel::new(recent.clone(), theme_fill.clone(), grad_wells.clone(), wells.clone())));
+        crate::app::colours::register(&mut shell.commands, &store, start_pair.clone(), &grad_wells, &shell.prefs_win.choices, &wells);
+        dock.plug(Box::new(crate::app::colours::ColoursPanel::new(recent.clone(), start_pair.clone(), grad_wells.clone(), wells.clone())));
         dock.plug(Box::new(crate::app::layers::LayersPanel::new(hub.clone())));
         dock.plug(Box::new(crate::app::effects::EffectsPanel::new(hub.clone())));
         crate::app::effects::commands::register(&mut shell.commands, &store, &hub, &dock.model);
@@ -394,7 +406,7 @@ impl App {
         dock.plug(Box::new(crate::app::tool_options::ToolOptionsPanel::new(tool_state.clone(), shell.prefs_win.choices.clone()).with_boards(boards.clone()).with_rig(rig_acts.clone()).with_view(overlays.opts.clone()).with_library(brushes.clone()).with_tiles(tile_hub.clone()).with_marks(draw.marks.clone())));
         dock.plug(Box::new(crate::app::tiles::panel::TilesetPanel::new(tile_hub.clone())));
         let pal_reqs: crate::app::palette::Reqs = Default::default();
-        dock.plug(Box::new(crate::app::palette::PalettePanel::new(shell.prefs_win.choices.clone(), recent.clone(), wells.clone()).with_reqs(pal_reqs.clone())));
+        dock.plug(Box::new(crate::app::palette::PalettePanel::new(shell.prefs_win.choices.clone(), recent.clone(), wells.clone(), grad_wells.clone()).with_reqs(pal_reqs.clone())));
         {
             let model = dock.model.clone();
             crate::app::palette::commands::register(&mut shell.commands, &store, &shell.asks, &pal_reqs, Rc::new(move |id: &str| model.borrow_mut().show_panel(id)));
@@ -409,7 +421,7 @@ impl App {
         dock.plug(Box::new(crate::app::edit::panels::PositionPanel::new(store.clone(), draw.cmds.clone(), edit_state.clone())));
         dock.plug(Box::new(crate::app::edit::repeat_panel::RepeatPanel::new(store.clone(), draw.cmds.clone())));
         crate::app::tool_options::line_cmds::register(&mut shell.commands, &store, &tool_state);
-        crate::app::tool_options::misc_cmds::register(&mut shell.commands, &store, &tool_state, &shell.prefs_win.choices, &shell.asks);
+        crate::app::tool_options::misc_cmds::register(&mut shell.commands, &store, &tool_state, &shell.prefs_win.choices, &shell.asks, start_pair.clone());
         let quests = crate::app::quests::runtime::Quests::new(store.clone(), crate::app::quests::runtime::Hooks { tool_state: tool_state.clone(), dock: dock.model.clone() });
         quests.register(&mut shell);
         // "Meet Quill again": the hello from the first start, on any day.
@@ -494,7 +506,7 @@ impl App {
             lines.push("done".into());
             let _ = std::fs::write(path, lines.join("\n"));
         }
-        let mut app = App { sel_menu: None, onboarding: Default::default(), pending_name: None, meet: meet.clone(), scripted: Vec::new(), store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, brush_import, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs.clone()), edit_state, sound, lipsync, release, sharing, plugins, quests, stream, perf_set, gpu, copy_gpu_report, door, door_on, delayed_runs: Vec::new(), frames_seen: 0, grad_wells: grad_wells.clone(), last_pick: String::new(), last_tool: String::new(), repeat_tool: Default::default(), recolour, timers, tablet, snap_options, rotate_card: crate::app::edit::rotate_card::RotateCard::new(draw_cmds_for_dialogs.clone()), last_remembered: None, brushes, more, tone_card: crate::app::edit::tone_card::ToneCard::new(draw_cmds_for_dialogs.clone()), tiles: tile_hub, tile_sync: false, tile_loads: 0, feed: crate::app::cmd_feed::CmdFeed::new(args.cmd_file.clone()), pass6, status_bar: Default::default(), ways, pen_script: crate::app::pen_script::PenScript::from_env(), offset_card: crate::app::edit::offset_card::OffsetCard::new(store_for_cards.clone(), draw_cmds_for_dialogs.clone()), note_pins: Default::default(), stroke_line_card: crate::app::edit::stroke_line_card::StrokeLineCard::new(store_for_cards, draw_cmds_for_dialogs), convert, tip_editor: crate::app::brushes::tip_editor::TipEditor::new(brushes_for_editor), mark_pins: Default::default(), note_card: Default::default(), wheel };
+        let mut app = App { sel_menu: None, onboarding: Default::default(), pending_name: None, meet: meet.clone(), scripted: Vec::new(), store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, brush_import, swap: Default::default(), open_swap, recent, start_pair, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs.clone()), edit_state, sound, lipsync, release, sharing, plugins, quests, stream, perf_set, gpu, copy_gpu_report, door, door_on, delayed_runs: Vec::new(), frames_seen: 0, grad_wells: grad_wells.clone(), last_pick: String::new(), last_tool: String::new(), repeat_tool: Default::default(), recolour, timers, tablet, snap_options, rotate_card: crate::app::edit::rotate_card::RotateCard::new(draw_cmds_for_dialogs.clone()), last_remembered: None, brushes, more, tone_card: crate::app::edit::tone_card::ToneCard::new(draw_cmds_for_dialogs.clone()), tiles: tile_hub, tile_sync: false, tile_loads: 0, feed: crate::app::cmd_feed::CmdFeed::new(args.cmd_file.clone()), pass6, status_bar: Default::default(), ways, pen_script: crate::app::pen_script::PenScript::from_env(), offset_card: crate::app::edit::offset_card::OffsetCard::new(store_for_cards.clone(), draw_cmds_for_dialogs.clone()), note_pins: Default::default(), stroke_line_card: crate::app::edit::stroke_line_card::StrokeLineCard::new(store_for_cards, draw_cmds_for_dialogs), convert, tip_editor: crate::app::brushes::tip_editor::TipEditor::new(brushes_for_editor), mark_pins: Default::default(), note_card: Default::default(), wheel };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -1989,9 +2001,9 @@ impl App {
     fn sync_tool_options(&mut self) {
         self.lasso_open.set(self.draw.sel.lasso_open() || self.draw.gest_open());
         self.undo_hooks.after_frame();
-        let fill = crate::app::colours::theme_fill_of(self.shell.palette());
-        if *self.theme_fill.borrow() != fill {
-            *self.theme_fill.borrow_mut() = fill;
+        let pair = crate::app::colours::start_pair_of(self.shell.prefs.start_colours.id(), self.shell.palette());
+        if *self.start_pair.borrow() != pair {
+            *self.start_pair.borrow_mut() = pair;
         }
         // The Pixel workspace's colour boxes.
         self.draw.px.opts.paint_wells = self.dock.model.borrow().state.workspace_id == "pixel";
