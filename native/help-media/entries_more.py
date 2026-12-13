@@ -1,6 +1,17 @@
 from entries import P, C, play, stroke_clip
 
+# Tile neighbours: the road set (Crossing open), tile mode on and zoomed out so the nine tiles show. Window pixels: the canvas starts at
+# 162, 92 and the left copy (slot 4) is centred at 415, 302.
+ROADS = dict(run=["tiles.tileMode", "view.fit", "view.zoomOut", "view.zoomOut", "view.zoomOut", "view.pixelGrid"], size=(1280, 800), crop="stage", settle=4)
+SLOT4 = (415, 302)
+EXTRA = [
+    # The clip for the board: from plain copies, right-click the left one, open "Show another tile", pick "Road across".
+    C("tile-neighbours-pick", [("wait", 1.0), ("move_abs", SLOT4, 0.9), ("rclick", SLOT4), ("wait", 0.9), ("move_abs", (475, 321), 0.5), ("wait", 0.9),
+                               ("move_abs", (735, 351), 0.5), ("wait", 0.6), ("abs", (735, 351)), ("wait", 0.8), ("move_abs", (800, 700), 0.4), ("wait", 1.8)], doc="tile-neighbours-plain", **ROADS),
+]
 ENTRIES = [
+    # The picture: the picked layout, with the menu open on the left copy and "Show another tile" lit.
+    C("tile-neighbours", [("wait", 1.0), ("rclick", SLOT4), ("wait", 0.9), ("move_abs", (475, 321), 0.4), ("wait", 1.4)], doc="tile-neighbours", still=True, **ROADS),
     C("tour", [("wait", 4.0)], args=["--help-page", "whats-in-frameling"], crop="centre"),
     P("saving-and-opening", args=["--show", "recent"]),
     P("tabs", args=["--show", "tabs"], crop=[0, 0, 1280, 430]),

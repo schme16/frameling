@@ -4,7 +4,7 @@ An entry is a dict: name, doc (an example drawing id, see make-docs.py), ws (dra
 frames first), args (more native flags), crop ('full', 'stage', 'right', 'timeline', 'left', 'top', 'centre' or [x, y, w, h]),
 size, and for a clip `clip`: a list of actions (see clip_steps). Files for the topics in entries_*.py.
 """
-import importlib
+import importlib, os
 
 PARTS = ["entries_basics", "entries_draw", "entries_pixel", "entries_anim", "entries_more"]
 # The second pass: the interaction clips and the pictures that show their point. A name here replaces the first pass's entry.
@@ -30,6 +30,13 @@ def all_entries():
             continue
         for e in m.ENTRIES:
             out = [x for x in out if x["name"] != e["name"]] + [e]
+    # Clips that are only for the board, not for the help (HELP_EXTRA=1): each file may list them in EXTRA.
+    if os.environ.get("HELP_EXTRA"):
+        for p in PARTS:
+            try:
+                out += list(getattr(importlib.import_module(p), "EXTRA", []))
+            except ModuleNotFoundError:
+                continue
     return [panelise(e) for e in out]
 
 

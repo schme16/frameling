@@ -5,6 +5,7 @@ pub mod banner;
 pub mod commands;
 pub mod options;
 pub mod panel;
+pub mod slots_ui;
 pub mod thumbs;
 
 use fl_doc::tiles::ops::Tiles;

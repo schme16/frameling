@@ -3,7 +3,7 @@
 
   native/help-media/make-docs.py <outDir>
 """
-import base64, gzip, io, json, os, sys, zipfile
+import base64, gzip, io, json, os, subprocess, sys, zipfile
 from PIL import Image
 
 root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -45,6 +45,10 @@ for t in templates:
     doc = json.loads(json.dumps(t["doc"]))
     write(t["id"], doc, lift(doc))
 print(len(templates), "drawings in", out)
+
+# The road set the tile neighbours picture is made on (Crossing open, its eight slots picked).
+subprocess.check_call([sys.executable, os.path.join(root, "native/scripts/tile-slots-doc.py"), os.path.join(out, "tile-neighbours.frameling")])
+subprocess.check_call([sys.executable, os.path.join(root, "native/scripts/tile-slots-doc.py"), os.path.join(out, "tile-neighbours-plain.frameling"), "--plain"])
 
 
 # Sample files for the import topics: an SVG with named groups and a layered OpenRaster picture.

@@ -515,6 +515,17 @@ impl CanvasView {
         (d.x, d.y)
     }
 
+    /// Which of tile mode's eight copies round the drawing a window position is in (1 to 9 like the 3 x 3 view, never 5): none when tile
+    /// mode is off, while looking through a camera, or in the middle tile.
+    pub fn tile_slot_at(&self, store: &Store, p: egui::Pos2, rect: egui::Rect) -> Option<u8> {
+        if !self.ctl.tile || compose::through_camera(&self.settings, store.ui().playing) {
+            return None;
+        }
+        let d = self.window_to_doc(p, rect);
+        let doc = store.doc();
+        fl_doc::tiles::slots::slot_of_point(d.0, d.1, fl_doc::jv::f_or(doc, "width", 0.0), fl_doc::jv::f_or(doc, "height", 0.0))
+    }
+
     /// A window position to the picked layer's art, as a tool sees the pen: the page point under it, taken back through the camera
     /// when the canvas looks through one (`engine.toDocPoint`, with `overlayCamera`). The same as `window_to_doc` with no camera.
     pub fn window_to_art(&self, p: egui::Pos2, rect: egui::Rect) -> (f64, f64) {
