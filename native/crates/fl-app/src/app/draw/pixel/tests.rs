@@ -732,3 +732,41 @@ fn flip_turns_only_the_selected_pixels() {
     run.command("pixel.flipV");
     assert_eq!(on(&run), vec![(13, 12, [255, 0, 0]), (30, 12, [0, 0, 255])], "up-down around the box's middle row leaves a pixel on that row where it was");
 }
+
+/// Sarah's report: a paste on a pixel layer couldn't be undone. While it floats, Undo puts it back, and the drawing is as it was.
+#[test]
+fn undo_puts_back_a_floating_paste() {
+    use crate::app::draw::clip::ToolCmd;
+    use crate::app::edit::{FloatingPixels, UndoHooks};
+    let doc = json!({"format": "frameling", "version": 5, "id": "d", "name": "T", "width": 40, "height": 40, "fps": 12, "length": 4, "background": "#ffffff",
+        "layers": [{"id": "l1", "name": "Pixels", "kind": "pixel", "pixelSize": 1, "visible": true, "locked": false, "opacity": 1, "cels": []}], "drawings": {}, "clips": [], "markers": [], "swatches": []});
+    let mut run = Run::new(&doc);
+    let mk = |x: f64, y: f64, t: f64| ToolPointer { x, y, pressure: 0.5, has_pressure: false, shift: false, alt: false, modifier: false, button: 0, pointer_type: PointerType::Mouse, time: t, tilt_x: None, tilt_y: None, twist: None };
+    run.stroke("pixel-brush", &[mk(5.5, 5.5, 0.0), mk(15.5, 5.5, 8.0), mk(15.5, 5.5, 12.0)], false);
+    run.stroke("pixel-select", &[mk(2.5, 2.5, 0.0), mk(20.5, 10.5, 8.0), mk(20.5, 10.5, 12.0)], false);
+    let hooks = UndoHooks::default();
+    hooks.plug(std::rc::Rc::new(FloatingPixels { open: run.draw.px.float_open.clone(), cmds: run.draw.cmds.clone() }));
+    let push = |run: &mut Run, c: ToolCmd| {
+        run.draw.cmds.borrow_mut().push(c);
+        run.settle();
+    };
+    push(&mut run, ToolCmd::Copy);
+    let (steps, cels) = (run.store.history_list().0.len(), run.cels());
+    push(&mut run, ToolCmd::Paste);
+    assert!(run.draw.px.is_floating(), "the paste floats, ready to drag");
+    assert!(hooks.pending(), "Undo has the paste to take back");
+    assert!(hooks.take_back());
+    run.settle();
+    assert!(!run.draw.px.is_floating(), "Undo put the paste back");
+    assert!(!hooks.pending());
+    assert_eq!(run.store.history_list().0.len(), steps, "the stroke before the paste is still there");
+    assert_eq!(run.cels(), cels, "the drawing is as it was");
+    // A paste that has been put down is a step of its own, so the store's Undo takes it.
+    push(&mut run, ToolCmd::Paste);
+    push(&mut run, ToolCmd::Nudge { dx: 0.0, dy: 3.0 });
+    assert!(hooks.pending(), "a moved paste is taken back too");
+    push(&mut run, ToolCmd::SelectNone);
+    assert!(!hooks.pending());
+    assert_eq!(run.store.history_list().0.len(), steps + 1);
+    assert_eq!(run.store.undo_label(), Some("Paste"));
+}

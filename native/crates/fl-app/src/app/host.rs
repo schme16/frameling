@@ -269,6 +269,8 @@ impl App {
         undo_hooks.plug(Rc::new(crate::app::edit::OpenLasso { open: draw.tile.shape.draft_open.clone(), cmds: draw.cmds.clone() }));
         // A transform that is open and changed is put back before the drawing's own last step is.
         undo_hooks.plug(Rc::new(crate::app::draw::transform::PutBackFirst { open: draw.xf.open.clone(), cmds: draw.cmds.clone() }));
+        // Pasted or moved pixels still floating go back before the drawing's last step does.
+        undo_hooks.plug(Rc::new(crate::app::edit::FloatingPixels { open: draw.px.float_open.clone(), cmds: draw.cmds.clone() }));
         crate::app::edit::register(&mut shell.commands, &store, &undo_hooks);
         let mut export = crate::app::export::Export::new(&cc.egui_ctx, store.clone());
         export.register(&mut shell);

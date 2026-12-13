@@ -99,6 +99,8 @@ pub struct Pixel {
     pub swapped: bool,
     /// The clock the spray seeds itself from (milliseconds); tests set it, otherwise the real one is read.
     pub clock_ms: Option<f64>,
+    /// Pasted or moved pixels are still floating: Undo puts them back before it reaches the drawing's own steps.
+    pub float_open: std::rc::Rc<std::cell::Cell<bool>>,
 }
 
 /// How much a pixel brush size is scaled to come out the size you see (`cameraSizeFactor`, `src/tools/view-size.ts`): 1 unless the canvas is

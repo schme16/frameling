@@ -93,6 +93,23 @@ impl UndoFirst for OpenLasso {
     }
 }
 
+/// Undo puts floating pixels back (a paste not yet put down, or a selection being moved) before it reaches the drawing's own steps.
+pub struct FloatingPixels {
+    pub open: Rc<std::cell::Cell<bool>>,
+    pub cmds: Rc<RefCell<Vec<crate::app::draw::clip::ToolCmd>>>,
+}
+
+impl UndoFirst for FloatingPixels {
+    fn pending(&self) -> bool {
+        self.open.get()
+    }
+    fn take_back(&self) -> bool {
+        self.open.set(false);
+        self.cmds.borrow_mut().push(crate::app::draw::clip::ToolCmd::PutBackPixels);
+        true
+    }
+}
+
 /// "Undo Draw stroke": the command's words and the step it would take back.
 pub fn undo_words(store: &Store) -> String {
     match store.undo_label() {

@@ -633,3 +633,17 @@ mod widget {
         assert_ne!(panel.tl.cw, before);
     }
 }
+
+/// Lily's crash: a timeline dragged nearly shut left the scroll bar a track shorter than its smallest thumb, and working the thumb out
+/// panicked. Any track, however short, gets a thumb that fits inside it.
+#[test]
+fn a_scroll_bar_thumb_fits_a_track_of_any_size() {
+    for track in [-10.0, 0.0, 1.0, 10.0, 23.9, 24.0, 25.0, 300.0] {
+        for (max_scroll, view, content, scroll) in [(500.0, 100.0, 600.0, 0.0), (500.0, 100.0, 600.0, 500.0), (10.0, 590.0, 600.0, 5.0), (0.0, 600.0, 600.0, 0.0)] {
+            let (a, b) = super::thumb(max_scroll, view, content, scroll, track);
+            assert!(a.is_finite() && b.is_finite(), "track {track}: ({a}, {b})");
+            assert!(a >= 0.0 && a <= b && b <= track.max(0.0) + 0.001, "track {track}, scroll {scroll}: ({a}, {b})");
+        }
+    }
+    assert_eq!(super::thumb(500.0, 100.0, 600.0, 0.0, 300.0), (0.0, 50.0), "a roomy track is unchanged");
+}

@@ -859,10 +859,11 @@ fn onion_popup(ui: &mut Ui, store: &mut Store) {
 
 /// A scroll bar thumb: where it starts and ends along the track.
 fn thumb(max_scroll: f32, view: f32, content: f32, scroll: f32, track: f32) -> (f32, f32) {
-    if max_scroll <= 0.0 || content <= 0.0 {
-        return (0.0, track);
+    if max_scroll <= 0.0 || content <= 0.0 || track <= 0.0 {
+        return (0.0, track.max(0.0));
     }
-    let len = (track * view / content).clamp(24.0, track);
+    // At least 24 pixels long so it can be grabbed, unless the track itself is shorter (a timeline dragged nearly shut).
+    let len = (track * view / content).max(24.0).min(track);
     let at = (track - len) * (scroll / max_scroll);
     (at, at + len)
 }

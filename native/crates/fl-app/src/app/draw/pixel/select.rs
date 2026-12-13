@@ -207,6 +207,11 @@ impl Pixel {
         self.float.is_some()
     }
 
+    /// Floating pixels that would change the drawing when they land: a paste, or a lift that has moved. Undo takes these back first.
+    pub fn float_changed(&self) -> bool {
+        self.float.as_ref().is_some_and(|f| f.pasted || f.dx != 0 || f.dy != 0)
+    }
+
     pub(in crate::app::draw) fn float_live(&self) -> Option<Rc<RefCell<Session>>> {
         self.float.as_ref().map(|f| f.session.clone())
     }
@@ -564,9 +569,10 @@ impl Draw {
         self.px.changed();
     }
 
-    /// Puts lifted pixels back where they came from, without changing anything (Escape on a move).
+    /// Puts lifted pixels back where they came from, without changing anything (Undo on a paste or a move).
     pub fn cancel_floating(&mut self) {
         if let Some(f) = self.px.float.take() {
+            self.px.float_open.set(false);
             // A paste that is undone leaves nothing selected; anything else goes back to the selection it came from.
             self.px.sel = if f.pasted && f.label == "Paste" { None } else { Some(f.mask) };
             self.px.changed();
@@ -626,6 +632,7 @@ impl Draw {
             ToolCmd::Duplicate => {
                 self.duplicate_pixels(cx);
             }
+            ToolCmd::PutBackPixels => self.cancel_floating(),
             _ => return false,
         }
         let _ = layer;

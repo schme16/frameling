@@ -48,6 +48,9 @@ pub fn grid_pixels(d: &Value, blobs: &Blobs, gw: usize, gh: usize) -> Vec<u8> {
     out
 }
 
+/// The drawing's colours, which a tile shares with it while open: the palette and the swatches.
+const COLOUR_KEYS: [&str; 2] = ["palette", "swatches"];
+
 /// The small document a tile is edited in. A tile with no picture gets a blank one (its bytes asked for in `made`).
 pub fn tile_document(parent: &Value, key: u32, made: &mut Vec<BlobCopy>) -> Option<Value> {
     let tile = find_tile(parent, key)?;
@@ -98,8 +101,11 @@ pub fn tile_document(parent: &Value, key: u32, made: &mut Vec<BlobCopy>) -> Opti
     if parent.get("lineage").is_some_and(|l| !l.is_null() && l != &Value::Bool(false)) {
         doc["lineage"] = json!(true);
     }
-    if let Some(sw) = parent.get("swatches") {
-        doc["swatches"] = sw.clone();
+    // The drawing's colours come along, so the tile is painted from the same palette and swatches (and changes to them come back).
+    for k in COLOUR_KEYS {
+        if let Some(v) = parent.get(k) {
+            doc[k] = v.clone();
+        }
     }
     Some(doc)
 }
@@ -144,6 +150,12 @@ pub fn frames_from_tile_doc(sub: &Value, tw: f64, th: f64, mut expand: Option<(&
 /// Writes an edited tile back into a document.
 pub fn apply_tile_doc(doc: &mut Value, key: u32, sub: &Value, expand: Option<(&Blobs, &mut Vec<BlobCopy>)>) {
     let Some(i) = super::model::tile_index(doc, key) else { return };
+    // A palette or swatch changed while the tile was open is the drawing's own change too.
+    for k in COLOUR_KEYS {
+        if let Some(v) = sub.get(k).filter(|v| doc.get(k) != Some(*v)) {
+            doc[k] = v.clone();
+        }
+    }
     let (tw, th) = tile_size(doc);
     if let Some(p) = props_in_ext(sub) {
         write_props(&mut doc["tileset"]["tiles"][i], &p);

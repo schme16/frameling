@@ -76,6 +76,8 @@ pub enum ToolCmd {
     Xform(super::transform::XCmd),
     /// What the Record a move bar and commands asked of the last recording.
     Record(super::gestures::record_tool::RecAct),
+    /// Undo while pasted or moved pixels float: they go back, and the drawing is left as it was.
+    PutBackPixels,
 }
 
 #[derive(Default)]
@@ -293,6 +295,8 @@ impl Draw {
             }
             ToolCmd::Invert | ToolCmd::PixelOp(_) => {}
             ToolCmd::Nudge { dx, dy } => self.transform_selected(cx, "Nudge", MatrixFor::All(translate(dx, dy)), Some("nudge")),
+            // Off a pixel layer there is nothing floating to put back, unless the layer changed under it.
+            ToolCmd::PutBackPixels => self.cancel_floating(),
         }
     }
 

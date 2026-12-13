@@ -550,6 +550,7 @@ impl Draw {
             self.live_changed = true;
         }
         self.run_cmds(cx);
+        self.px.float_open.set(self.px.float_changed());
         // What a command changed behind an open transform's back puts it back now, not a frame later.
         self.xf_watch(cx);
         self.record_tick(cx);
