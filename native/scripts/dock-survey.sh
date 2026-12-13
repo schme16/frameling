@@ -9,13 +9,15 @@ cd "$(dirname "$0")/.."
 OUT=${OUT:-target/survey}; mkdir -p "$OUT"
 THEME=${THEME:-dark}
 FILE=${FILE:-fixtures/pan-fill-gap.frameling}
-# DOCS=folder with tiles.frameling, rig.frameling, artboards.frameling (native/scripts/*-doc.py) gives those panels something to show.
+# DOCS=folder with tiles.frameling, rig.frameling, artboards.frameling, slices.frameling (native/scripts/*-doc.py; rig-busy-doc.py for the rig)
+# gives those panels something to show.
 DOCS=${DOCS:-}
 PANELS=("$@")
 file_for() {
     local f=$FILE
     case $1 in
         tileset) [ -f "$DOCS/tiles.frameling" ] && f=$DOCS/tiles.frameling ;;
+        slices) [ -f "$DOCS/slices.frameling" ] && f=$DOCS/slices.frameling ;;
         rig) [ -f "$DOCS/rig.frameling" ] && f=$DOCS/rig.frameling ;;
         artboards|clip-drawings|clip-play|clip-flow) [ -f "$DOCS/artboards.frameling" ] && f=$DOCS/artboards.frameling ;;
     esac

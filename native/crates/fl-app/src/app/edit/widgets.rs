@@ -105,6 +105,33 @@ pub fn two_cells(ui: &mut Ui, s: Skin) -> (Rect, Rect) {
     (Rect::from_min_size(r.min, vec2(col, r.height())), Rect::from_min_size(pos2(r.left() + col + 8.0, r.top()), vec2(col, r.height())))
 }
 
+/// Number boxes laid out in rows as the room allows: two to a row in a side dock, three at 440 wide, all six in a row along the bottom.
+/// Ask for each box's room with `next`; a row is made when its first box is asked for.
+pub struct Cells {
+    per_row: usize,
+    col: usize,
+    row: Rect,
+    cell_w: f32,
+}
+
+impl Cells {
+    pub fn new(ui: &Ui, max: usize) -> Cells {
+        let w = ui.available_width();
+        let per_row = crate::app::dock::flow::cells_per_row(w, 120.0, 8.0, max);
+        Cells { per_row, col: 0, row: Rect::NOTHING, cell_w: ((w - 8.0 * (per_row - 1) as f32) / per_row as f32).floor().min(170.0) }
+    }
+
+    pub fn next(&mut self, ui: &mut Ui, s: Skin) -> Rect {
+        if self.col == 0 {
+            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), cell_height(ui, s)), Sense::hover());
+            self.row = r;
+        }
+        let r = Rect::from_min_size(pos2(self.row.left() + self.col as f32 * (self.cell_w + 8.0), self.row.top()), vec2(self.cell_w, self.row.height()));
+        self.col = (self.col + 1) % self.per_row;
+        r
+    }
+}
+
 /// A small note in the faint colour (`.cv-tip`).
 pub fn note(ui: &mut Ui, s: Skin, text: &str) {
     crate::app::controls::tip(ui, s, text);

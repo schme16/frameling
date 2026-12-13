@@ -221,6 +221,11 @@ impl ToolOptionsPanel {
             (u.tool.clone(), doc.get("width").and_then(|v| v.as_f64()).unwrap_or(0.0), doc.get("height").and_then(|v| v.as_f64()).unwrap_or(0.0), pixel, u.color.clone(), u.brush.clone(), ps)
         };
         let label = cx.shell.registry.get_tool(&tool).map(|t| t.label.clone()).unwrap_or_else(|| tool.clone());
+        // A wide, short dock (along the bottom) gives a one-column tool the width of one column; the brush lays itself out across the rest.
+        let room = egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), ui.clip_rect().height()));
+        if crate::app::dock::flow::is_wide(room) && !(tool == "brush" && !pixel) {
+            ui.set_max_width(crate::app::dock::flow::COLUMN_W);
+        }
         {
             let p = ui.painter();
             let g = layout(p, &label, font(s.look, 800, 14.0), s.pal.text);
@@ -288,6 +293,11 @@ impl ToolOptionsPanel {
     fn brush(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, w: f64, h: f64, brush: &fl_format::types::BrushSettings, color: &str, edit: &mut Option<BrushEdit>) {
         let range = t::brush_range(w, h, 1.0);
         let sheet = self.library.as_ref().map_or(fl_dab::paper::PaperKind::Fine, |l| l.sheet_paper());
+        // The brush and its picture at the left and what to do with it at the right when the room is wide (a bottom dock); one under the
+        // other when it is not.
+        let mut two = crate::app::dock::flow::Two::new(ui, 420.0, 280.0, 300.0, 460.0);
+        {
+        let ui = two.left(ui);
         if let Some(lib) = self.library.clone() {
             // The preview is the picker: click the stroke to choose a brush. A brush brings its own tip, so there is no second choice.
             let previews = &mut self.previews;
@@ -297,7 +307,13 @@ impl ToolOptionsPanel {
         } else {
             preview::show(ui, s, brush, color, &mut self.previews, sheet);
         }
-        ui.add_space(GAP);
+        }
+        let split = two.is_split();
+        {
+        let ui = two.right(ui);
+        if !split {
+            ui.add_space(GAP);
+        }
         let spec = SliderSpec::new(range.min, range.max).curved(range.typed_max);
         let out = slider(ui, s, "tool-brush-size", "Size", brush.size, &spec, &format!("{}px", fmt(brush.size)), true);
         if let Some(v) = out.value {
@@ -336,6 +352,8 @@ impl ToolOptionsPanel {
                 controls::tip(ui, s, "Pick some shapes first, then make a brush from them.");
             }
         }
+        }
+        two.finish(ui);
         ui.add_space(GAP);
         let id = "tool-more-brush";
         let mut e2: Option<BrushEdit> = None;
