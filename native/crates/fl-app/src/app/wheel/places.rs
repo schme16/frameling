@@ -65,6 +65,37 @@ pub fn extras(kind: Kind) -> Vec<Place> {
     v
 }
 
+/// The picture a place that is not a tool wears on the ring (a tool wears its own, from the registry).
+pub fn icon_of(id: &str) -> &'static str {
+    match id {
+        BIGGER => "plus",
+        SMALLER => "minus",
+        "edit.undo" => "undo",
+        "edit.redo" => "redo",
+        "colors.swap" | "pixel.swapPaintBack" => "swap",
+        "view.fit" => "artboard",
+        "view.zoom100" => "zoom",
+        "timeline.play" => "play",
+        _ => "more",
+    }
+}
+
+/// The colour a place wears on the ring, so the kinds of place sit together by eye: things you pick up and draw with in peach, things
+/// that choose or move in grape, colours in rose, sizes in mint, and undo, redo and the view in sky.
+pub fn hue_of(id: &str) -> super::paint::Hue {
+    use super::paint::Hue;
+    match id {
+        BIGGER | SMALLER => Hue::Mint,
+        "colors.swap" | "pixel.swapPaintBack" => Hue::Rose,
+        "edit.undo" | "edit.redo" | "view.fit" | "view.zoom100" | "timeline.play" => Hue::Sky,
+        _ => match id.strip_prefix("tools.") {
+            Some(t) if t.contains("select") || matches!(t, "transform" | "points" | "hand" | "zoom" | "camera" | "artboard" | "pose" | "bone" | "bone-edit" | "bone-remove" | "weights") => Hue::Grape,
+            Some(t) if t.contains("fill") || matches!(t, "eyedropper" | "tile-picker" | "gradient") => Hue::Rose,
+            _ => Hue::Peach,
+        },
+    }
+}
+
 /// What a place says on the ring, where its name in Preferences is too long for a chip.
 pub fn chip_label(label: &str) -> &str {
     match label {
@@ -270,6 +301,21 @@ mod tests {
                 assert!(t.label.chars().count() <= 13, "{} is long for a chip", t.label);
             }
         }
+    }
+
+    #[test]
+    fn every_place_on_the_ring_has_a_picture_and_a_colour() {
+        use super::super::paint::Hue;
+        for k in [Kind::Vector, Kind::Pixel] {
+            for p in extras(k) {
+                assert_ne!(icon_of(&p.id), "more", "{} has no picture of its own", p.id);
+            }
+        }
+        assert_eq!(hue_of("tools.pencil"), Hue::Peach);
+        assert_eq!(hue_of("tools.pixel-select-wand"), Hue::Grape);
+        assert_eq!(hue_of("tools.eyedropper"), Hue::Rose);
+        assert_eq!(hue_of(BIGGER), Hue::Mint);
+        assert_eq!(hue_of("edit.undo"), Hue::Sky);
     }
 
     #[test]

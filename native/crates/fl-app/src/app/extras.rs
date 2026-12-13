@@ -20,6 +20,8 @@ pub fn icons() -> Vec<(&'static str, String)> {
         ("engine-pixi", wrap(r#"<path d="M12 3.5l4.2 7H7.8z"></path><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"></rect><circle cx="17" cy="17" r="3.5"></circle>"#)),
         ("engine-css", wrap(r#"<rect x="3" y="4" width="18" height="16" rx="2.5"></rect><path d="M3 8.5h18M6 6.3h.01M8.5 6.3h.01"></path>"#)),
         ("engine-json", wrap(r#"<path d="M8 4c-2 0-2.5 1-2.5 3v2c0 1.5-.8 2.5-2 3 1.2.5 2 1.5 2 3v2c0 2 .5 3 2.5 3M16 4c2 0 2.5 1 2.5 3v2c0 1.5.8 2.5 2 3-1.2.5-2 1.5-2 3v2c0 2-.5 3-2.5 3"></path>"#)),
+        // Two colour boxes, one behind the other, trading places: the wheel's Swap colours.
+        ("swap", wrap(r#"<rect x="3.5" y="3.5" width="10" height="10" rx="3"></rect><rect x="10.5" y="10.5" width="10" height="10" rx="3" fill="currentColor" opacity="0.35"></rect><path d="M16 3.5h3.5a1 1 0 0 1 1 1V8M8 20.5H4.5a1 1 0 0 1-1-1V16"></path>"#)),
         ("jumble", wrap(r#"<rect x="4" y="4" width="16" height="16" rx="3"></rect><path d="M8 9h2.5c2.5 0 3 6 5.5 6M8 15h2.5c2.5 0 3-6 5.5-6"></path><path d="M14.5 7.5L16.5 9l-2 1.5M14.5 13.5L16.5 15l-2 1.5"></path>"#)),
     ]
 }

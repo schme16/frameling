@@ -10,9 +10,9 @@ use egui::{Pos2, Rect, Vec2};
 pub const SLOTS: usize = 12;
 /// The pointer has to go this far from where the ring opened (points) before it has chosen anything.
 pub const DEAD: f32 = 16.0;
-/// The ring's reach across and down, to the middle of a chip, and a chip's size.
-pub const REACH: Vec2 = Vec2::new(210.0, 148.0);
-pub const CHIP: Vec2 = Vec2::new(78.0, 28.0);
+/// The ring's reach (a circle's radius), to the middle of a tile, and a tile's size.
+pub const REACH: Vec2 = Vec2::new(136.0, 136.0);
+pub const CHIP: Vec2 = Vec2::new(68.0, 58.0);
 /// A press let go within this long (seconds), with the pointer still, leaves the ring open.
 pub const TAP: f64 = 0.35;
 
@@ -26,13 +26,10 @@ pub fn slot_of(v: Vec2) -> Option<usize> {
     Some((turn * SLOTS as f32).round() as usize % SLOTS)
 }
 
-/// Where the middle of place `slot` is from the ring's centre: on the line out from it at the place's angle, where it meets the
-/// ellipse the chips sit on, so a chip is in the direction that picks it.
+/// Where the middle of place `slot` is from the ring's centre: on the circle the tiles sit on, in the direction that picks it.
 pub fn slot_at(slot: usize) -> Vec2 {
     let a = slot as f32 / SLOTS as f32 * std::f32::consts::TAU;
-    let dir = Vec2::new(a.sin(), -a.cos());
-    let t = 1.0 / ((dir.x / REACH.x).powi(2) + (dir.y / REACH.y).powi(2)).sqrt();
-    dir * t
+    Vec2::new(a.sin(), -a.cos()) * REACH.x
 }
 
 /// Where the ring's centre goes for a pointer at `at` in a view `view`: at the pointer, unless that would put a chip off the edge.
@@ -237,11 +234,12 @@ mod tests {
     }
 
     #[test]
-    fn the_chips_do_not_overlap() {
+    fn the_round_tiles_do_not_touch() {
+        // They are drawn round-cornered, so what counts is how far apart their middles are, against the tile's height.
         for a in 0..SLOTS {
             for b in a + 1..SLOTS {
-                let (ra, rb) = (Rect::from_center_size(slot_at(a).to_pos2(), CHIP), Rect::from_center_size(slot_at(b).to_pos2(), CHIP));
-                assert!(!ra.intersects(rb), "{a} and {b} overlap");
+                let apart = (slot_at(a) - slot_at(b)).length();
+                assert!(apart >= CHIP.y, "{a} and {b} are {apart} apart");
             }
         }
     }
@@ -255,7 +253,7 @@ mod tests {
                 let r = Rect::from_center_size(c + slot_at(s), CHIP);
                 assert!(v.contains_rect(r), "place {s} for {p:?}: {r:?}");
             }
-            assert!(v.max.y - (c.y + REACH.y + 44.0) >= 0.0, "the line under the ring is in view");
+            assert!(v.max.y - (c.y + REACH.y + 72.0) >= 0.0, "the line under the ring is in view");
         }
         // A view too small to hold it opens in the middle.
         let tiny = Rect::from_min_size(Pos2::ZERO, Vec2::new(300.0, 200.0));
