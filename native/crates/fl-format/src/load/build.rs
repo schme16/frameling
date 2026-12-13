@@ -809,6 +809,9 @@ impl<'a> Ctx<'a> {
                 doc.insert("sprite".into(), Value::Object(make(vec![("way", w.into())])));
             }
         }
+        if let Some(w @ ("replace" | "keep" | "ask")) = string(raw.get("tileOverwrite")) {
+            doc.insert("tileOverwrite".into(), w.into());
+        }
         // One layer stack for every artboard (frames on boards), never together with variations.
         let boards = arr(raw.get("artboards"));
         let shared = is_true(raw.get("sharedLayers")) && boards.map(|b| !b.is_empty() && !b.iter().any(|a| obj(Some(a)).and_then(|a| string(a.get("variationOf"))).map(|v| !v.is_empty()).unwrap_or(false))).unwrap_or(false);

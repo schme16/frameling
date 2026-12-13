@@ -203,3 +203,15 @@ fn a_choices_help_says_which_part_of_a_topic() {
     assert_eq!(help_target("behaviour#dialogs"), ("behaviour".to_string(), Some("dialogs".to_string())));
     assert_eq!(help_target("behaviour"), ("behaviour".to_string(), None));
 }
+
+#[test]
+fn a_question_that_says_so_starts_with_remember_unticked() {
+    let (_, q) = store();
+    let mut def = fl_doc::choices::ChoiceDef::new("x.y", "X", "Which?", vec![fl_doc::choices::ChoiceOption::new("a", "A"), fl_doc::choices::ChoiceOption::new("b", "B")], "a", "Drawing");
+    q.put_question(&def, Box::new(|_| {}));
+    assert!(q.front().unwrap().2, "ticked as usual");
+    q.finish(None);
+    def.remember_off = Some(true);
+    q.put_question(&def, Box::new(|_| {}));
+    assert!(!q.front().unwrap().2, "unticked when the question asks for it");
+}

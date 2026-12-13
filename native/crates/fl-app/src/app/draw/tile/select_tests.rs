@@ -4,7 +4,7 @@
 use super::super::clip::ToolCmd;
 use super::super::*;
 use super::select::TileCmd;
-use fl_doc::choices::Answer;
+use fl_doc::choices::{Answer, ChoiceDef};
 use fl_doc::owners::Owners;
 use fl_doc::tiles::model::cells_of;
 use fl_pen::buttons::PointerType;
@@ -342,4 +342,124 @@ fn flips_and_turns_travel_with_the_tiles() {
     r.drag((0, 0), (0, 0), false, false, false);
     r.cmd(ToolCmd::Nudge { dx: 0.0, dy: 1.0 });
     assert_eq!(r.cells(A)[4], flipped);
+}
+
+// ---------------------------------------------------------------- what to do about tiles in the way, without asking
+
+fn asked_counter(value: &'static str, remember: bool) -> (fl_doc::choices::Asker, Rc<std::cell::Cell<u32>>) {
+    let n = Rc::new(std::cell::Cell::new(0));
+    let seen = n.clone();
+    let asker: fl_doc::choices::Asker = Rc::new(move |_def: &fl_doc::choices::ChoiceDef, reply: fl_doc::choices::Reply| {
+        seen.set(seen.get() + 1);
+        reply(Some(Answer { value: value.to_string(), remember }))
+    });
+    (asker, n)
+}
+
+/// Tile 1 carried onto tile 2's cell, with `asker` ready (whatever it answers if it is ever asked).
+fn move_onto_tile(r: &mut Run) {
+    r.drag((0, 0), (0, 0), false, false, false);
+    r.cmd(ToolCmd::Nudge { dx: 1.0, dy: 0.0 });
+}
+
+#[test]
+fn a_remembered_replace_puts_tiles_down_without_asking_and_says_so() {
+    let mut r = Run::new(&level(None));
+    let (asker, asked) = asked_counter("cancel", false);
+    r.choices.set_asker(Some(asker));
+    r.choices.set_choice("tiles.overwrite", Some("replace"));
+    move_onto_tile(&mut r);
+    assert_eq!(asked.get(), 0);
+    assert_eq!(r.cells(A), vec![0, 1, 0, 0, 3, 0, 0, 0]);
+    assert!(r.hints.iter().any(|h| h.starts_with("Replaced 1 tile.") && h.contains("Select tool's options")), "{:?}", r.hints);
+    assert_eq!(r.undo_label().as_deref(), Some("Move tiles"));
+}
+
+#[test]
+fn a_remembered_keep_leaves_the_tiles_there_without_asking() {
+    let mut r = Run::new(&level(Some(vec![9, 0, 0, 0, 0, 0, 0, 0])));
+    let (asker, asked) = asked_counter("cancel", false);
+    r.choices.set_asker(Some(asker));
+    r.choices.set_choice("tiles.overwrite", Some("keep"));
+    r.drag((0, 0), (1, 0), false, false, false);
+    r.cmd(ToolCmd::Copy);
+    r.store.set_ui(UiPatch { active_layer_id: Some(Some(B.into())), ..Default::default() });
+    r.cmd(ToolCmd::Paste);
+    assert_eq!(asked.get(), 0);
+    assert_eq!(r.cells(B), vec![9, 2, 0, 0, 0, 0, 0, 0]);
+    assert!(r.hints.iter().any(|h| h.starts_with("Kept the 1 tile that was there")), "{:?}", r.hints);
+}
+
+#[test]
+fn a_drawing_with_its_own_answer_ignores_the_preference() {
+    // The preference says replace; this drawing says keep.
+    let mut doc = level(None);
+    doc["tileOverwrite"] = json!("keep");
+    let mut r = Run::new(&doc);
+    r.choices.set_choice("tiles.overwrite", Some("replace"));
+    move_onto_tile(&mut r);
+    assert_eq!(r.cells(A), vec![1, 2, 0, 0, 3, 0, 0, 0], "keep: tile 2 stays, so tile 1 stays too");
+
+    // The preference says keep; this drawing says replace.
+    let mut doc = level(None);
+    doc["tileOverwrite"] = json!("replace");
+    let mut r = Run::new(&doc);
+    r.choices.set_choice("tiles.overwrite", Some("keep"));
+    move_onto_tile(&mut r);
+    assert_eq!(r.cells(A), vec![0, 1, 0, 0, 3, 0, 0, 0]);
+}
+
+#[test]
+fn a_drawing_that_says_ask_asks_even_when_the_preference_would_not() {
+    let mut doc = level(None);
+    doc["tileOverwrite"] = json!("ask");
+    let mut r = Run::new(&doc);
+    let (asker, asked) = asked_counter("cancel", false);
+    r.choices.set_asker(Some(asker));
+    r.choices.set_choice("tiles.overwrite", Some("replace"));
+    move_onto_tile(&mut r);
+    assert_eq!(asked.get(), 1);
+    assert_eq!(r.cells(A), vec![1, 2, 0, 0, 3, 0, 0, 0]);
+}
+
+#[test]
+fn an_old_drawing_with_no_preference_asks_as_before() {
+    let mut r = Run::new(&level(None));
+    let (asker, asked) = asked_counter("replace", false);
+    r.choices.set_asker(Some(asker));
+    move_onto_tile(&mut r);
+    assert_eq!(asked.get(), 1);
+    assert_eq!(r.choices.remembered_choice("tiles.overwrite"), None, "not ticked, so nothing is remembered");
+}
+
+#[test]
+fn ticking_remember_on_the_sheet_keeps_replace_or_keep_for_next_time_but_never_cancel() {
+    let mut r = Run::new(&level(None));
+    let (asker, asked) = asked_counter("replace", true);
+    r.choices.set_asker(Some(asker));
+    move_onto_tile(&mut r);
+    assert_eq!(asked.get(), 1);
+    assert_eq!(r.choices.remembered_choice("tiles.overwrite").as_deref(), Some("replace"));
+    // Next time it does not ask.
+    r.store.undo();
+    move_onto_tile(&mut r);
+    assert_eq!(asked.get(), 1);
+
+    let mut c = Run::new(&level(None));
+    let (asker, _) = asked_counter("cancel", true);
+    c.choices.set_asker(Some(asker));
+    move_onto_tile(&mut c);
+    assert_eq!(c.choices.remembered_choice("tiles.overwrite"), None);
+}
+
+#[test]
+fn the_sheet_and_the_preferences_row_agree_and_remembering_starts_unticked() {
+    let (_, defs) = crate::app::shell::data::load_catalogue();
+    let reg = defs.iter().find(|d| d.id == "tiles.overwrite").expect("registered, so Preferences lists it");
+    let asked = super::select::cover_question(3, "Moving");
+    let kinds = |d: &ChoiceDef| d.options.iter().map(|o| (o.value.clone(), o.label.clone(), o.once == Some(true))).collect::<Vec<_>>();
+    assert_eq!(kinds(reg), kinds(&asked));
+    assert_eq!((reg.title.as_str(), reg.category.as_str()), (asked.title.as_str(), asked.category.as_str()));
+    assert_eq!((reg.remember_off, asked.remember_off), (Some(true), Some(true)));
+    assert_eq!(kinds(&asked)[..2], [("replace".to_string(), "Replace them".to_string(), false), ("keep".to_string(), "Keep what's there".to_string(), false)]);
 }

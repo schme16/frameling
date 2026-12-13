@@ -155,7 +155,7 @@ impl Queue {
     /// A question arrives. One that comes while another is up waits its turn, rather than taking its place and leaving it unanswered.
     pub fn put_question(&self, def: &ChoiceDef, reply: Reply) {
         let value = def.highlight.clone().unwrap_or_else(|| def.default.clone());
-        self.inner.borrow_mut().sheets.push_back(Sheet { def: def.clone(), reply: Some(reply), value, remember: true, first: false, counted: false });
+        self.inner.borrow_mut().sheets.push_back(Sheet { def: def.clone(), reply: Some(reply), value, remember: def.remember_off != Some(true), first: false, counted: false });
     }
 
     pub fn has_sheet(&self) -> bool {

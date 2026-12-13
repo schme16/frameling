@@ -15,7 +15,7 @@ pub const SENT: &[&str] = &[
 ];
 
 /// The fields that are the sharer's own (the painter does not read them), listed so a test can see every field has an answer.
-pub const WITHHELD: &[&str] = &["markers", "swatches", "flow", "audio", "pictures", "guides", "notes", "marks", "selections", "perspective", "sprite", "ext", "exports", "history"];
+pub const WITHHELD: &[&str] = &["markers", "swatches", "flow", "audio", "pictures", "guides", "notes", "marks", "selections", "perspective", "sprite", "tileOverwrite", "ext", "exports", "history"];
 
 /// The drawing as a reviewer gets it.
 pub fn for_reviewer(doc: &Value) -> Value {

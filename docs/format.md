@@ -177,6 +177,7 @@ feature brought it rather than a date that means much. Fields without a note wer
 | `artboards?` | `Artboard[]` | (`d7cd660`) |
 | `activeArtboard?` | Id | Missing = the first (`d7cd660`). |
 | `sprite?` | `{way}` | How a pixel sprite is built: `picture`, `animation`, `boards` (artboards are the frames) or `sheet` (artboards are separate sprites). Missing = worked out from the document (`infer_way` in `fl-doc/src/boards/way.rs`), so old files open unchanged. Never added to a file that does not say it. |
+| `tileOverwrite?` | `"replace" \| "keep" \| "ask"` | What this drawing does when moved, pasted or sent tiles would land on other tiles (the tile Select tool): put them down over the old ones, leave the old ones, or ask each time. Missing = use the person's own preference (Preferences, Behaviour, "Tiles in the way"). Never added to a file until it is set; an answer the reader does not know is dropped on open. See `fl-doc/src/tiles/cover.rs`. |
 
 ### Artboards
 

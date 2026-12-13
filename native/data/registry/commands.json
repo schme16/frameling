@@ -15133,6 +15133,79 @@
   "hasChecked": true
  },
  {
+  "id": "tiles.coverMine",
+  "label": "Tiles in the way: use my preference",
+  "category": "Tiles",
+  "description": "This drawing does what Preferences says about moved, pasted or sent tiles that land on other tiles.",
+  "help": "tile-select",
+  "keywords": [
+   "overwrite",
+   "replace",
+   "cover",
+   "paste",
+   "move",
+   "tiles in the way",
+   "preference"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": true
+ },
+ {
+  "id": "tiles.coverReplace",
+  "label": "Tiles in the way: always replace them (this drawing)",
+  "category": "Tiles",
+  "description": "In this drawing, moved, pasted or sent tiles take the place of the tiles they land on. Undo puts them back.",
+  "help": "tile-select",
+  "keywords": [
+   "overwrite",
+   "replace",
+   "cover",
+   "paste",
+   "move",
+   "tiles in the way"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": true
+ },
+ {
+  "id": "tiles.coverKeep",
+  "label": "Tiles in the way: always keep what's there (this drawing)",
+  "category": "Tiles",
+  "description": "In this drawing, moved, pasted or sent tiles only go into empty cells and never cover another tile.",
+  "help": "tile-select",
+  "keywords": [
+   "overwrite",
+   "keep",
+   "cover",
+   "paste",
+   "move",
+   "tiles in the way"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": true
+ },
+ {
+  "id": "tiles.coverAsk",
+  "label": "Tiles in the way: ask me each time (this drawing)",
+  "category": "Tiles",
+  "description": "In this drawing, you are asked every time tiles would land on other tiles, whatever Preferences says.",
+  "help": "tile-select",
+  "keywords": [
+   "overwrite",
+   "ask",
+   "cover",
+   "paste",
+   "move",
+   "tiles in the way"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": true
+ },
+ {
   "id": "tiles.export",
   "label": "Export tileset...",
   "category": "Export",
