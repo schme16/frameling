@@ -228,7 +228,7 @@ impl ToolOptionsPanel {
         let mut edit: Option<BrushEdit> = None;
         // The pixel tools show their options on any layer, as today's do; the tool itself says "pick a pixel layer" when it is used.
         if pixel || matches!(tool.as_str(), "spray" | "shade" | "dither" | "jumble") {
-            let stroke_on = cx.store.borrow().ui().stroke_on;
+            let stroke_on = fl_doc::colour::colour_b(cx.store.borrow().ui()).is_some();
             let grid = ((w / pixel_size).ceil(), (h / pixel_size).ceil());
             if self.pixel_options(ui, cx, s, &tool, grid, stroke_on) {
                 return;

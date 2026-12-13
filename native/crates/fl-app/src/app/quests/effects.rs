@@ -10,12 +10,12 @@ pub enum Eff {
     LastFrame,
     OnionOn,
     Panel(&'static str),
-    /// The stroke and fill colours, with the stroke on.
+    /// Colours A and B, with A on.
     Colours(&'static str, &'static str),
-    /// The fill colour box is the one that changes.
-    FillWell,
-    /// Start from a colour that shows on white paper, when the fill is white or none.
-    VisibleFill,
+    /// Colour A is the box that changes.
+    WellA,
+    /// Start from a colour that shows on white paper, when A is white, none or the usual dark ink.
+    VisibleA,
     PickLayer(&'static str),
     PickCamera,
     ShadeLighter(bool),
@@ -70,12 +70,13 @@ pub fn enter(quest: &str, step: &str) -> Vec<Eff> {
         ("first-animation", "draw") => vec![Eff::Tool("brush")],
         ("first-animation", "change") | ("pixel-pal", "change") => vec![Eff::OnionOn],
         ("fill-it-in", "shape") => vec![Eff::Tool("brush")],
-        ("fill-it-in", "fill") => vec![Eff::FillWell, Eff::VisibleFill],
+        ("fill-it-in", "fill") => vec![Eff::WellA, Eff::VisibleA],
         ("pixel-pal", "draw") => vec![Eff::Tool("brush")],
         ("pixel-pal", "preview") => vec![Eff::Panel("preview"), Eff::PreviewReset],
         ("bouncing-ball", "open") => vec![Eff::OpenExamples],
         ("shade-and-shine", "outline") => vec![Eff::Tool("pencil"), Eff::Colours("#1d1b26", "#4f9a45")],
-        ("shade-and-shine", "fill") => vec![Eff::Tool("fill")],
+        ("shade-and-shine", "fill") => vec![Eff::Tool("fill"), Eff::Colours("#4f9a45", "#1d1b26")],
+        ("shade-and-shine", "edge") => vec![Eff::Colours("#1d1b26", "#4f9a45")],
         ("shade-and-shine", "shade") => vec![Eff::Tool("shade"), Eff::ShadeLighter(false)],
         ("shade-and-shine", "shine") => vec![Eff::ShadeLighter(true)],
         ("tiles", "make") => vec![Eff::Panel("tileset")],
@@ -180,6 +181,6 @@ mod panel_tests {
 
     #[test]
     fn the_top_of_the_palette_is_the_palette_panel() {
-        assert_eq!(panels_in(&["Press X to swap Paint and Back. Watch the two big squares at the top of the Palette trade places."]), vec!["palette"]);
+        assert_eq!(panels_in(&["Press X to swap A and B. Watch the two big squares at the top of the Palette trade places."]), vec!["palette"]);
     }
 }

@@ -641,11 +641,11 @@
     "where": "The Great work card in the quest \"One tiny picture\", after the step \"draw\": what you just did, in your words. A draft for you to edit. A quest's last step has no card, because the badge card follows it."
   },
   "quests.did.one-tiny-picture.swap": {
-    "text": "You swapped Paint and Back, so the two colours traded places.",
+    "text": "You swapped colours A and B, so they traded places.",
     "where": "The Great work card in the quest \"One tiny picture\", after the step \"swap\": what you just did, in your words. A draft for you to edit. A quest's last step has no card, because the badge card follows it."
   },
   "quests.did.one-tiny-picture.back": {
-    "text": "You right-clicked to paint with Back and dabbed on a shine.",
+    "text": "You right-clicked to paint with colour B and dabbed on a shine.",
     "where": "The Great work card in the quest \"One tiny picture\", after the step \"back\": what you just did, in your words. A draft for you to edit. A quest's last step has no card, because the badge card follows it."
   },
   "quests.did.board-by-board.one": {

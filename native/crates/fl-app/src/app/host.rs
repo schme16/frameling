@@ -130,12 +130,12 @@ pub struct App {
     last_tool: String,
     /// The Repeat tool's grip on a repeat's handles.
     repeat_tool: crate::app::edit::repeat_tool::RepeatTool,
-    /// The colours used lately and the fill the theme goes with (the Colours panel and the tools share them).
+    /// The colours used lately and the highlight colour the theme goes with (the Colours panel and the tools share them).
     recent: Rc<RefCell<crate::app::colours::Recent>>,
     theme_fill: Rc<RefCell<String>>,
     /// The pencil's and eraser's sizes and the pen options the Tool options panel changes, and the version of them last copied over.
     tool_state: Rc<RefCell<crate::app::tool_options::ToolState>>,
-    /// The Pixel workspace is showing (the Palette panel shows Paint and Back).
+    /// The Pixel workspace is showing (the Palette panel shows colours A and B).
     wells: Rc<std::cell::Cell<bool>>,
     tool_version: u64,
     /// What a tool holds that Undo takes back before the drawing (a shape's points not yet placed): tools plug in here (`edit/`).
@@ -1661,7 +1661,7 @@ impl App {
             let store = self.store.borrow();
             crate::app::canvas::wheel::alt_use(&tool, crate::app::draw::on_pixel_layer(&store).then_some("pixel"))
         };
-        // With a selection tool in hand and something picked, the right button opens the selection's menu instead of painting with Back.
+        // With a selection tool in hand and something picked, the right button opens the selection's menu instead of painting with colour B.
         let picked = !self.store.borrow().ui().selection.is_empty() || self.draw.px.has_selection();
         let select_tool = self.registry.get_tool(&tool).is_some_and(|t| t.group.as_deref() == Some("select"));
         let cx = crate::app::pen::ProcessCtx { tool: &tool, zoom: canvas.zoom(), effect: pen_effect.as_ref(), hover_drag: false, paint_wells: self.draw.px.opts.paint_wells && !(picked && select_tool), hand, alt_press, modifiers };
@@ -1866,7 +1866,7 @@ impl App {
         if *self.theme_fill.borrow() != fill {
             *self.theme_fill.borrow_mut() = fill;
         }
-        // The Pixel workspace's Paint and Back wells.
+        // The Pixel workspace's colour boxes.
         self.draw.px.opts.paint_wells = self.dock.model.borrow().state.workspace_id == "pixel";
         self.wells.set(self.draw.px.opts.paint_wells);
         let mut st = self.tool_state.borrow_mut();

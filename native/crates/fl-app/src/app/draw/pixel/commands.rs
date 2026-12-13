@@ -1,5 +1,5 @@
 //! The pixel tools' commands (`src/pixel/habits.ts`, `src/pixel/commands.ts`, `src/dab/commands.ts`): picking the pixel tools, a bigger or
-//! smaller brush, the next and previous palette colour, swapping Paint and Back, mirror drawing, and the pixel brush's switches. The registry
+//! smaller brush, the next and previous palette colour, swapping colours A and B, mirror drawing, and the pixel brush's switches. The registry
 //! already lists them with today's words and keys; this says the native app does them.
 
 use crate::app::shell::commands::{CommandTable, Handler};
@@ -185,7 +185,7 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, tools: &Rc
         .enabled(move || st2.try_borrow().map(|s| on_pixel_layer(&s)).unwrap_or(true));
         table.register(id, h);
     }
-    // Paint and Back trade places.
+    // Colours A and B trade places.
     let st = store.clone();
     table.register(
         "pixel.swapPaintBack",

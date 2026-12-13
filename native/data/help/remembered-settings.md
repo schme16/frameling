@@ -3,7 +3,7 @@ Close Frameling and open it again, and your tools are as you left them.
 ## What comes back
 
 - The **brush**: size, smoothing, pressure and the pointy ends.
-- The **stroke** and **fill** colours, and whether the stroke is switched on.
+- Colours **A** and **B**, and whether they are switched on.
 - **Loop playback**, and play back and forth.
 - The **onion skin**: on or off, how many frames before and after, how strong, and the colours.
 - The options of the eraser, pencil, shapes, pixel tools and [mirror drawing](help:mirror-drawing), which were already remembered.

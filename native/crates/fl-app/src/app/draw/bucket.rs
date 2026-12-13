@@ -18,13 +18,13 @@ use fl_geom::outline::stroke_outline_whole;
 use fl_pen::stream::ToolPointer;
 use serde_json::{json, Value};
 
-pub const NO_FILL: &str = "The fill colour is set to none. Pick a fill colour in the Colours panel (the solid box), then fill.";
+pub const NO_FILL: &str = "Colour A is set to none. Pick a colour A in the Colours panel, then fill.";
 pub const LEAK: &str = "That area isn't closed in. Try a bigger gap setting, or close the gap.";
 pub const CRAMPED: &str = "There isn't room to check that area from this spot. Click in a roomier part of the shape, or close the gap with a line.";
 pub const ON_LINE: &str = "You clicked right on a line. Click inside the area you want to fill.";
 pub const OUTSIDE: &str = "That spot is off the canvas. Click inside the area you want to fill.";
 pub const NO_DRAWING: &str = "There is nothing to fill on this frame yet. Draw some lines first.";
-pub const SAME: &str = "That area is already this colour. Pick a new fill colour in the Colours panel (the solid box), then click again.";
+pub const SAME: &str = "That area is already this colour. Pick a new colour A in the Colours panel, then click again.";
 
 /// Share of an existing fill's ground the new area must cover before the click recolours it instead.
 const SAME_AREA: f64 = 0.85;
@@ -140,8 +140,8 @@ impl Draw {
             return;
         }
         let ui = cx.store.ui();
-        // The bucket pours the fill colour (the stroke colour is for lines), as in Illustrator.
-        let Some(color) = ui.fill_color.clone().filter(|c| !c.is_empty()) else {
+        // The bucket pours colour A, the same colour the brush paints with.
+        let Some(color) = fl_doc::colour::colour_a(ui) else {
             self.hints.push(NO_FILL.into());
             return;
         };

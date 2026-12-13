@@ -49,7 +49,7 @@ brushes did (`fl-dab/src/retouch.rs`, see the end of this page). This page is wh
 - `angle` is clockwise on screen. Photoshop's and GIMP's angles are counter-clockwise (Photoshop's checked in Photoshop), so both come in negated; the control numbers are in brush-import.md.
 - The Pen page's pressure for size and flow is skipped when the brush has its own pressure or tilt route to that target, so it
   never counts twice (`drivesFrom`).
-- The back colour is the Fill colour (Photoshop's background).
+- The back colour is colour B, stored as `fillColor` (Photoshop's background).
 
 ### Texture, and why there is one mechanism
 

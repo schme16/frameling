@@ -145,7 +145,7 @@
    {
     "value": "colours",
     "label": "Colours",
-    "detail": "Your fill and stroke colours stay at the top, so they are always in the same place. What is about your pick comes next."
+    "detail": "Your colours A and B stay at the top, so they are always in the same place. What is about your pick comes next."
    },
    {
     "value": "selection",
@@ -1583,7 +1583,7 @@
    {
     "value": "aseprite",
     "label": "Use Aseprite keys",
-    "detail": "B is the pencil, X swaps Paint and Back, [ and ] step the palette, 1 to 6 zoom."
+    "detail": "B is the pencil, X swaps A and B, [ and ] step the palette, 1 to 6 zoom."
    },
    {
     "value": "frameling",
@@ -1985,18 +1985,18 @@
  },
  {
   "id": "pixel.rightClickNoBack",
-  "title": "Right-click when Back is none",
-  "question": "Right-click paints with Back, but Back is set to none. What should right-click do then?",
+  "title": "Right-click when colour B is none",
+  "question": "Right-click paints with colour B, but B is set to none. What should right-click do then?",
   "options": [
    {
     "value": "erase",
     "label": "Erase",
-    "detail": "Right-click rubs out, as in Aseprite. Pick a Back colour any time to paint with it again."
+    "detail": "Right-click rubs out, as in Aseprite. Pick a colour B any time to paint with it again."
    },
    {
     "value": "hint",
-    "label": "Remind me to pick a Back colour",
-    "detail": "Nothing is drawn, and a hint says Back is none."
+    "label": "Remind me to pick a colour B",
+    "detail": "Nothing is drawn, and a hint says colour B is none."
    }
   ],
   "default": "erase",

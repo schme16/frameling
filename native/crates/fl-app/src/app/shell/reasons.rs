@@ -135,7 +135,7 @@ const CONSTANT: &[(&str, &str)] = &[
     ("pixel.shareLayers", "Needs more than one board. Add another first."),
     ("pixel.sizeDown", "Pick a pixel layer that can go smaller first."),
     ("pixel.sizeUp", "Pick a pixel layer that can go bigger first."),
-    ("pixel.swapPaintBack", "Pick a fill colour first."),
+    ("pixel.swapPaintBack", "Pick a colour B first."),
     ("pixel.unshareLayers", "The boards are not sharing layers."),
     ("pixel.zoom1", "Pick a pixel layer first."),
     ("pixel.zoom2", "Pick a pixel layer first."),

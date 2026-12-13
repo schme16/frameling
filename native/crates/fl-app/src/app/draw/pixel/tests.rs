@@ -58,6 +58,8 @@ pub(super) struct Run {
     pub pen: PenSettings,
     now: std::rc::Rc<std::cell::Cell<f64>>,
     pub hints: Vec<String>,
+    /// The recorded sessions were made with the old order of the colour boxes for shapes and the bucket: swap round those tools.
+    pub old_order: bool,
 }
 
 impl Run {
@@ -75,7 +77,7 @@ impl Run {
         draw.snap.snap_draw = false;
         // Today's goldens put an even brush's pointer pixel in its upper left; the app's own default is the lower right.
         draw.px.opts.even_anchor = fl_pixel::px::EvenAnchor::UpperLeft;
-        Run { store, draw, choices: choices(), pen: PenSettings::default(), now, hints: Vec::new() }
+        Run { store, draw, choices: choices(), pen: PenSettings::default(), now, hints: Vec::new(), old_order: true }
     }
 
     pub fn settle(&mut self) {
@@ -92,6 +94,7 @@ impl Run {
             ui.tool = tool.to_string();
             ui.zoom = 1.0;
         });
+        let swapped = self.old_order && crate::app::draw::old_order_for(cx.store, tool, self.draw.px.opts.paint_wells);
         self.draw.down(t, &ptrs[0], &mut cx);
         for p in &ptrs[1..ptrs.len() - 1] {
             self.draw.move_to(p, &mut cx);
@@ -100,6 +103,9 @@ impl Run {
             self.draw.cancel(&mut cx);
         } else {
             self.draw.up(ptrs.last().unwrap(), &mut cx);
+        }
+        if swapped {
+            cx.store.set_ui_with(fl_doc::colour::swap_colours);
         }
         self.hints.append(&mut self.draw.hints);
         self.settle();
@@ -342,15 +348,17 @@ fn the_bucket_and_the_gradient_land_blocks_that_say_what_changed() {
         "layers": [{"id": "l1", "name": "Pixels", "kind": "pixel", "pixelSize": 1, "visible": true, "locked": false, "opacity": 1, "cels": []}], "drawings": {}, "clips": [], "markers": [], "swatches": []});
     let mut run = Run::new(&doc);
     let mk = |x: f64, y: f64, t: f64| ToolPointer { x, y, pressure: 0.5, has_pressure: false, shift: false, alt: false, modifier: false, button: 0, pointer_type: PointerType::Mouse, time: t, tilt_x: None, tilt_y: None, twist: None };
+    run.old_order = false;
     run.store.set_ui_with(|ui| {
-        ui.color = "#102030".into();
-        ui.fill_color = None;
+        ui.color = "#ffc94a".into();
+        ui.stroke_on = false;
+        ui.fill_color = Some("#102030".into());
     });
-    // A rectangle outline gives the drawing something; its blob is the one the next blocks should grow from.
+    // A rectangle outline (colour B, with colour A none) gives the drawing something; its blob is the one the next blocks should grow from.
     run.stroke("rect", &[mk(4.5, 4.5, 0.0), mk(30.5, 30.5, 8.0), mk(30.5, 30.5, 12.0)], false);
     let links = |r: &Run| r.store.blobs.links().0.len();
     let before = links(&run);
-    run.store.set_ui_with(|ui| ui.fill_color = Some("#ffc94a".into()));
+    run.store.set_ui_with(|ui| ui.stroke_on = true);
     run.stroke("fill", &[mk(10.5, 10.5, 0.0), mk(10.5, 10.5, 4.0)], false);
     assert!(links(&run) > before, "the bucket's block is linked to the one it replaces");
     // The first gradient covers the whole grid, so the block grows and goes whole; the second one has the same box to compare with.
@@ -683,8 +691,10 @@ fn the_recolour_bucket_reaches_other_frames_and_layers_with_shift_and_ctrl() {
     let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
     let swap = |shift: bool, ctrl: bool, all: bool| {
         let mut run = setup();
+        run.old_order = false;
         run.draw.fill.all_of_colour = all;
-        run.store.set_ui_with(|ui| ui.fill_color = Some("#0000ff".into()));
+        // The bucket pours colour A.
+        run.store.set_ui_with(|ui| ui.color = "#0000ff".into());
         at(&mut run, "l1", 0.0);
         run.stroke("fill", &[mk(4.5, 4.5, 0.0, shift, ctrl), mk(4.5, 4.5, 4.0, shift, ctrl)], false);
         let got = [pixel(&run, 0, 0.0), pixel(&run, 0, 1.0), pixel(&run, 1, 0.0), pixel(&run, 2, 0.0)];
@@ -769,4 +779,44 @@ fn undo_puts_back_a_floating_paste() {
     assert!(!hooks.pending());
     assert_eq!(run.store.history_list().0.len(), steps + 1);
     assert_eq!(run.store.undo_label(), Some("Paste"));
+}
+
+// The two colour boxes: the pencil paints with colour A, and a right-click paints that one stroke with colour B and puts the pair back.
+#[test]
+fn the_pencil_paints_with_a_and_a_right_click_paints_with_b() {
+    let doc = json!({"format": "frameling", "version": 5, "id": "d", "name": "T", "width": 16, "height": 16, "fps": 12, "length": 2, "background": "#ffffff",
+        "layers": [{"id": "l1", "name": "Pixels", "kind": "pixel", "pixelSize": 1, "visible": true, "locked": false, "opacity": 1, "cels": []}],
+        "drawings": {}, "clips": [], "markers": [], "swatches": []});
+    let mk = |x: f64, y: f64, t: f64| ToolPointer { x, y, pressure: 0.5, has_pressure: false, shift: false, alt: false, modifier: false, button: 0, pointer_type: PointerType::Mouse, time: t, tilt_x: None, tilt_y: None, twist: None };
+    let colour_at = |run: &Run, x: usize, y: usize| {
+        let grid = base64_grid(&run.cels()[0]["grid"]);
+        let i = (y * 16 + x) * 4;
+        [grid[i], grid[i + 1], grid[i + 2], grid[i + 3]]
+    };
+    let mut run = Run::new(&doc);
+    run.draw.px.opts.paint_wells = true;
+    run.draw.px.opts.perfect = false;
+    run.store.set_ui_with(|ui| {
+        ui.active_layer_id = Some("l1".into());
+        ui.color = "#ff0000".into();
+        ui.fill_color = Some("#0000ff".into());
+        ui.stroke_on = true;
+    });
+    run.stroke("pencil", &[mk(3.5, 3.5, 0.0), mk(3.5, 3.5, 4.0)], false);
+    assert_eq!(colour_at(&run, 3, 3), [255, 0, 0, 255], "the pencil paints with A");
+    // The right button: B stands in for A for one stroke.
+    {
+        let mut cx = Cx { store: &mut run.store, choices: &run.choices, pen: &run.pen, zoom: 1.0, camera: false };
+        assert!(run.draw.pixel_swap("pencil", &mut cx), "colour B is set, so the right-click paints with it");
+    }
+    run.stroke("pencil", &[mk(9.5, 9.5, 0.0), mk(9.5, 9.5, 4.0)], false);
+    {
+        let mut cx = Cx { store: &mut run.store, choices: &run.choices, pen: &run.pen, zoom: 1.0, camera: false };
+        run.draw.px.swapped = true;
+        run.draw.pixel_unswap(&mut cx);
+    }
+    assert_eq!(colour_at(&run, 9, 9), [0, 0, 255, 255], "the right-click stroke is B");
+    assert_eq!(colour_at(&run, 3, 3), [255, 0, 0, 255], "the first stroke is still A");
+    let ui = run.store.ui();
+    assert_eq!((ui.color.as_str(), ui.fill_color.as_deref()), ("#ff0000", Some("#0000ff")), "the pair is back as it was");
 }

@@ -250,7 +250,7 @@ fn the_swatch_edits_match() {
 }
 
 #[test]
-fn the_fill_and_outline_boxes_match() {
+fn the_two_colour_boxes_match() {
     let g = golden("colour.json");
     let steps = g["wells"]["steps"].as_array().unwrap();
     let mut st = Store::new(blank_doc());
@@ -262,8 +262,10 @@ fn the_fill_and_outline_boxes_match() {
         assert_eq!(ui.stroke_on, step["strokeOn"].as_bool().unwrap(), "{}", step["what"]);
         assert_eq!(ui.active_well, s(step, "activeWell"), "{}", step["what"]);
         assert_eq!(active_colour(ui), opt_s(&step["active"]), "{}", step["what"]);
-        let (f, k) = shape_colours(ui);
-        assert_eq!(json!({"fill": f, "stroke": k}), step["shapes"], "{}", step["what"]);
+        // The recorded answers were made when the box with the ring was the outline: a shape is now filled with colour A (the ring box,
+        // `color`) and outlined with colour B (`fill_color`), so the recorded "fill" is B and the recorded "stroke" is A.
+        let (inside, outline) = shape_colours(ui);
+        assert_eq!(json!({"fill": outline, "stroke": inside}), step["shapes"], "{}", step["what"]);
     };
     seen(&st, &steps[0]);
     for step in &steps[1..] {

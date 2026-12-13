@@ -15,7 +15,7 @@ use fl_pixel::mask::{polygon_mask, Mask, SelectOp};
 
 pub const TOOL: &str = "lasso-fill";
 pub const NOT_PIXEL: &str = "Lasso fill paints on pixel layers. Pick one in the timeline first.";
-pub const NO_PAINT: &str = "Pick a Paint colour first: lasso fill fills with it.";
+pub const NO_PAINT: &str = "Pick a colour A first: lasso fill fills with it.";
 pub const TOO_SMALL: &str = "Draw a bigger loop: lasso fill fills what's inside it.";
 
 /// The picture with every pixel inside `inside` painted `colour` (and, with a selection, only where that is too).

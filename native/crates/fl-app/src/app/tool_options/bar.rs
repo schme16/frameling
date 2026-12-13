@@ -226,13 +226,13 @@ impl ToolOptionsPanel {
                 }
             }
             Item::ShapeStroke => {
-                let stroke_on = cx.store.borrow().ui().stroke_on;
+                let stroke_on = fl_doc::colour::colour_b(cx.store.borrow().ui()).is_some();
                 if !(tool == "line" || tool == "pen" || stroke_on) {
                     return false;
                 }
                 let spec = SliderSpec::new(range.min, range.max).curved(range.typed_max).step(0.5);
                 let label = if tool == "line" || tool == "pen" { "Thickness" } else { "Outline" };
-                if let Some(v) = slider(ui, "bar-shape-stroke", label, settings.shape_stroke, &spec, format!("{}px", fmt(settings.shape_stroke)), "How thick the line is. The outline's colour is in the Colours panel.") {
+                if let Some(v) = slider(ui, "bar-shape-stroke", label, settings.shape_stroke, &spec, format!("{}px", fmt(settings.shape_stroke)), "How thick the line is. The outline takes colour B, in the Colours panel.") {
                     let v = t::typed_size(v, false);
                     self.state.borrow_mut().set_settings(|t| t.shape_stroke = v);
                 }

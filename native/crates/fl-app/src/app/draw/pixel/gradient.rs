@@ -1,7 +1,7 @@
 //! The Gradient tool on a pixel layer (`src/pixel/gradient-tool.ts`). Drag across the picture: the colours run from where you press to where you
 //! let go (or, on a radial gradient, from the middle out to the edge), stepping through your palette with a dither so the steps melt into each
 //! other. It paints inside the selection when there is one, otherwise the whole canvas, and keeps to the palette on a palette-locked layer.
-//! Paint is the colour at the start and Back the colour at the end. The sums are `fl_pixel::gradient`.
+//! Colour A is the colour at the start and colour B the colour at the end. The sums are `fl_pixel::gradient`.
 
 use super::edit::{doc_palette, PixelEdit};
 use super::{Gesture, BAD_COLOUR};
@@ -20,7 +20,7 @@ pub const MIN_DRAG_PX: f64 = 4.0;
 /// Above this many pixels the picture is only updated when you let go, so a drag on a huge canvas stays smooth.
 pub const LIVE_LIMIT: usize = 600 * 600;
 
-pub const NO_BACK: &str = "A gradient runs from Paint to Back, and Back is set to none. Pick a Back colour first.";
+pub const NO_BACK: &str = "A gradient runs from colour A to colour B, and B is set to none. Pick a colour B first.";
 pub const CLICKED: &str = "Drag across the picture to set where the gradient starts and ends.";
 pub const NOTHING: &str = "Nothing changed. The gradient had nowhere to go: try without \"Only painted pixels\", or select somewhere first.";
 
@@ -73,7 +73,7 @@ pub fn paint_gradient(edit: &mut PixelEdit, spec: GradientSpec, sel: Option<&Mas
 }
 
 impl Draw {
-    /// The colours the gradient runs between (Paint, then Back), or a friendly reason there are not two.
+    /// The colours the gradient runs between (A, then B), or a friendly reason there are not two.
     fn gradient_colours(&self, cx: &Cx) -> Result<([u8; 4], [u8; 4]), &'static str> {
         let ui = cx.store.ui();
         let from = parse_hex(&ui.color).ok_or(BAD_COLOUR)?;

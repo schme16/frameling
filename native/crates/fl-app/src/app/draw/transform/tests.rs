@@ -304,6 +304,7 @@ mod scenes {
                 ui.tool = tool.to_string();
                 ui.zoom = zoom;
             });
+            let swapped = crate::app::draw::old_order_for(cx.store, tool, false);
             draw.down(t, &ptrs[0], &mut cx);
             for p in &ptrs[1..ptrs.len() - 1] {
                 draw.move_to(p, &mut cx);
@@ -312,6 +313,9 @@ mod scenes {
                 draw.cancel(&mut cx);
             } else {
                 draw.up(ptrs.last().unwrap(), &mut cx);
+            }
+            if swapped {
+                cx.store.set_ui_with(fl_doc::colour::swap_colours);
             }
             self.hints.append(&mut self.draw.hints);
             self.settle();
