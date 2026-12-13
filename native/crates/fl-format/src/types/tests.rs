@@ -170,13 +170,14 @@ fn symbols_tiles_flow_and_the_rest_of_the_document() {
              "audio":{{"items":{{"a":{{"patch":{{"set":{{"volume":0}}}}}}}},"removed":[],"added":[{{"id":"a2","name":"n","start":0,"data":"audio/a2.wav","mime":"audio/wav"}}]}},
              "palette":{{"changes":[{{"from":"#000000","to":"#111111"}}]}}}}}},
           {{"id":"b4","name":"Old var","x":0,"y":200,"variationOf":"b1","overrides":{{"palette":{{"name":"Whole","colors":["#000000"]}}}}}}],
-        "activeArtboard":"b1","sharedLayers":true,"sprite":{{"way":"hologram"}},"ext":{{"lipsync":{{"used":true}}}},
+        "activeArtboard":"b1","sharedLayers":true,"sprite":{{"way":"hologram"}},"tileOverwrite":"keep","ext":{{"lipsync":{{"used":true}}}},
         "exports":{{"last":{{"settings":{{"format":"gif","loop":true,"scale":2,"nested":{{"a":null}}}},"way":"w"}},"ways":[{{"id":"w","name":"Web","settings":{{"format":"webm"}}}}]}},
         "history":{{"v":1,"undo":10,"redo":0,"dropped":3}},"variationOpen":"b3","editing":[{{"symbolId":"sym","instanceId":"i","layers":[],"length":4,"frame":0,"activeLayerId":null,"matrix":[1,0,0,1,0,0]}}],
         "selections":[],"newerThing":{{"deep":{{"er":[1,2,3]}}}}}}"##
     );
     let d: Doc = round_trip(&text);
     assert_eq!(d.sprite.as_ref().unwrap().way, SpriteWay::Other("hologram".into()));
+    assert_eq!(d.tile_overwrite, Some(TileOverwrite::Keep));
     assert_eq!(d.clips[0].direction, Some(ClipDirection::PingpongReverse));
     assert!(d.rest.contains_key("newerThing"));
     let pal = d.artboards.as_ref().unwrap()[3].overrides.as_ref().unwrap().palette.as_ref().unwrap();

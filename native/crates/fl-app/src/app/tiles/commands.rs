@@ -9,6 +9,7 @@ use fl_doc::doc::find_layer;
 use fl_doc::jv::{f, list, s};
 use fl_doc::store::Store;
 use fl_doc::tiles::cells::{mirror_flags, rotate_flags};
+use fl_doc::tiles::cover::{drawing_cover, Cover};
 use fl_doc::tiles::model::{find_tile, tiles_of};
 use fl_doc::tiles::ops::Tiles;
 use fl_doc::tiles::terrain::has_terrain_tiles;
@@ -18,11 +19,26 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 /// Every tile command the native app answers (the tile mode toggle is the view's, `tiles.export` the export dialog's).
-pub const IDS: [&str; 24] = [
+pub const IDS: [&str; 28] = [
     "tiles.addLayer", "tiles.gridStart", "tiles.new", "tiles.newAndDraw", "tiles.edit", "tiles.done", "tiles.duplicate", "tiles.delete", "tiles.flipX", "tiles.flipY", "tiles.rotate", "tiles.nextTile",
     "tiles.prevTile", "tiles.solid", "tiles.drawBox", "tiles.drawShape", "tiles.clearShapes", "tiles.oneWay", "tiles.showShapes", "tiles.addValue", "tiles.addTerrain", "tiles.makeEdgeTiles",
-    "tiles.guessEdges", "tiles.autoEdges",
+    "tiles.guessEdges", "tiles.autoEdges", "tiles.coverReplace", "tiles.coverKeep", "tiles.coverAsk", "tiles.coverMine",
 ];
+
+/// The four ways a drawing can answer "tiles in the way": its own three, or none (use the person's preference).
+pub fn cover_of(id: &str) -> Option<Option<Cover>> {
+    match id {
+        "tiles.coverReplace" => Some(Some(Cover::Replace)),
+        "tiles.coverKeep" => Some(Some(Cover::Keep)),
+        "tiles.coverAsk" => Some(Some(Cover::Ask)),
+        "tiles.coverMine" => Some(None),
+        _ => None,
+    }
+}
+
+fn has_tile_layer(st: &Store) -> bool {
+    list(&st.root_doc(), "layers").iter().any(|l| s(l, "kind") == Some("tilemap"))
+}
 
 fn root_has_tiles(t: &Tiles, st: &Store) -> bool {
     t.with_root(st, |r| !tiles_of(r).is_empty())
@@ -81,6 +97,7 @@ pub fn enabled(id: &str, t: &Tiles, st: &Store) -> bool {
         "tiles.makeEdgeTiles" => t.with_root(st, |r| r.get("tileset").is_some_and(|x| !list(x, "terrains").is_empty())),
         "tiles.guessEdges" => has_target(t, st) && t.tile_props(st, target(t, st)).contains_key("terrain"),
         "tiles.autoEdges" => t.with_root(st, |r| has_terrain_tiles(r.get("tileset"))),
+        "tiles.coverReplace" | "tiles.coverKeep" | "tiles.coverAsk" | "tiles.coverMine" => has_tile_layer(st),
         _ => true,
     }
 }
@@ -92,7 +109,7 @@ pub fn checked(id: &str, t: &Tiles, st: &Store, choices: &Choices) -> Option<boo
         "tiles.oneWay" => Some(t.tile_props(st, target(t, st)).get("collision").is_some_and(|c| c.get("oneWay") == Some(&Value::Bool(true)))),
         "tiles.showShapes" => Some(t.ui.show_shapes),
         "tiles.autoEdges" => Some(choices.current_choice(AUTO_EDGES).as_deref() == Some("on")),
-        _ => None,
+        _ => cover_of(id).map(|c| drawing_cover(&st.root_doc()) == c),
     }
 }
 
@@ -177,7 +194,11 @@ pub fn run(id: &str, t: &mut Tiles, st: &mut Store, choices: &Choices) {
             let on = choices.current_choice(AUTO_EDGES).as_deref() == Some("on");
             choices.set_choice(AUTO_EDGES, Some(if on { "off" } else { "on" }));
         }
-        _ => {}
+        _ => {
+            if let Some(c) = cover_of(id) {
+                t.set_cover(st, c);
+            }
+        }
     }
 }
 
@@ -233,7 +254,7 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, hub: &Tile
             (Ok(s), Ok(t)) => enabled(id, &t, &s),
             _ => true,
         });
-        if matches!(id, "tiles.oneWay" | "tiles.showShapes" | "tiles.autoEdges") {
+        if matches!(id, "tiles.oneWay" | "tiles.showShapes" | "tiles.autoEdges") || cover_of(id).is_some() {
             let (st3, tl3, ch3) = (store.clone(), hub.tiles.clone(), choices.clone());
             h = h.checked(move || match (st3.try_borrow(), tl3.try_borrow()) {
                 (Ok(s), Ok(t)) => checked(id, &t, &s, &ch3).unwrap_or(false),

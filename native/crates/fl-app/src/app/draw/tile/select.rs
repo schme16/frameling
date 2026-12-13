@@ -3,7 +3,8 @@
 //! this is the hands: the pointer, the commands, the questions and the one undo step.
 //!
 //! The pick is not saved in the drawing. It belongs to the layer it was made on and to this tool: change layer or tool and it lets go.
-//! Anything that would cover a different tile on the way asks first, every time (Replace them, Keep what's there, Cancel).
+//! Anything that would cover a different tile on the way is settled by the drawing's own answer, else the remembered one from
+//! Preferences (`fl_doc::tiles::cover`), else it asks (Replace them, Keep what's there, Cancel).
 
 use super::super::clip::ToolCmd;
 use super::super::edit::{active_layer, edit_active_drawing, EditCx, EditOpts, EditResult};
@@ -14,6 +15,7 @@ use fl_doc::choices::{Answer, ChoiceDef, ChoiceOption};
 use fl_doc::doc::find_layer;
 use fl_doc::jv::{list, s};
 use fl_doc::store::UiPatch;
+use fl_doc::tiles::cover::{self, Cover};
 use fl_doc::tiles::model::slot_rect;
 use fl_doc::tiles::pick::*;
 use fl_pen::stream::ToolPointer;
@@ -139,24 +141,25 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     if n == 1 { format!("1 {one}") } else { format!("{n} {many}") }
 }
 
-/// The question put when tiles would cover tiles.
+/// The question put when tiles would cover tiles. Replace and Keep can be remembered (Preferences, Behaviour); Cancel is for this time only.
 pub fn cover_question(covered: usize, verb: &str) -> ChoiceDef {
     let tiles = plural(covered, "tile", "tiles");
-    let once = |value: &str, label: &str, detail: &str| ChoiceOption { detail: Some(detail.into()), once: Some(true), ..ChoiceOption::new(value, label) };
+    let opt = |value: &str, label: &str, detail: &str, once: bool| ChoiceOption { detail: Some(detail.into()), once: once.then_some(true), ..ChoiceOption::new(value, label) };
     let mut def = ChoiceDef::new(
-        "tiles.overwrite",
+        cover::CHOICE,
         "Tiles in the way",
         &format!("{verb} would cover {tiles} that {} already there. What should happen?", if covered == 1 { "is" } else { "are" }),
         vec![
-            once("replace", "Replace them", "Your tiles take the place of the ones that are there. Undo puts them back."),
-            once("keep", "Keep what's there", "Your tiles only go into empty cells. Where a tile is already there, it stays and yours is not put down."),
-            once("cancel", "Cancel", "Nothing changes."),
+            opt("replace", "Replace them", "Your tiles take the place of the ones that are there. Undo puts them back.", false),
+            opt("keep", "Keep what's there", "Your tiles only go into empty cells. Where a tile is already there, it stays and yours is not put down.", false),
+            opt("cancel", "Cancel", "Nothing changes.", true),
         ],
         "cancel",
         "Drawing",
     );
     def.dismiss = Some("cancel".into());
     def.must_ask = Some(true);
+    def.remember_off = Some(true);
     def
 }
 
@@ -214,6 +217,10 @@ impl Draw {
             }
             Asked::Cover { op, slot } => {
                 let answer = slot.borrow_mut().take().flatten();
+                // "Remember my choice" keeps it for every drawing; a drawing's own answer (Select tool options) still comes first.
+                if let Some(a) = answer.as_ref().filter(|a| a.remember && matches!(a.value.as_str(), "replace" | "keep")) {
+                    cx.choices.set_choice(cover::CHOICE, Some(&a.value));
+                }
                 match answer.as_ref().map(|a| a.value.as_str()) {
                     Some("replace") => self.tsel_apply(op, Overwrite::Replace, cx),
                     Some("keep") => self.tsel_apply(op, Overwrite::Keep, cx),
@@ -328,6 +335,16 @@ impl Draw {
         }
         if plan.covered == 0 {
             return self.tsel_apply(op, Overwrite::Replace, cx);
+        }
+        let said = cover::pick(cover::drawing_cover(&cx.store.root_doc()), cx.choices.remembered_choice(cover::CHOICE).as_deref());
+        if let Some(mode) = said.mode() {
+            let n = plan.covered;
+            self.tsel_apply(op, mode, cx);
+            self.hints.push(match said {
+                Cover::Keep => format!("Kept the {} that {} there; yours {} not put down on {}. You can change this in the Select tool's options.", plural(n, "tile", "tiles"), if n == 1 { "was" } else { "were" }, if n == 1 { "was" } else { "were" }, if n == 1 { "it" } else { "them" }),
+                _ => format!("Replaced {}. Undo puts {} back. You can change this in the Select tool's options.", plural(n, "tile", "tiles"), if n == 1 { "it" } else { "them" }),
+            });
+            return;
         }
         let verb = match op.label.as_str() {
             "Paste tiles" => "Pasting".to_string(),

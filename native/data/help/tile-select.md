@@ -7,7 +7,7 @@ Need to shift part of a level, or send a patch of tiles to another layer? The **
 - **Ctrl+drag** takes cells away. So does **Alt+drag** from a cell that isn't picked.
 - **Ctrl+A** picks the whole map. **Esc** lets go.
 
-Empty cells can be picked too, so a block keeps its shape when you copy it.
+Empty cells can be picked too, so a block keeps its shape when copied.
 
 ## Moving them
 
@@ -18,19 +18,23 @@ Empty cells can be picked too, so a block keeps its shape when you copy it.
 
 ## Cut, copy and paste
 
-**Ctrl+X**, **Ctrl+C** and **Ctrl+V** work on tiles, flips and turns included. A paste lands in the same cells it was copied from, and picks them so you can drag it where you want. Paste on another tile layer and it lands there. Paste again on the layer you copied from and each paste steps a cell down and across, so it isn't a paste of nothing.
+**Ctrl+X**, **Ctrl+C** and **Ctrl+V** work on tiles, flips and turns included. A paste lands in the cells it was copied from and picks them, so you can drag it where you want. On another tile layer it lands there. Paste again on the same layer and each paste steps a cell down and across.
 
 ## To another layer
 
-With cells picked, use **Move tiles to layer...** or **Copy tiles to layer...** (in the Tool options, the **Layers** menu or **Ctrl+K**), then pick the layer. With only one other tile layer it goes straight there. The tiles land in the same cells.
+With cells picked, use **Move tiles to layer...** or **Copy tiles to layer...** (in the Tool options, the **Layers** menu or **Ctrl+K**), then pick the layer. The tiles land in the same cells.
 
 ## When tiles are in the way
 
-Moving, pasting and sending never cover other tiles without asking. If any would, you get a question every time:
+If moved, pasted or sent tiles would land on other tiles, there are three answers:
 
-- **Replace them** puts yours down over the ones that are there.
-- **Keep what's there** only fills empty cells. A tile that would land on another stays where it came from.
-- **Cancel** changes nothing.
+- **Replace them** puts yours down over the ones there. Undo puts them back.
+- **Keep what's there** only fills empty cells. A tile that would land on another stays put.
+- **Ask me each time** is how it starts. The question also has **Cancel**, which changes nothing.
+
+Tick **Remember my choice** on the question to stop being asked. It holds for every drawing, and you can change it in Preferences, Behaviour, **Tiles in the way**.
+
+One drawing can answer differently. In the Select tool's options, **When tiles are in the way** can be **Use my preference** (the default) or its own answer, kept in the file. The **Tiles** menu and Ctrl+K have these too. Old drawings use your preference. When it answers for you, a short note says what happened.
 
 If tiles would fall off the edge of the other layer's map, nothing moves, and you're told why.
 

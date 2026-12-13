@@ -117,6 +117,9 @@ pub struct Doc {
     /// How a pixel sprite is built.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sprite: Option<SpriteInfo>,
+    /// What this drawing does when moved, pasted or sent tiles would land on other tiles. Missing = use the person's preference.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tile_overwrite: Option<TileOverwrite>,
     /// Data kept for features and plugins, by feature id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ext: Option<Ext>,
@@ -198,6 +201,11 @@ pub struct DocExports {
 crate::str_enum! {
     /// The four ways to build a sprite.
     pub enum SpriteWay { Picture = "picture", Animation = "animation", Boards = "boards", Sheet = "sheet" }
+}
+
+crate::str_enum! {
+    /// What a drawing does about tiles in the way.
+    pub enum TileOverwrite { Replace = "replace", Keep = "keep", Ask = "ask" }
 }
 
 /// What a document says about the sprite in it.

@@ -2440,6 +2440,37 @@
   ]
  },
  {
+  "id": "tiles.overwrite",
+  "title": "Tiles in the way",
+  "question": "When moved, pasted or sent tiles would cover tiles that are already there, what should happen?",
+  "category": "Drawing",
+  "default": "cancel",
+  "dismiss": "cancel",
+  "help": "tile-select",
+  "mustAsk": true,
+  "rememberOff": true,
+  "options": [
+   {
+    "value": "replace",
+    "label": "Replace them",
+    "detail": "Your tiles take the place of the ones that are there. Undo puts them back.",
+    "did": "Put your tiles down over the ones that were there."
+   },
+   {
+    "value": "keep",
+    "label": "Keep what's there",
+    "detail": "Your tiles only go into empty cells. Where a tile is already there, it stays and yours is not put down.",
+    "did": "Kept the tiles that were there."
+   },
+   {
+    "value": "cancel",
+    "label": "Cancel",
+    "detail": "Nothing changes.",
+    "once": true
+   }
+  ]
+ },
+ {
   "id": "beta.crashOffer",
   "title": "Quill after a crash",
   "question": "When Frameling crashed last time, shall Quill turn up and offer to send the crash notes? Nothing is ever sent without a press.",

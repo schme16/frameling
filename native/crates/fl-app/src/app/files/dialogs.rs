@@ -130,7 +130,8 @@ pub struct ChoiceAsk {
 impl ChoiceAsk {
     pub fn new(def: ChoiceDef, reply: Reply) -> ChoiceAsk {
         let value = def.highlight.clone().unwrap_or_else(|| def.default.clone());
-        ChoiceAsk { def, reply: Some(reply), value, remember: true }
+        let remember = def.remember_off != Some(true);
+        ChoiceAsk { def, reply: Some(reply), value, remember }
     }
 
     /// Hands the answer back (None: the sheet was closed without picking).
@@ -508,4 +509,22 @@ pub fn recover(ctx: &Context, cx: &mut Cx, l: &mut RecoverList, tz: &TimeZone, n
         });
     });
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fl_doc::choices::ChoiceOption;
+
+    fn def(remember_off: bool) -> ChoiceDef {
+        let mut d = ChoiceDef::new("x.y", "X", "Which?", vec![ChoiceOption::new("a", "A"), ChoiceOption::new("b", "B")], "a", "Drawing");
+        d.remember_off = remember_off.then_some(true);
+        d
+    }
+
+    #[test]
+    fn remember_my_choice_starts_ticked_unless_the_question_says_to_start_unticked() {
+        assert!(ChoiceAsk::new(def(false), Box::new(|_| {})).remember);
+        assert!(!ChoiceAsk::new(def(true), Box::new(|_| {})).remember);
+    }
 }
