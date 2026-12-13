@@ -1,4 +1,4 @@
-Pick **Spray** from the **Colour** group of the tool strip, then drag. It scatters a few pixels of your **Paint** colour round the pointer each step, so a slow drag builds up thick and a quick one stays light.
+Pick **Spray** from the **Colour** group of the tool strip, then drag. It scatters a few pixels of your **colour A** round the pointer each step, so a slow drag builds up thick and a quick one stays light.
 
 - **Size** is how many pixels across the sprinkle is.
 - It follows [Mirror drawing](help:pixel-mirror) and the [palette lock](help:palette-lock) like the other pixel tools.

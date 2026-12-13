@@ -74,7 +74,7 @@ impl ToolOptionsPanel {
                 ui.add_space(GAP);
                 self.pixel_mirror(ui, s, grid);
                 ui.add_space(4.0);
-                controls::tip(ui, s, "A sprinkle of the Paint colour. Drag slowly to build it up, or quickly to keep it light.");
+                controls::tip(ui, s, "A sprinkle of colour A. Drag slowly to build it up, or quickly to keep it light.");
                 ui.add_space(GAP);
                 self.pen_options(ui, cx, s, "spray", true, false, true);
             }
@@ -109,7 +109,7 @@ impl ToolOptionsPanel {
         true
     }
 
-    /// The Gradient tool on a pixel layer (`src/pixel/GradientOptions.tsx`): a strip showing what Paint to Back makes, how it steps, which colours
+    /// The Gradient tool on a pixel layer (`src/pixel/GradientOptions.tsx`): a strip showing what A to B makes, how it steps, which colours
     /// it uses, its shape, and whether it covers empty pixels.
     fn pixel_gradient(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin) {
         use fl_pixel::gradient::{GradientColours, GradientShape};
@@ -146,7 +146,7 @@ impl ToolOptionsPanel {
         controls::tip(ui, s, GradientColours::ALL.iter().find(|g| g.0 == colours).map_or("", |g| g.3));
         if colours == GradientColours::Palette {
             ui.add_space(4.0);
-            controls::tip(ui, s, "It runs from Paint to Back through your palette.");
+            controls::tip(ui, s, "It runs from colour A to colour B through your palette.");
         }
         ui.add_space(GAP);
         if colours != GradientColours::Blend {
@@ -277,7 +277,7 @@ impl ToolOptionsPanel {
         ui.add_space(GAP);
         self.pen_options(ui, cx, s, "dither", true, false, false);
         ui.add_space(GAP);
-        controls::tip(ui, s, "The dark squares take the stroke colour, the light ones the fill.");
+        controls::tip(ui, s, "The dark squares take colour A, the light ones colour B.");
     }
 
     fn pixel_shapes(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, tool: &str, grid: (f64, f64), stroke_on: bool) {
@@ -317,9 +317,9 @@ impl ToolOptionsPanel {
             ui,
             s,
             if wells {
-                "Shapes are drawn in Paint, as an outline, or filled when Filled is on."
+                "Shapes are drawn in colour A, as an outline, or filled when Filled is on."
             } else {
-                "On a pixel layer, shapes have a one pixel outline unless you turn on Thicker outline: the stroke colour round the edge and the fill colour inside (set either to none to leave it out). Hold Shift for a square, a circle or a clean line."
+                "On a pixel layer, shapes have a one pixel outline unless you turn on Thicker outline: colour B round the edge and colour A inside (set either to none to leave it out). Hold Shift for a square, a circle or a clean line."
             },
         );
     }
@@ -345,7 +345,7 @@ impl ToolOptionsPanel {
             self.state.borrow_mut().set_fill(|f| f.smooth = !o.smooth);
         }
         ui.add_space(GAP);
-        controls::tip(ui, s, "Click to pour the fill colour in. Mirror drawing makes the same fill on the other side too.");
+        controls::tip(ui, s, "Click to pour colour A in. Mirror drawing makes the same fill on the other side too.");
     }
 
     /// Mirror drawing: off, left and right, top and bottom or both ways, and where the mirror lines sit (in art pixels).
@@ -790,7 +790,7 @@ fn step_swatches(ui: &mut Ui, s: Skin, steps: &[[u8; 4]]) {
     }
 }
 
-/// A small picture of what the gradient makes from Paint to Back, as the tool would paint it: 48 pixels by 8, each drawn 4 wide.
+/// A small picture of what the gradient makes from A to B, as the tool would paint it: 48 pixels by 8, each drawn 4 wide.
 fn gradient_strip(ui: &mut Ui, from: [u8; 4], to: [u8; 4], palette: Vec<String>, colours: fl_pixel::gradient::GradientColours, dither: fl_pixel::dither::GradientDither) {
     use fl_pixel::gradient::{GradientLine, GradientShape, GradientSpec};
     const W: usize = 48;

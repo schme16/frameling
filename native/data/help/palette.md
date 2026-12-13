@@ -1,6 +1,6 @@
 Open it from View > Palette, or switch to the **Pixel** workspace, which puts it on the left.
 
-**Painting.** Click a colour to put it in the colour box that's in front (stroke or fill). The little **S** and **F** tags show your stroke and fill colours, and a dot shows the colours used on this frame. Right-click a colour to use it for lines or for the bucket directly.
+**Painting.** Click a colour to put it in the colour box that's in front (A or B). A dot shows the colours used on this frame. Right-click a colour to use it for A or for B directly.
 
 **Ramps.** Each row is a *ramp*: shades of one colour, dark to light. [Shade](help:tool-shade) steps along them. Right-click a colour and choose **Start a new ramp here** to split a row, or **Join the ramp before** to merge it back. **+ Add ramp** adds five shades of the current colour, with cooler shadows and warmer lights.
 

@@ -38,7 +38,7 @@ const CHIP: f32 = 26.0;
 const CHIP_GAP: f32 = 4.0;
 
 enum Act {
-    /// Paint (or, with the fill well in front, the fill) takes this colour.
+    /// The box in front (colour A, or colour B when it is in front) takes this colour.
     Pick(String),
     UseAsStroke(String),
     UseAsFill(String),
@@ -124,7 +124,7 @@ pub struct PalettePanel {
     drag: Option<usize>,
     /// How tall the body was last time, so a section of Properties is as tall as the palette needs: no cut-off colours, no empty gap.
     height: f32,
-    /// The Pixel workspace is showing: Paint and Back stand in for Fill and Stroke.
+    /// The Pixel workspace is showing: colours A and B sit at the top of the Palette.
     wells: Rc<std::cell::Cell<bool>>,
     /// The recent palettes list is open, under the button that opens it (where it was last drawn).
     recent_open: bool,
@@ -158,6 +158,16 @@ impl PalettePanel {
 
 fn same(a: &str, b: &str) -> bool {
     a.len() >= 7 && b.len() >= 7 && a[..7].eq_ignore_ascii_case(&b[..7])
+}
+
+/// A letter colour that reads on a box of this colour (None is the empty checker).
+fn letter_colour(rgba: Option<[u8; 4]>, s: Skin) -> Color32 {
+    let Some(c) = rgba else { return s.pal.text };
+    let al = c[3] as f32 / 255.0;
+    let back = s.pal.panel;
+    let mix = |ch: u8, b: u8| ch as f32 * al + b as f32 * (1.0 - al);
+    let lum = 0.299 * mix(c[0], back.r()) + 0.587 * mix(c[1], back.g()) + 0.114 * mix(c[2], back.b());
+    if lum > 150.0 { Color32::from_black_alpha(200) } else { Color32::from_white_alpha(230) }
 }
 
 fn paint_chip(ui: &mut Ui, s: Skin, r: Rect, colour: &str, on: bool, over: bool) {
@@ -406,13 +416,13 @@ impl PalettePanel {
         self.picture_window(ui, s, acts);
     }
 
-    /// Paint and Back: the two wells at the top of the Palette in the Pixel workspace. Paint is in front, Back is behind.
+    /// Colours A and B: the two boxes at the top of the Palette in the Pixel workspace. A is in front, B is behind.
     fn wells(&mut self, ui: &mut Ui, s: Skin, paint: &str, back: Option<&str>, active: &str, acts: &mut Vec<Act>) {
         ui.horizontal(|ui| {
             let (area, _) = ui.allocate_exact_size(vec2(72.0, 64.0), Sense::hover());
             let back_r = Rect::from_min_size(area.min + vec2(24.0, 18.0), vec2(40.0, 40.0));
             let paint_r = Rect::from_min_size(area.min + vec2(2.0, 2.0), vec2(40.0, 40.0));
-            for (r, colour, which, name) in [(back_r, back, "fill", "Back"), (paint_r, Some(paint), "stroke", "Paint")] {
+            for (r, colour, which, name) in [(back_r, back, "fill", "B"), (paint_r, Some(paint), "stroke", "A")] {
                 let resp = ui.interact(r, Id::new(("well", which)), Sense::click()).hand();
                 let rad = CornerRadius::same(6);
                 match colour.filter(|c| !c.is_empty()).and_then(parse_hex) {
@@ -427,11 +437,13 @@ impl PalettePanel {
                 if resp.clicked() {
                     acts.push(Act::Well(which));
                 }
-                resp.tip(&format!("{name} colour: {}. Click to pick another in the Colours panel.", colour.filter(|c| !c.is_empty()).unwrap_or("none")));
+                let words = colour.filter(|c| !c.is_empty()).unwrap_or("none");
+                ui.painter().text(if which == "stroke" { r.left_top() + vec2(5.0, 3.0) } else { r.right_bottom() - vec2(5.0, 3.0) }, if which == "stroke" { egui::Align2::LEFT_TOP } else { egui::Align2::RIGHT_BOTTOM }, name, font(s.look, 800, 12.0), letter_colour(colour.filter(|c| !c.is_empty()).and_then(parse_hex), s));
+                resp.tip(&format!("Colour {name}: {words}. Click to pick another in the Colours panel."));
             }
             ui.add_space(8.0);
             ui.vertical(|ui| {
-                if controls::button(ui, s, "palette-swap", "Swap (X)", false, back.is_some_and(|b| !b.is_empty())).on_hover_text("Swap Paint and Back (X)").clicked() {
+                if controls::button(ui, s, "palette-swap", "Swap (X)", false, back.is_some_and(|b| !b.is_empty())).on_hover_text("Swap colours A and B (X)").clicked() {
                     acts.push(Act::Swap);
                 }
             });
@@ -440,7 +452,6 @@ impl PalettePanel {
 
     fn menus(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, palette: &Palette, acts: &mut Vec<Act>) {
         let look = cx.look;
-        let wells = self.wells.get();
         if let Some((i, anchor, mut st)) = self.menu.take() {
             let Some(c) = palette.colors.get(i).cloned() else { return };
             let front = {
@@ -451,8 +462,8 @@ impl PalettePanel {
             let cmd = |id: &str, label: String, enabled: bool| Node::Command { id: id.into(), label, caps: vec![], enabled, checked: false, why: None };
             let rows = vec![
                 Node::Heading(c.clone()),
-                cmd("stroke", if wells { "Paint with this".into() } else { "Use for lines (stroke)".into() }, true),
-                cmd("fill", if wells { "Use as the Back colour".into() } else { "Use for the bucket (fill)".into() }, true),
+                cmd("stroke", "Use for colour A".into(), true),
+                cmd("fill", "Use for colour B".into(), true),
                 cmd("edit", "Change colour...".into(), true),
                 cmd("current", format!("Set to the current colour ({front})"), !same(&front, &c) && !front.is_empty()),
                 if i > 0 { cmd("ramp", if starts { "Join the ramp before".into() } else { "Start a new ramp here".into() }, true) } else { Node::Separator },

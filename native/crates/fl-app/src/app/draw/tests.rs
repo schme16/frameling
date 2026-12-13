@@ -83,6 +83,10 @@ struct Run {
     asked: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
     /// Looking through the camera.
     camera: bool,
+    /// The recorded sessions were made with the old order of the colour boxes for shapes and the bucket: swap round those tools.
+    old_order: bool,
+    /// The scene is about a closed pen shape, so the pen swaps the boxes round as the shape tools do.
+    pen_closed: bool,
 }
 
 fn choices() -> Choices {
@@ -103,7 +107,7 @@ impl Run {
         let mut draw = Draw::new();
         // The goldens' scenes pull nothing onto anything unless they say so.
         draw.snap.snap_draw = false;
-        Run { store, draw, choices: choices(), pen: PenSettings::default(), now, hints: Vec::new(), says: Vec::new(), asked: Default::default(), camera: false }
+        Run { store, draw, choices: choices(), pen: PenSettings::default(), now, hints: Vec::new(), says: Vec::new(), asked: Default::default(), camera: false, old_order: true, pen_closed: false }
     }
 
     fn store_ref(&self) -> &Store {
@@ -136,11 +140,13 @@ impl Run {
 
     fn stroke(&mut self, tool: &str, ptrs: &[ToolPointer], zoom: f64, cancel: bool) {
         let t = Tool::of(tool).unwrap();
+        let (old_order, pen_closed) = (self.old_order, self.pen_closed);
         let (mut cx, draw) = self.cx(zoom);
         cx.store.set_ui_with(|ui| {
             ui.tool = tool.to_string();
             ui.zoom = zoom;
         });
+        let swapped = old_order && super::old_order_for(cx.store, if tool == "pen" && pen_closed { "rect" } else { tool }, false);
         draw.down(t, &ptrs[0], &mut cx);
         for p in &ptrs[1..ptrs.len() - 1] {
             draw.move_to(p, &mut cx);
@@ -149,6 +155,9 @@ impl Run {
             draw.cancel(&mut cx);
         } else {
             draw.up(ptrs.last().unwrap(), &mut cx);
+        }
+        if swapped {
+            cx.store.set_ui_with(fl_doc::colour::swap_colours);
         }
         self.hints.append(&mut self.draw.hints);
         self.settle();
@@ -174,6 +183,8 @@ fn the_tools_make_the_same_steps_as_todays() {
             format!("{p}{}", c.get())
         })));
         let mut run = Run::new(&sc["doc"]);
+        // The pen's closed shapes are filled with the old fill box; its open lines were always the stroke box, which is colour A now too.
+        run.pen_closed = name.starts_with("pen-") && !matches!(name, "pen-open-line" | "pen-double-click-and-last-point");
         for (i, a) in sc["actions"].as_array().unwrap().iter().enumerate() {
             let at = format!("{name} action {i} ({})", a["do"]);
             run.hints.clear();
@@ -1341,4 +1352,41 @@ fn undo_or_escape_mid_stroke_calls_the_stroke_off() {
         run.stroke("pencil", &pts, 1.0, false);
         assert_eq!(run.store.history_list().0.len(), steps + 1);
     }
+}
+
+// The two colour boxes: a new shape is filled with colour A and outlined with colour B, and the brush paints with colour A.
+#[test]
+fn a_new_shape_is_filled_with_a_and_outlined_with_b_and_the_brush_paints_with_a() {
+    let mut run = Run::new(&blank_doc());
+    run.old_order = false;
+    run.store.set_ui_with(|u| {
+        u.color = "#112233".into();
+        u.stroke_on = true;
+        u.fill_color = Some("#ddeeff".into());
+    });
+    run.stroke("rect", &[mouse(50.0, 50.0), mouse(120.0, 100.0), mouse(120.0, 100.0)], 1.0, false);
+    let shapes = active_shapes(run.store_ref());
+    assert_eq!(shapes.len(), 1);
+    assert_eq!(shapes[0]["fill"], "#112233", "the inside is colour A");
+    assert_eq!(shapes[0]["stroke"]["color"], "#ddeeff", "the outline is colour B");
+    // Colour B set to none: a solid shape with no outline. Colour A set to none: just an outline.
+    run.store.set_ui_with(|u| u.fill_color = None);
+    run.stroke("ellipse", &[mouse(150.0, 50.0), mouse(220.0, 100.0), mouse(220.0, 100.0)], 1.0, false);
+    let shapes = active_shapes(run.store_ref());
+    assert_eq!(shapes[1]["fill"], "#112233");
+    assert!(shapes[1]["stroke"].is_null(), "no colour B, no outline");
+    run.store.set_ui_with(|u| {
+        u.fill_color = Some("#ddeeff".into());
+        u.stroke_on = false;
+    });
+    run.stroke("rect", &[mouse(250.0, 50.0), mouse(320.0, 100.0), mouse(320.0, 100.0)], 1.0, false);
+    let shapes = active_shapes(run.store_ref());
+    assert!(shapes[2]["fill"].is_null() || shapes[2]["fill"] == "", "no colour A, no fill");
+    assert_eq!(shapes[2]["stroke"]["color"], "#ddeeff");
+    // The brush paints with A, never B.
+    run.store.set_ui_with(|u| u.stroke_on = true);
+    run.stroke("brush", &[mouse(20.0, 200.0), mouse(60.0, 210.0), mouse(100.0, 200.0), mouse(100.0, 200.0)], 1.0, false);
+    let shapes = active_shapes(run.store_ref());
+    assert_eq!(shapes.last().unwrap()["type"], "stroke");
+    assert_eq!(shapes.last().unwrap()["color"], "#112233");
 }

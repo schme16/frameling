@@ -452,14 +452,27 @@ fn key(store: &Store) -> (String, String) {
     (store.doc().get("id").and_then(Value::as_str).unwrap_or("").to_string(), store.ui().active_layer_id.clone().unwrap_or_default())
 }
 
-/// What the colour boxes say shapes are drawn with.
+/// For the recorded sessions in the tests: they were made when a shape was filled with the fill box and outlined with the stroke box, and the
+/// bucket poured the fill box. A and B now stand the other way round for those tools, so a test swaps them round the tool's press, which gives
+/// the same pictures.
+#[cfg(test)]
+pub(crate) fn old_order_for(store: &mut Store, tool: &str, paint_wells: bool) -> bool {
+    let swaps = !paint_wells && matches!(tool, "rect" | "ellipse" | "polygon" | "star" | "fill");
+    if swaps {
+        store.set_ui_with(fl_doc::colour::swap_colours);
+    }
+    swaps
+}
+
+/// What the colour boxes say shapes are drawn with: a shape is filled with colour A and outlined with colour B, and a line is drawn in A.
 fn colours_of(store: &Store) -> Colours {
     let ui = store.ui();
-    Colours { fill: ui.fill_color.clone().filter(|c| !c.is_empty()), stroke: ui.stroke_on.then(|| ui.color.clone()), line: ui.color.clone() }
+    let (fill, stroke) = fl_doc::colour::shape_colours(ui);
+    Colours { fill, stroke, line: ui.color.clone() }
 }
 
 /// `shapes.ts` and `polystar.ts` refuse a shape that would be invisible.
-const INVISIBLE: &str = "Fill and stroke are both set to none, so the shape would be invisible. Pick a colour for one of them.";
+const INVISIBLE: &str = "Colour A and colour B are both set to none, so the shape would be invisible. Pick a colour for one of them.";
 
 impl Draw {
     pub fn new() -> Draw {
@@ -492,9 +505,9 @@ impl Draw {
         match o {
             Out::Down { ptr, tool, right_click, .. } => {
                 self.held_mods = Some((ptr.shift, ptr.alt, ptr.modifier));
-                // A right-click in the Pixel workspace paints with Back for that one stroke (Back stands in for Paint, and goes back after).
+                // A right-click in the Pixel workspace paints with colour B for that one stroke (B stands in for A, and goes back after).
                 self.px.swapped = *right_click && self.px.opts.paint_wells && self.pixel_swap(tool, cx);
-                // Back is none and a right-click erases: the eraser takes this one stroke.
+                // Colour B is none and a right-click erases: the eraser takes this one stroke.
                 let tool = if std::mem::take(&mut self.px.erase_right) { "eraser" } else { tool.as_str() };
                 if let Some(t) = Tool::of(tool) {
                     // A stroke goes on the layer of the kind it writes: the other half of the pair, made when it is not there.
@@ -1060,7 +1073,7 @@ impl Draw {
 
     fn shape_down(&mut self, kind: ShapeKind, e: &ToolPointer, cx: &mut Cx) {
         let ui = cx.store.ui();
-        if kind != ShapeKind::Line && ui.fill_color.as_deref().is_none_or(str::is_empty) && !ui.stroke_on {
+        if kind != ShapeKind::Line && fl_doc::colour::shape_colours(ui) == (None, None) {
             self.hints.push(INVISIBLE.into());
             return;
         }
@@ -1127,8 +1140,10 @@ impl Draw {
         let Some(w) = &self.grad_wells else { return };
         let ui = store.ui();
         let w = w.borrow();
-        let fill = w.fill.as_ref().filter(|_| ui.fill_color.as_deref().is_some_and(|c| !c.is_empty()));
-        let stroke = w.stroke.as_ref().filter(|_| ui.stroke_on);
+        // The inside takes box A's gradient and the outline box B's.
+        let (a, b) = fl_doc::colour::shape_colours(ui);
+        let fill = w.stroke.as_ref().filter(|_| a.is_some());
+        let stroke = w.fill.as_ref().filter(|_| b.is_some());
         if fill.is_some() || stroke.is_some() {
             crate::app::colours::gradients::with_well_gradients(shape, fill, stroke);
         }

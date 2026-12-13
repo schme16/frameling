@@ -552,7 +552,7 @@ pub fn kept_on_vectors(s: &Value) -> Vec<Kept> {
             "opacity" => ("opacity-follows", "Opacity follows"),
             "angle" => ("angle-follows", "Angle follows"),
             "scatter" => ("scatter-follows", "Scatter follows"),
-            "mix" => ("mix-follows", "Colour mixes toward the fill colour"),
+            "mix" => ("mix-follows", "Colour mixes toward colour B"),
             "hue" => ("hue-wobble", "Hue wobble"),
             "lightness" => ("lightness-wobble", "Lightness wobble"),
             "saturation" => ("saturation-wobble", "Colourfulness wobble"),
@@ -582,7 +582,7 @@ pub fn kept_on_vectors(s: &Value) -> Vec<Kept> {
             continue;
         }
         seen.push(id.clone());
-        out.push(Kept { id, label: format!("{label} {}", source_word(from)), value: pct(amount), why: why(&format!("{} {}", label.to_lowercase(), source_word(from))), big: to == "hue" || to == "mix", no_row: false });
+        out.push(Kept { id, label: format!("{label} {}", source_word(from)), value: pct(amount), why: why(&format!("{} {}", label.to_lowercase().replace("colour b", "colour B"), source_word(from))), big: to == "hue" || to == "mix", no_row: false });
     }
     if let Some(t) = d.get("taper").filter(|t| t.is_object()) {
         if fd(t, "opacity", 0.0) > 0.0 {

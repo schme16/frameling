@@ -53,7 +53,7 @@ pub struct Args {
     pub dirty: bool,
     /// Start in this workspace (`draw`, `animate` or `pixel`), for pictures: the settings file is left alone.
     pub workspace: Option<String>,
-    /// Start with these Paint and Back colours (`--colours #d64034,#2a3a8a`), for pictures.
+    /// Start with these colours A and B (`--colours #d64034,#2a3a8a`), for pictures.
     pub colours: Option<(String, Option<String>)>,
     /// Save the opened drawing to this file as soon as it is in, say what it cost, and quit (`--save-test`).
     pub save_test: Option<PathBuf>,
@@ -92,7 +92,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "--dirty" => out.dirty = true,
             "--workspace" => out.workspace = Some(it.next().ok_or("--workspace needs draw, animate or pixel")?),
             "--colours" => {
-                let v = it.next().ok_or("--colours needs Paint and Back, like #d64034,#2a3a8a")?;
+                let v = it.next().ok_or("--colours needs colours A and B, like #d64034,#2a3a8a")?;
                 let (a, b) = v.split_once(',').map_or((v.as_str(), None), |(a, b)| (a, Some(b.to_string())));
                 out.colours = Some((a.to_string(), b));
             }

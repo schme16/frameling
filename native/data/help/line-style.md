@@ -14,4 +14,4 @@ Make a path on a map, a dotted outline, an arrow on a diagram, or a line that is
 
 **What other programs get:** a picture, video, GIF or PNG shows exactly what you see. **SVG** and **PDF** keep real dashes. **Lottie** and **Illustrator (.ai)** keep dashes as real dashes too. Arrow heads travel as little shapes of their own, in every format. A changing width turns into the filled outline of the line, in SVG, PDF, Lottie and Illustrator: it looks the same, but you can't change the width there. If a gradient line is dashed, PDF cuts the dashes into the gradient's outline.
 
-See also [Fill and stroke colours](help:fill-and-stroke) and [Edit points](help:brush-edit-points).
+See also [Colours A and B](help:fill-and-stroke) and [Edit points](help:brush-edit-points).

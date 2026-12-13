@@ -16,7 +16,7 @@
 
 **Colour changes** has its own fold:
 - **Hue**, **lightness** and **colourfulness wobble:** every dab shifts a little, so one red wanders through orange, pink and brick.
-- **Colour mixes toward the fill colour:** the paint starts as your colour and moves toward the **Fill** colour as the source rises. Fading out toward the fill colour is a quick way to a gradient stroke.
+- **Colour mixes toward colour B:** the paint starts as your colour and moves toward **colour B** as the source rises. Fading out toward colour B is a quick way to a gradient stroke.
 - **Wet paint:** the brush picks up colour from the paint it crosses and carries it along, so strokes smear into each other like a mixing brush. It mixes with its own paint too: dabs that overlap blend in proportion, and a loop that crosses its own earlier line picks that colour up and smears it.
 
 **Pixel art stays pixel art.** A [locked palette](help:palette-lock) is always kept: every colour here lands on the nearest palette colour, so no wobble or smear invents one. With sharp pixels nothing is see-through either.

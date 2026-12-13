@@ -1,4 +1,4 @@
-//! The colour boxes' gradients (`src/tools/gradient-wells.ts`, `wells.ts`): each box (fill and outline) holds a plain colour or a gradient,
+//! The colour boxes' gradients (`src/tools/gradient-wells.ts`, `wells.ts`): each box (colour A and colour B) holds a plain colour or a gradient,
 //! a blend of two or more colours that is linear, radial, angular or a diamond. The box keeps the colours and the direction; a shape drawn with
 //! it gets the gradient laid across its own size, and the box's plain colour always follows the gradient's first colour, so anything that only
 //! understands one colour still gets a sensible one.
@@ -21,6 +21,8 @@ use std::rc::Rc;
 use crate::app::draw::edit::{active_drawing, edit_active_drawing, EditCx, EditOpts};
 use crate::app::shell::prefs::{config_dir, write_atomic};
 
+/// The two boxes. The names are the old ones: `Stroke` is colour A (what the brush paints with, and the inside of a shape) and `Fill` is
+/// colour B (the outline of a shape). Their ids "stroke" and "fill" are kept so saved settings still open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Well {
     Fill,
@@ -37,8 +39,13 @@ impl Well {
     fn at(self) -> usize {
         usize::from(self == Well::Stroke)
     }
+    /// Colour A: it fills the inside of shapes and colours brush strokes, the bucket's pour and text. Colour B is the outline.
+    pub fn is_a(self) -> bool {
+        self == Well::Stroke
+    }
+    /// The part of a shape this box colours, in plain words.
     fn noun(self) -> &'static str {
-        if self == Well::Fill { "fill" } else { "outline" }
+        if self.is_a() { "fill" } else { "outline" }
     }
 }
 
@@ -96,7 +103,7 @@ impl GradWells {
         self.gesture += 1;
     }
 
-    /// Shift+X: the two boxes trade gradients (call before swapping the plain colours).
+    /// X: the two boxes trade gradients (call before swapping the plain colours).
     pub fn swap(&mut self) {
         if self.fill.is_none() && self.stroke.is_none() {
             return;
@@ -152,7 +159,7 @@ pub struct Ctx<'a> {
     pub store: &'a mut Store,
     pub choices: &'a Choices,
     pub wells: &'a Handle,
-    /// The Pixel workspace's Paint and Back wells are on: they are plain, so none of this applies.
+    /// The Pixel workspace's boxes are on: they are plain colours, so none of this applies.
     pub pixel_wells: bool,
 }
 
@@ -167,16 +174,15 @@ fn truthy_str(v: Option<&Value>) -> bool {
 /// The plain colour a shape holds on one side, or None when it holds none there (`colourOf`).
 fn colour_of(sh: &Value, w: Well) -> Option<String> {
     let t = s(sh, "type");
-    let col = if w == Well::Fill {
+    let col = if w.is_a() {
         match t {
             Some("path") => sh.get("fill").and_then(Value::as_str),
-            Some("fill") | Some("text") => s(sh, "color"),
+            Some("fill") | Some("text") | Some("stroke") => s(sh, "color"),
             _ => None,
         }
     } else {
         match t {
             Some("path") => sh.get("stroke").filter(|x| !x.is_null()).and_then(|x| x.get("color")).and_then(Value::as_str),
-            Some("stroke") => s(sh, "color"),
             _ => None,
         }
     };
@@ -186,8 +192,8 @@ fn colour_of(sh: &Value, w: Well) -> Option<String> {
 fn gradient_on<'a>(sh: &'a Value, w: Well) -> Option<&'a Value> {
     let key = match (s(sh, "type"), w) {
         (Some("fill"), _) => "gradient",
-        (_, Well::Fill) => "fillGradient",
-        (_, Well::Stroke) => "strokeGradient",
+        (_, Well::Stroke) => "fillGradient",
+        (_, Well::Fill) => "strokeGradient",
     };
     sh.get(key).filter(|x| !x.is_null())
 }
@@ -208,8 +214,8 @@ impl Ctx<'_> {
         self.selected()
             .into_iter()
             .filter(|x| match s(x, "type") {
-                Some("fill") => w == Well::Fill,
-                Some("path") => if w == Well::Fill { truthy_str(x.get("fill")) } else { x.get("stroke").is_some_and(|k| !k.is_null()) },
+                Some("fill") => w.is_a(),
+                Some("path") => if w.is_a() { truthy_str(x.get("fill")) } else { x.get("stroke").is_some_and(|k| !k.is_null()) },
                 _ => false,
             })
             .collect()
@@ -228,7 +234,7 @@ impl Ctx<'_> {
         if self.pixel_wells {
             return Vec::new();
         }
-        self.selected().into_iter().filter(|x| s(x, "type") == Some("path") && if w == Well::Fill { !truthy_str(x.get("fill")) } else { x.get("stroke").is_none_or(Value::is_null) }).collect()
+        self.selected().into_iter().filter(|x| s(x, "type") == Some("path") && if w.is_a() { !truthy_str(x.get("fill")) } else { x.get("stroke").is_none_or(Value::is_null) }).collect()
     }
 
     /// The gradient in a box, or None when it holds a plain colour (or none).
@@ -297,21 +303,20 @@ impl Ctx<'_> {
             return;
         }
         let ui = self.store.ui();
-        let (fill, stroke) = (ui.fill_color.clone().filter(|c| !c.is_empty()), ui.stroke_on.then(|| ui.color.clone()));
-        let label = if w == Well::Fill { "Change fill colour" } else { "Change stroke colour" };
+        let (b, a) = (fl_doc::colour::colour_b(ui), fl_doc::colour::colour_a(ui));
+        let label = if w.is_a() { "Change colour A" } else { "Change colour B" };
         let key = format!("recolour-{}", w.id());
         self.edit_shapes(label, key, move |shapes| {
             for sh in shapes.iter_mut().filter(|x| ids.iter().any(|i| Some(i.as_str()) == s(x, "id"))) {
                 let t = s(sh, "type").map(String::from);
-                if w == Well::Fill {
-                    match (t.as_deref(), &fill) {
-                        (Some("fill") | Some("text"), Some(c)) => sh["color"] = json!(c),
+                if w.is_a() {
+                    match (t.as_deref(), &a) {
+                        (Some("fill") | Some("text") | Some("stroke"), Some(c)) => sh["color"] = json!(c),
                         (Some("path"), f) => sh["fill"] = f.as_ref().map_or(Value::Null, |c| json!(c)),
                         _ => {}
                     }
                 } else {
-                    match (t.as_deref(), &stroke) {
-                        (Some("stroke"), Some(c)) => sh["color"] = json!(c),
+                    match (t.as_deref(), &b) {
                         (Some("path"), None) => sh["stroke"] = Value::Null,
                         (Some("path"), Some(c)) => {
                             if sh.get("stroke").is_some_and(|k| !k.is_null()) {
@@ -370,13 +375,13 @@ impl Ctx<'_> {
             return;
         }
         let ids: Vec<String> = targets.iter().filter_map(|x| s(x, "id").map(String::from)).collect();
-        let (label, key) = (if w == Well::Fill { "Change fill colour" } else { "Change stroke colour" }, format!("recolour-{}-{}", w.id(), self.wells.borrow().gesture));
+        let (label, key) = (if w.is_a() { "Change colour A" } else { "Change colour B" }, format!("recolour-{}-{}", w.id(), self.wells.borrow().gesture));
         let c = c.to_string();
         self.edit_shapes(label, key, move |shapes| {
             for sh in shapes.iter_mut().filter(|x| ids.iter().any(|i| Some(i.as_str()) == s(x, "id"))) {
                 match s(sh, "type") {
                     Some("path") => {
-                        if w == Well::Fill {
+                        if w.is_a() {
                             sh["fill"] = json!(c);
                         } else if sh.get("stroke").is_some_and(|k| !k.is_null()) {
                             sh["stroke"]["color"] = json!(c);
@@ -400,11 +405,11 @@ impl Ctx<'_> {
             return;
         }
         let ids: Vec<String> = targets.iter().filter_map(|x| s(x, "id").map(String::from)).collect();
-        let (label, key) = (if w == Well::Fill { "Change fill colour" } else { "Change stroke colour" }, coalesce.unwrap_or_else(|| format!("recolour-{}-{}", w.id(), self.wells.borrow().gesture)));
+        let (label, key) = (if w.is_a() { "Change colour A" } else { "Change colour B" }, coalesce.unwrap_or_else(|| format!("recolour-{}-{}", w.id(), self.wells.borrow().gesture)));
         let c = c.to_string();
         self.edit_shapes(label, key, move |shapes| {
             for sh in shapes.iter_mut().filter(|x| s(x, "type") == Some("path") && ids.iter().any(|i| Some(i.as_str()) == s(x, "id"))) {
-                if w == Well::Fill {
+                if w.is_a() {
                     sh["fill"] = json!(c);
                 } else {
                     sh["stroke"] = json!({"color": c, "width": 2, "join": "round", "cap": "round"});
@@ -539,7 +544,7 @@ impl Ctx<'_> {
         if keep.is_empty() {
             return;
         }
-        let label = if next(None).is_some() { "Change gradient" } else if w == Well::Fill { "Change fill colour" } else { "Change stroke colour" };
+        let label = if next(None).is_some() { "Change gradient" } else if w.is_a() { "Change colour A" } else { "Change colour B" };
         // What each shape should hold is worked out here, from what it holds now, so the edit itself is plain data.
         let plan: Vec<(String, Option<Value>, Option<String>)> = self
             .paint_targets(w)
@@ -557,7 +562,7 @@ impl Ctx<'_> {
             for sh in shapes.iter_mut().filter(|x| is_fill_or_path(x)) {
                 let Some((_, laid, plain)) = plan.iter().find(|p| Some(p.0.as_str()) == s(sh, "id")) else { continue };
                 let t = s(sh, "type").map(String::from);
-                let (gkey, plain_key) = if t.as_deref() == Some("fill") { ("gradient", "color") } else if w == Well::Fill { ("fillGradient", "fill") } else { ("strokeGradient", "stroke") };
+                let (gkey, plain_key) = if t.as_deref() == Some("fill") { ("gradient", "color") } else if w.is_a() { ("fillGradient", "fill") } else { ("strokeGradient", "stroke") };
                 match laid {
                     Some(l) => sh[gkey] = l.clone(),
                     None => {
@@ -569,7 +574,7 @@ impl Ctx<'_> {
                 if let Some(c) = plain {
                     if t.as_deref() == Some("fill") {
                         sh["color"] = json!(c);
-                    } else if w == Well::Fill {
+                    } else if w.is_a() {
                         if truthy_str(sh.get(plain_key)) {
                             sh["fill"] = json!(c);
                         }
@@ -589,7 +594,7 @@ impl Ctx<'_> {
             return;
         }
         let style = self.well_gradient(w);
-        let label = if style.is_some() { "Change gradient" } else if w == Well::Fill { "Change fill colour" } else { "Change stroke colour" };
+        let label = if style.is_some() { "Change gradient" } else if w.is_a() { "Change colour A" } else { "Change colour B" };
         let key = format!("gradient-{}-{}", w.id(), self.wells.borrow().gesture);
         // Placed from what each shape holds now.
         let plan: Vec<(String, Option<Value>)> = self
@@ -598,8 +603,8 @@ impl Ctx<'_> {
             .filter(|x| is_fill_or_path(x))
             .map(|sh| {
                 let applies = match s(sh, "type") {
-                    Some("fill") => w == Well::Fill,
-                    _ => if w == Well::Fill { truthy_str(sh.get("fill")) } else { sh.get("stroke").is_some_and(|k| !k.is_null()) },
+                    Some("fill") => w.is_a(),
+                    _ => if w.is_a() { truthy_str(sh.get("fill")) } else { sh.get("stroke").is_some_and(|k| !k.is_null()) },
                 };
                 (s(sh, "id").unwrap_or("").to_string(), if applies { style.as_ref().and_then(|st| lay(sh, gradient_on(sh, w), st, place)) } else { None })
             })
@@ -608,7 +613,7 @@ impl Ctx<'_> {
             for sh in shapes.iter_mut() {
                 let Some((_, laid)) = plan.iter().find(|p| Some(p.0.as_str()) == s(sh, "id")) else { continue };
                 let t = s(sh, "type").map(String::from);
-                if t.as_deref() == Some("fill") && w == Well::Fill {
+                if t.as_deref() == Some("fill") && w.is_a() {
                     match laid {
                         Some(l) => {
                             sh["color"] = json!(g::first_color(&g::sorted_stops(list(l, "stops"))));
@@ -619,7 +624,7 @@ impl Ctx<'_> {
                         }
                     }
                 } else if t.as_deref() == Some("path") {
-                    let key = if w == Well::Fill { "fillGradient" } else { "strokeGradient" };
+                    let key = if w.is_a() { "fillGradient" } else { "strokeGradient" };
                     match laid {
                         Some(l) => sh[key] = l.clone(),
                         None => {
@@ -642,7 +647,7 @@ impl Ctx<'_> {
         }
     }
 
-    /// Shift+X: the two boxes trade colours (and gradients), and the picked shapes follow (`swapColors`).
+    /// X: colours A and B trade places (and gradients), and the picked shapes follow (`swapColors`).
     pub fn swap_boxes(&mut self) {
         if self.pixel_wells {
             self.store.set_ui_with(fl_doc::colour::swap_colours);
@@ -662,7 +667,7 @@ impl Ctx<'_> {
         }
     }
 
-    /// Shift+D: the theme's fill colour and a black stroke, on the picked shapes too (`resetColors`).
+    /// Shift+D: the default pair, on the picked shapes too (`resetColors`).
     pub fn reset_boxes(&mut self, theme_fill: &str) {
         self.store.set_ui_with(|ui| fl_doc::colour::reset_colours(ui, theme_fill));
         if !self.pixel_wells {
@@ -890,7 +895,7 @@ mod tests {
     #[test]
     fn a_gradient_tile_gives_the_picked_shapes_a_gradient_each_laid_on_their_own_size() {
         let mut t = T::new();
-        t.ctx().set_paint_kind(Well::Fill, "linear");
+        t.ctx().set_paint_kind(Well::Stroke, "linear");
         let (a, b) = (t.shape("a")["fillGradient"].clone(), t.shape("b")["fillGradient"].clone());
         assert_eq!(a["kind"], "linear");
         assert_eq!(b["kind"], "linear");
@@ -900,19 +905,19 @@ mod tests {
         assert_eq!(t.steps(), 1);
         assert_eq!(t.store.history_list().0[0].label, "Change gradient");
         // What they share is what the panel shows, and the box holds it too, so the next shape drawn gets it.
-        assert!(matches!(t.ctx().view(Well::Fill), View::Selection { .. }));
-        assert_eq!(t.wells.borrow().fill.as_ref().map(|s| s.kind.as_str()), Some("linear"));
+        assert!(matches!(t.ctx().view(Well::Stroke), View::Selection { .. }));
+        assert_eq!(t.wells.borrow().stroke.as_ref().map(|s| s.kind.as_str()), Some("linear"));
     }
 
     #[test]
     fn the_marker_being_edited_changes_every_picked_shape_in_one_step() {
         let mut t = T::new();
-        t.ctx().set_paint_kind(Well::Fill, "radial");
+        t.ctx().set_paint_kind(Well::Stroke, "radial");
         t.wells.borrow_mut().end_gesture();
         let before = t.steps();
-        t.ctx().select_stop(Well::Fill, 1);
-        t.ctx().set_stop_colour(Well::Fill, "#123456");
-        t.ctx().set_stop_colour(Well::Fill, "#123457");
+        t.ctx().select_stop(Well::Stroke, 1);
+        t.ctx().set_stop_colour(Well::Stroke, "#123456");
+        t.ctx().set_stop_colour(Well::Stroke, "#123457");
         assert_eq!(t.steps(), before + 1, "a run of changes is one step");
         for id in ["a", "b"] {
             let stops = t.shape(id)["fillGradient"]["stops"].clone();
@@ -926,58 +931,72 @@ mod tests {
     fn a_plain_colour_recolours_the_picked_shapes_and_the_box_follows() {
         let mut t = T::new();
         t.store.set_ui(UiPatch { selection: Some(vec!["a".into()]), ..Default::default() });
-        t.store.set_ui_with(|u| u.active_well = "fill".into());
+        // Colour A is the inside of a shape.
+        t.store.set_ui_with(|u| u.active_well = "stroke".into());
         t.ctx().set_active_colour("#abcdef");
         assert_eq!(t.shape("a")["fill"], "#abcdef");
         assert_eq!(t.shape("b")["fill"], "#00ff00", "only the picked shape changes");
-        assert_eq!(t.store.ui().fill_color.as_deref(), Some("#abcdef"));
-        // The outline side is the other box.
-        t.store.set_ui_with(|u| u.active_well = "stroke".into());
+        assert_eq!(t.store.ui().color, "#abcdef");
+        // Colour B is the outline.
+        t.store.set_ui_with(|u| u.active_well = "fill".into());
         t.ctx().set_active_colour("#112233");
         assert_eq!(t.shape("a")["stroke"]["color"], "#112233");
         assert_eq!(t.shape("b")["stroke"]["color"], "#000000");
+        assert_eq!(t.store.ui().fill_color.as_deref(), Some("#112233"));
+    }
+
+    #[test]
+    fn a_brush_stroke_takes_colour_a_because_that_is_what_painted_it() {
+        let mut t = T::new();
+        t.store.set_ui(UiPatch { selection: Some(vec!["a".into()]), ..Default::default() });
+        let mut shape = t.shape("a");
+        shape["type"] = json!("stroke");
+        shape["color"] = json!("#ff0000");
+        t.store.set_ui_with(|u| u.active_well = "stroke".into());
+        assert_eq!(colour_of(&shape, Well::Stroke).as_deref(), Some("#ff0000"));
+        assert_eq!(colour_of(&shape, Well::Fill), None);
     }
 
     #[test]
     fn different_gradients_say_so_and_can_be_made_to_match() {
         let mut t = T::new();
         t.store.set_ui(UiPatch { selection: Some(vec!["a".into()]), ..Default::default() });
-        t.ctx().set_paint_kind(Well::Fill, "linear");
+        t.ctx().set_paint_kind(Well::Stroke, "linear");
         t.store.set_ui(UiPatch { selection: Some(vec!["b".into()]), ..Default::default() });
-        t.ctx().set_paint_kind(Well::Fill, "radial");
-        t.ctx().set_stop_colour(Well::Fill, "#0000ff");
+        t.ctx().set_paint_kind(Well::Stroke, "radial");
+        t.ctx().set_stop_colour(Well::Stroke, "#0000ff");
         t.store.set_ui(UiPatch { selection: Some(vec!["a".into(), "b".into()]), ..Default::default() });
-        assert!(matches!(t.ctx().view(Well::Fill), View::Differ { count: 2, .. }), "{:?}", t.ctx().view(Well::Fill));
-        t.ctx().match_gradients(Well::Fill);
+        assert!(matches!(t.ctx().view(Well::Stroke), View::Differ { count: 2, .. }), "{:?}", t.ctx().view(Well::Stroke));
+        t.ctx().match_gradients(Well::Stroke);
         assert_eq!(t.shape("a")["fillGradient"]["kind"], t.shape("b")["fillGradient"]["kind"]);
-        assert!(matches!(t.ctx().view(Well::Fill), View::Selection { .. }));
+        assert!(matches!(t.ctx().view(Well::Stroke), View::Selection { .. }));
     }
 
     #[test]
     fn stops_are_added_moved_reversed_and_removed_in_order() {
         let mut t = T::new();
-        t.ctx().set_paint_kind(Well::Fill, "linear");
-        t.ctx().add_stop(Well::Fill, 0.5);
-        assert_eq!(t.ctx().view(Well::Fill).style().map(|s| s.stops.len()), Some(3));
-        assert_eq!(t.wells.borrow().stop[0], 1, "the new stop is the one picked");
-        let at = t.ctx().move_stop(Well::Fill, 1, 0.9);
+        t.ctx().set_paint_kind(Well::Stroke, "linear");
+        t.ctx().add_stop(Well::Stroke, 0.5);
+        assert_eq!(t.ctx().view(Well::Stroke).style().map(|s| s.stops.len()), Some(3));
+        assert_eq!(t.wells.borrow().stop[1], 1, "the new stop is the one picked");
+        let at = t.ctx().move_stop(Well::Stroke, 1, 0.9);
         assert_eq!(at, 1, "it stays between the other two");
-        t.ctx().reverse_stops(Well::Fill);
-        let st = t.ctx().view(Well::Fill).style().cloned().unwrap();
+        t.ctx().reverse_stops(Well::Stroke);
+        let st = t.ctx().view(Well::Stroke).style().cloned().unwrap();
         assert!((st.stops[0].at - 0.0).abs() < 1e-9 && (st.stops[1].at - 0.1).abs() < 1e-9, "{:?}", st.stops);
-        t.ctx().remove_stop(Well::Fill, 1);
-        t.ctx().remove_stop(Well::Fill, 0);
-        assert_eq!(t.ctx().view(Well::Fill).style().map(|s| s.stops.len()), Some(2), "a gradient keeps at least two");
+        t.ctx().remove_stop(Well::Stroke, 1);
+        t.ctx().remove_stop(Well::Stroke, 0);
+        assert_eq!(t.ctx().view(Well::Stroke).style().map(|s| s.stops.len()), Some(2), "a gradient keeps at least two");
     }
 
     #[test]
     fn solid_takes_the_gradient_off_the_picked_shapes() {
         let mut t = T::new();
-        t.ctx().set_paint_kind(Well::Fill, "diamond");
-        t.ctx().set_paint_kind(Well::Fill, "solid");
+        t.ctx().set_paint_kind(Well::Stroke, "diamond");
+        t.ctx().set_paint_kind(Well::Stroke, "solid");
         assert!(t.shape("a").get("fillGradient").is_none());
-        assert!(t.wells.borrow().fill.is_none());
-        assert!(matches!(t.ctx().view(Well::Fill), View::Colours { .. } | View::Colour { .. }));
+        assert!(t.wells.borrow().stroke.is_none());
+        assert!(matches!(t.ctx().view(Well::Stroke), View::Colours { .. } | View::Colour { .. }));
     }
 
     #[test]
@@ -992,31 +1011,33 @@ mod tests {
     #[test]
     fn swapping_the_boxes_trades_their_gradients() {
         let mut t = T::new();
-        t.ctx().set_paint_kind(Well::Fill, "linear");
+        t.ctx().set_paint_kind(Well::Stroke, "linear");
         t.ctx().swap_boxes();
-        assert!(t.wells.borrow().fill.is_none());
-        assert_eq!(t.wells.borrow().stroke.as_ref().map(|s| s.kind.as_str()), Some("linear"));
+        assert!(t.wells.borrow().stroke.is_none());
+        assert_eq!(t.wells.borrow().fill.as_ref().map(|s| s.kind.as_str()), Some("linear"));
     }
 
     #[test]
-    fn picking_a_line_tool_brings_the_stroke_box_forward_so_a_swatch_changes_what_it_paints() {
+    fn picking_a_painting_tool_brings_box_a_forward_so_a_swatch_changes_what_it_paints() {
         let mut t = T::new();
-        // The bucket pours the fill: its box comes forward.
+        // Colour B is in front when the bucket is picked: colour A comes forward, as the bucket pours A.
+        t.store.set_ui_with(|u| u.active_well = "fill".into());
         t.store.set_ui_with(|u| u.tool = "fill".into());
         let mut last = String::new();
-        t.ctx().follow_tool(&mut last);
-        assert_eq!(t.store.ui().active_well, "fill");
-        // Back to the brush: the stroke box is in front again, and a palette click (which sets the front box) paints with it.
-        t.store.set_ui_with(|u| u.tool = "brush".into());
         t.ctx().follow_tool(&mut last);
         assert_eq!(t.store.ui().active_well, "stroke");
         // A box picked by hand while the same tool is on stays.
         t.store.set_ui_with(|u| u.active_well = "fill".into());
         t.ctx().follow_tool(&mut last);
         assert_eq!(t.store.ui().active_well, "fill");
-        // In the Pixel workspace the boxes are Paint and Back and no tool moves them.
+        // The brush paints with A too.
+        t.store.set_ui_with(|u| u.tool = "brush".into());
+        t.ctx().follow_tool(&mut last);
+        assert_eq!(t.store.ui().active_well, "stroke");
+        // In the Pixel workspace no tool moves them.
         assert_eq!(fl_doc::colour::well_for_tool("fill", true), None);
         // Tools that use neither box leave it alone.
+        t.store.set_ui_with(|u| u.active_well = "fill".into());
         t.store.set_ui_with(|u| u.tool = "select".into());
         t.ctx().follow_tool(&mut last);
         assert_eq!(t.store.ui().active_well, "fill");
