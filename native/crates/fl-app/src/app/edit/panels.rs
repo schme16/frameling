@@ -140,7 +140,7 @@ impl Panel for AlignPanel {
         scrolled(ui, cx, "align-scroll", &mut h, |ui, _cx, s| {
             let m = s.look.metrics();
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 for (kind, label, tip) in ALIGN_BUTTONS {
                     if glyph_button(ui, s, Id::unique(("align", label)), glyph(Some(kind), None), label, &format!("{tip}, to {where_}."), n > 0) {
                         cmds.borrow_mut().push(ToolCmd::Edit(EditCmd::Align { kind, wanted }));
@@ -161,7 +161,7 @@ impl Panel for AlignPanel {
                 });
             }
             ui.add_space(4.0);
-            ui.horizontal_top(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 for (axis, label, desc) in [(Axis::Across, "Space out across", "Make the gaps between three or more shapes the same, left to right."), (Axis::Down, "Space out down", "Make the gaps between three or more shapes the same, top to bottom.")] {
                     if glyph_button(ui, s, Id::unique(("spread", label)), glyph(None, Some(axis)), label, desc, n >= eo::MIN_SPREAD) {
                         let dpi = eo::clean_dpi(doc_dpi);

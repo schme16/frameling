@@ -152,231 +152,239 @@ impl Panel for ArtboardsPanel {
         let show_search = all.len() > SEARCH_FROM || self.asked;
         let mut acts: Vec<Act> = Vec::new();
 
-        // The buttons: a new blank board or variation, and the actions on the open one.
-        ui.horizontal(|ui| {
-            for (word, icon, tip, off, act) in [("Blank", "artboard", "A new empty artboard beside the others, the same size as this one", false, Act::New), ("Variation", "link", if can_vary { "A linked copy that follows this artboard: edit the original and it follows along" } else { "Variations need layers of their own, so they are off while the frames share one set of layers" }, !can_vary, Act::Variation)] {
-                if text_button(ui, cx, sk, word, icon, tip, off) {
-                    acts.push(act);
-                }
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if icon_button(ui, cx, sk, "trash", if many { "Delete this artboard" } else { "You need at least one artboard" }, !many) {
-                    acts.push(Act::Delete(open.clone()));
+        // The boards at the left and the open one's settings at the right in a wide dock; the settings under the list in a narrow one.
+        let mut two = crate::app::dock::flow::Two::new(ui, 460.0, 320.0, 300.0, 420.0);
+        let split = two.is_split();
+        {
+            let ui = two.left(ui);
+            // The buttons: a new blank board or variation, and the actions on the open one.
+            ui.horizontal_wrapped(|ui| {
+                for (word, icon, tip, off, act) in [("Blank", "artboard", "A new empty artboard beside the others, the same size as this one", false, Act::New), ("Variation", "link", if can_vary { "A linked copy that follows this artboard: edit the original and it follows along" } else { "Variations need layers of their own, so they are off while the frames share one set of layers" }, !can_vary, Act::Variation)] {
+                    if text_button(ui, cx, sk, word, icon, tip, off) {
+                        acts.push(act);
+                    }
                 }
                 if icon_button(ui, cx, sk, "duplicate", "Make a copy beside it, with its own copy of every drawing", false) {
                     acts.push(Act::Duplicate(open.clone()));
                 }
-            });
-        });
-        if many {
-            ui.horizontal_wrapped(|ui| {
-                let g = layout(ui.painter(), "All artboards", font(cx.look, 700, small), pal.muted);
-                ui.label(egui::RichText::new("All artboards").font(font(cx.look, 700, small)).color(pal.muted));
-                let _ = g;
-                for (word, icon, tip, act) in [("Fit all", "zoom", "Show every artboard at once", Act::FitAll), ("Line up", "grid", "Line them up in a row, in list order", Act::LineUp), ("Play all in order", "play", "Play every artboard one after another, like shots in a film", Act::PlayAll), ("Export artboards", "export", "Export each artboard as its own file, or every one in order as one film", Act::Export)] {
-                    if text_button(ui, cx, sk, word, icon, tip, false) {
-                        acts.push(act);
-                    }
+                if icon_button(ui, cx, sk, "trash", if many { "Delete this artboard" } else { "You need at least one artboard" }, !many) {
+                    acts.push(Act::Delete(open.clone()));
                 }
             });
-        } else {
-            controls::tip(ui, sk, "Add an artboard, or drag on the empty space with the Artboard tool (Shift+W).");
-        }
-        if show_search {
-            let mut q = self.query.clone();
-            let id = Id::unique("ab-find");
-            let resp = controls::text_box(ui, sk, id, &mut q, ui.available_width(), false, false, true);
-            if want_find {
-                resp.request_focus();
+            if many {
+                ui.horizontal_wrapped(|ui| {
+                    let g = layout(ui.painter(), "All artboards", font(cx.look, 700, small), pal.muted);
+                    ui.label(egui::RichText::new("All artboards").font(font(cx.look, 700, small)).color(pal.muted));
+                    let _ = g;
+                    for (word, icon, tip, act) in [("Fit all", "zoom", "Show every artboard at once", Act::FitAll), ("Line up", "grid", "Line them up in a row, in list order", Act::LineUp), ("Play all in order", "play", "Play every artboard one after another, like shots in a film", Act::PlayAll), ("Export artboards", "export", "Export each artboard as its own file, or every one in order as one film", Act::Export)] {
+                        if text_button(ui, cx, sk, word, icon, tip, false) {
+                            acts.push(act);
+                        }
+                    }
+                });
+            } else {
+                controls::tip(ui, sk, "Add an artboard, or drag on the empty space with the Artboard tool (Shift+W).");
             }
-            if resp.changed() {
-                self.query = q;
-            }
-            if self.query.is_empty() && !resp.has_focus() {
-                let p = ui.painter();
-                let g = layout(p, &format!("Find an artboard ({})", all.len()), font(cx.look, 400, cx.look.metrics().fs), pal.faint);
-                p.galley(pos2(resp.rect.left() + 9.0, resp.rect.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
-            }
-            if resp.has_focus() {
-                let (esc, enter) = ui.input(|i| (i.key_pressed(egui::Key::Escape), i.key_pressed(egui::Key::Enter)));
-                if esc {
-                    self.query.clear();
-                } else if enter {
-                    if let Some(a) = match_artboards(&all, &self.query).first() {
-                        if s_or_empty(a, "id") != open {
-                            acts.push(Act::Go(s_or_empty(a, "id").to_string()));
+            if show_search {
+                let mut q = self.query.clone();
+                let id = Id::unique("ab-find");
+                let resp = controls::text_box(ui, sk, id, &mut q, ui.available_width(), false, false, true);
+                if want_find {
+                    resp.request_focus();
+                }
+                if resp.changed() {
+                    self.query = q;
+                }
+                if self.query.is_empty() && !resp.has_focus() {
+                    let p = ui.painter();
+                    let g = layout(p, &format!("Find an artboard ({})", all.len()), font(cx.look, 400, cx.look.metrics().fs), pal.faint);
+                    p.galley(pos2(resp.rect.left() + 9.0, resp.rect.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+                }
+                if resp.has_focus() {
+                    let (esc, enter) = ui.input(|i| (i.key_pressed(egui::Key::Escape), i.key_pressed(egui::Key::Enter)));
+                    if esc {
+                        self.query.clear();
+                    } else if enter {
+                        if let Some(a) = match_artboards(&all, &self.query).first() {
+                            if s_or_empty(a, "id") != open {
+                                acts.push(Act::Go(s_or_empty(a, "id").to_string()));
+                            }
                         }
                     }
                 }
             }
-        }
-        let shown: Vec<&Value> = if show_search { match_artboards(&all, &self.query) } else { all.iter().collect() };
-        if show_search && !self.query.trim().is_empty() && shown.is_empty() {
-            controls::tip(ui, sk, "No artboard has that in its name.");
-        }
+            let shown: Vec<&Value> = if show_search { match_artboards(&all, &self.query) } else { all.iter().collect() };
+            if show_search && !self.query.trim().is_empty() && shown.is_empty() {
+                controls::tip(ui, sk, "No artboard has that in its name.");
+            }
 
-        // The rows.
-        let ppp = ui.ctx().pixels_per_point();
-        let want = ((THUMB * 100.0) as u32, (ppp * 100.0) as u32);
-        if want != self.made_for {
-            self.made_for = want;
-            self.thumbs.clear();
-        }
-        let (version, blobs) = {
-            let st = cx.store.borrow();
-            (st.doc_version, st.blobs.clone())
-        };
-        let rows_h = (shown.len() as f32 * ROW_H).min((ui.available_height() - 250.0).max(ROW_H * 2.0));
-        let list_rect = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), rows_h));
-        let mut list_ui = ui.new_child(egui::UiBuilder::new().max_rect(list_rect).layout(egui::Layout::top_down(egui::Align::Min)));
-        list_ui.set_clip_rect(list_rect.intersect(ui.clip_rect()));
-        let mut made = 0;
-        themed_scroll(&mut list_ui, &pal, "ab-rows", |ui| {
-            let w = ui.available_width();
-            let (area, _) = ui.allocate_exact_size(vec2(w, shown.len() as f32 * ROW_H), Sense::hover());
-            let pointer = ui.input(|i| i.pointer.hover_pos());
-            let released = ui.input(|i| i.pointer.any_released());
-            let mut drop_at: Option<usize> = None;
-            if let (Some(dragged), Some(pt)) = (self.drag.clone(), pointer) {
-                if pt.y >= area.top() - ROW_H && pt.y <= area.bottom() + ROW_H {
-                    let i = (((pt.y - area.top()) / ROW_H).round() as i64).clamp(0, shown.len() as i64) as usize;
-                    drop_at = Some(i);
-                    if released {
-                        let from = all.iter().position(|a| s_or_empty(a, "id") == dragged).unwrap_or(0);
-                        let to_row = shown.get(i).or(shown.last()).and_then(|a| all.iter().position(|x| s_or_empty(x, "id") == s_or_empty(a, "id"))).unwrap_or(0);
-                        let to = if i >= shown.len() { all.len() - 1 } else if to_row > from { to_row - 1 } else { to_row };
-                        if to != from {
-                            acts.push(Act::Move(dragged, to));
-                        }
-                    }
-                }
+            // The rows.
+            let ppp = ui.ctx().pixels_per_point();
+            let want = ((THUMB * 100.0) as u32, (ppp * 100.0) as u32);
+            if want != self.made_for {
+                self.made_for = want;
+                self.thumbs.clear();
             }
-            if released {
-                self.drag = None;
-            }
-            let mut drop_rows: Vec<super::layer_drop::DropRow> = Vec::new();
-            let layer_over = super::layer_drop::over(ui.ctx());
-            for (i, a) in shown.iter().enumerate() {
-                let r = Rect::from_min_size(area.min + vec2(0.0, i as f32 * ROW_H), vec2(w, ROW_H));
-                if !ui.is_rect_visible(r) {
-                    continue;
-                }
-                let id = s_or_empty(a, "id").to_string();
-                let name = s_or_empty(a, "name").to_string();
-                let is_open = id == open;
-                let var = has(a, "variationOf");
-                let src = var.then(|| source_of(&doc, a)).flatten();
-                let pad = if var { 18.0 } else { 0.0 };
-                let resp = ui.interact(r, Id::unique(("ab-row", &id)), Sense::click_and_drag()).hand();
-                let p = ui.painter().clone();
-                // The same row as the Layers list: a full-width band, a line under it, and a bar down the edge of the open one.
-                p.rect_filled(r, 0.0, if is_open || resp.hovered() { pal.hover_bg } else { pal.panel });
-                p.line_segment([pos2(r.left(), r.bottom() - 0.5), pos2(r.right(), r.bottom() - 0.5)], Stroke::new(1.0, pal.line_soft));
-                if is_open {
-                    p.rect_filled(Rect::from_min_size(r.min, vec2(3.0, r.height())), 0.0, pal.chosen_bg);
-                }
-                // A layer dragged from the Layers list: this row takes it (a ring), or can't (nothing lights up).
-                drop_rows.push(super::layer_drop::DropRow { rect: r.intersect(ui.clip_rect()), board: id.clone(), takes: !is_open && !var });
-                if layer_over.as_ref().is_some_and(|(b, _)| *b == id) && !is_open && !var {
-                    p.rect_stroke(r.shrink(1.5), CornerRadius::same(4), Stroke::new(2.0, pal.accent), egui::StrokeKind::Inside);
-                }
-                let fg = pal.text;
-                // The picture: made when it first shows, and again when the board changed (the old one stays up meanwhile).
-                let pic = Rect::from_min_size(pos2(r.left() + 10.0 + pad, r.center().y - THUMB / 2.0), vec2(THUMB, THUMB));
-                let stale = self.thumbs.get(&id).is_none_or(|t| t.made_at != version);
-                if stale && made < 2 {
-                    if let Some(img) = render_thumb(&doc, &blobs, &id, THUMB, ppp) {
-                        match self.thumbs.get_mut(&id) {
-                            Some(t) => {
-                                t.tex.set(img, TextureOptions::LINEAR);
-                                t.made_at = version;
-                            }
-                            None => {
-                                let tex = ui.ctx().load_texture(format!("board-{id}"), img, TextureOptions::LINEAR);
-                                self.thumbs.insert(id.clone(), Thumb { tex, made_at: version });
+            let (version, blobs) = {
+                let st = cx.store.borrow();
+                (st.doc_version, st.blobs.clone())
+            };
+            let reserve = if split { 0.0 } else { 250.0 };
+        let rows_h = (shown.len() as f32 * ROW_H).min((ui.available_height() - reserve).max(ROW_H * 2.0));
+            let list_rect = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), rows_h));
+            let mut list_ui = ui.new_child(egui::UiBuilder::new().max_rect(list_rect).layout(egui::Layout::top_down(egui::Align::Min)));
+            list_ui.set_clip_rect(list_rect.intersect(ui.clip_rect()));
+            let mut made = 0;
+            themed_scroll(&mut list_ui, &pal, "ab-rows", |ui| {
+                let w = ui.available_width();
+                let (area, _) = ui.allocate_exact_size(vec2(w, shown.len() as f32 * ROW_H), Sense::hover());
+                let pointer = ui.input(|i| i.pointer.hover_pos());
+                let released = ui.input(|i| i.pointer.any_released());
+                let mut drop_at: Option<usize> = None;
+                if let (Some(dragged), Some(pt)) = (self.drag.clone(), pointer) {
+                    if pt.y >= area.top() - ROW_H && pt.y <= area.bottom() + ROW_H {
+                        let i = (((pt.y - area.top()) / ROW_H).round() as i64).clamp(0, shown.len() as i64) as usize;
+                        drop_at = Some(i);
+                        if released {
+                            let from = all.iter().position(|a| s_or_empty(a, "id") == dragged).unwrap_or(0);
+                            let to_row = shown.get(i).or(shown.last()).and_then(|a| all.iter().position(|x| s_or_empty(x, "id") == s_or_empty(a, "id"))).unwrap_or(0);
+                            let to = if i >= shown.len() { all.len() - 1 } else if to_row > from { to_row - 1 } else { to_row };
+                            if to != from {
+                                acts.push(Act::Move(dragged, to));
                             }
                         }
                     }
-                    made += 1;
-                    ui.ctx().request_repaint();
-                } else if stale {
-                    ui.ctx().request_repaint();
                 }
-                p.rect_filled(pic, CornerRadius::same(3), with_alpha(pal.panel_2, 0.8));
-                if let Some(t) = self.thumbs.get(&id) {
-                    let sz = t.tex.size_vec2() / ppp;
-                    p.image(t.tex.id(), Rect::from_center_size(pic.center(), sz), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                if released {
+                    self.drag = None;
                 }
-                let tx = pic.right() + 8.0;
-                let right = r.right() - 8.0;
-                let size = size_words(&doc, a);
-                let rate = if mixed { format!(" \u{b7} {} fps", rate_of(&doc, &id)) } else { String::new() };
-                let meta = format!("{size}{rate}");
-                let mg = layout(&p, &meta, font(cx.look, 400, small), pal.muted);
-                let editing = self.renaming.as_ref().is_some_and(|(rid, _)| *rid == id);
-                if editing {
-                    let (rid, mut text) = self.renaming.clone().unwrap();
-                    let er = Rect::from_min_max(pos2(tx, r.top() + 4.0), pos2(right, r.top() + 24.0));
-                    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(er));
-                    let te = egui::TextEdit::singleline(&mut text).font(font(cx.look, 600, cx.look.metrics().fs)).desired_width(er.width()).margin(egui::Margin::symmetric(4, 0));
-                    let tr = child.add(te);
-                    crate::app::controls::focus_when_opened(&child, &tr);
-                    self.renaming = Some((rid.clone(), text.clone()));
-                    let (enter, esc) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
-                    if enter || (tr.lost_focus() && !esc) {
-                        acts.push(Act::Rename(rid, text));
-                        self.renaming = None;
-                    } else if esc {
-                        self.renaming = None;
+                let mut drop_rows: Vec<super::layer_drop::DropRow> = Vec::new();
+                let layer_over = super::layer_drop::over(ui.ctx());
+                for (i, a) in shown.iter().enumerate() {
+                    let r = Rect::from_min_size(area.min + vec2(0.0, i as f32 * ROW_H), vec2(w, ROW_H));
+                    if !ui.is_rect_visible(r) {
+                        continue;
                     }
-                } else {
-                    let label = if src.is_some() { format!("{name}") } else { name.clone() };
-                    let g = layout_fit(&p, &label, font(cx.look, 600, cx.look.metrics().fs), fg, (right - tx - 14.0).max(30.0), false);
-                    p.galley(pos2(tx, r.top() + 6.0), g.clone(), Color32::PLACEHOLDER);
-                    if let Some(src) = &src {
-                        // The link mark: this follows another board.
-                        let lx = tx + g.size().x + 8.0;
-                        cx.shell.icons_mut().paint_at(ui, "link", pos2(lx, r.top() + 6.0 + g.size().y / 2.0), 11.0, with_alpha(fg, 0.7));
-                        let tip_r = Rect::from_center_size(pos2(lx, r.top() + 6.0 + g.size().y / 2.0), vec2(14.0, 14.0));
-                        ui.interact(tip_r, Id::unique(("ab-link", &id)), Sense::hover()).tip(format!("A variation (linked copy) of {}. It follows {} except for what you change in it.", s_or_empty(src, "name"), s_or_empty(src, "name")));
+                    let id = s_or_empty(a, "id").to_string();
+                    let name = s_or_empty(a, "name").to_string();
+                    let is_open = id == open;
+                    let var = has(a, "variationOf");
+                    let src = var.then(|| source_of(&doc, a)).flatten();
+                    let pad = if var { 18.0 } else { 0.0 };
+                    let resp = ui.interact(r, Id::unique(("ab-row", &id)), Sense::click_and_drag()).hand();
+                    let p = ui.painter().clone();
+                    // The same row as the Layers list: a full-width band, a line under it, and a bar down the edge of the open one.
+                    p.rect_filled(r, 0.0, if is_open || resp.hovered() { pal.hover_bg } else { pal.panel });
+                    p.line_segment([pos2(r.left(), r.bottom() - 0.5), pos2(r.right(), r.bottom() - 0.5)], Stroke::new(1.0, pal.line_soft));
+                    if is_open {
+                        p.rect_filled(Rect::from_min_size(r.min, vec2(3.0, r.height())), 0.0, pal.chosen_bg);
                     }
-                }
-                p.galley(pos2(tx, r.bottom() - mg.size().y - 5.0), mg, Color32::PLACEHOLDER);
-                if let Some(i) = drop_at.filter(|j| *j == i) {
-                    let _ = i;
-                    p.line_segment([pos2(r.left() + 4.0, r.top()), pos2(r.right() - 4.0, r.top())], Stroke::new(2.0, pal.accent));
-                }
-                let tip = "Click to draw on it, double-click to fill the window with it, double-click its name to rename, drag to reorder.";
-                let resp = crate::app::timeline::a11y::button(resp.tip(tip), format!("{name} {size}, artboard"));
-                if resp.drag_started() {
-                    self.drag = Some(id.clone());
-                }
-                if resp.double_clicked() {
-                    let name_zone = Rect::from_min_max(pos2(tx, r.top()), pos2(right, r.top() + 24.0));
-                    if resp.interact_pointer_pos().is_some_and(|pp| name_zone.contains(pp)) {
-                        self.renaming = Some((id.clone(), name.clone()));
+                    // A layer dragged from the Layers list: this row takes it (a ring), or can't (nothing lights up).
+                    drop_rows.push(super::layer_drop::DropRow { rect: r.intersect(ui.clip_rect()), board: id.clone(), takes: !is_open && !var });
+                    if layer_over.as_ref().is_some_and(|(b, _)| *b == id) && !is_open && !var {
+                        p.rect_stroke(r.shrink(1.5), CornerRadius::same(4), Stroke::new(2.0, pal.accent), egui::StrokeKind::Inside);
+                    }
+                    let fg = pal.text;
+                    // The picture: made when it first shows, and again when the board changed (the old one stays up meanwhile).
+                    let pic = Rect::from_min_size(pos2(r.left() + 10.0 + pad, r.center().y - THUMB / 2.0), vec2(THUMB, THUMB));
+                    let stale = self.thumbs.get(&id).is_none_or(|t| t.made_at != version);
+                    if stale && made < 2 {
+                        if let Some(img) = render_thumb(&doc, &blobs, &id, THUMB, ppp) {
+                            match self.thumbs.get_mut(&id) {
+                                Some(t) => {
+                                    t.tex.set(img, TextureOptions::LINEAR);
+                                    t.made_at = version;
+                                }
+                                None => {
+                                    let tex = ui.ctx().load_texture(format!("board-{id}"), img, TextureOptions::LINEAR);
+                                    self.thumbs.insert(id.clone(), Thumb { tex, made_at: version });
+                                }
+                            }
+                        }
+                        made += 1;
+                        ui.ctx().request_repaint();
+                    } else if stale {
+                        ui.ctx().request_repaint();
+                    }
+                    p.rect_filled(pic, CornerRadius::same(3), with_alpha(pal.panel_2, 0.8));
+                    if let Some(t) = self.thumbs.get(&id) {
+                        let sz = t.tex.size_vec2() / ppp;
+                        p.image(t.tex.id(), Rect::from_center_size(pic.center(), sz), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                    }
+                    let tx = pic.right() + 8.0;
+                    let right = r.right() - 8.0;
+                    let size = size_words(&doc, a);
+                    let rate = if mixed { format!(" \u{b7} {} fps", rate_of(&doc, &id)) } else { String::new() };
+                    let meta = format!("{size}{rate}");
+                    let mg = layout(&p, &meta, font(cx.look, 400, small), pal.muted);
+                    let editing = self.renaming.as_ref().is_some_and(|(rid, _)| *rid == id);
+                    if editing {
+                        let (rid, mut text) = self.renaming.clone().unwrap();
+                        let er = Rect::from_min_max(pos2(tx, r.top() + 4.0), pos2(right, r.top() + 24.0));
+                        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(er));
+                        let te = egui::TextEdit::singleline(&mut text).font(font(cx.look, 600, cx.look.metrics().fs)).desired_width(er.width()).margin(egui::Margin::symmetric(4, 0));
+                        let tr = child.add(te);
+                        crate::app::controls::focus_when_opened(&child, &tr);
+                        self.renaming = Some((rid.clone(), text.clone()));
+                        let (enter, esc) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
+                        if enter || (tr.lost_focus() && !esc) {
+                            acts.push(Act::Rename(rid, text));
+                            self.renaming = None;
+                        } else if esc {
+                            self.renaming = None;
+                        }
                     } else {
-                        acts.push(Act::Zoom(id.clone()));
+                        let label = if src.is_some() { format!("{name}") } else { name.clone() };
+                        let g = layout_fit(&p, &label, font(cx.look, 600, cx.look.metrics().fs), fg, (right - tx - 14.0).max(30.0), false);
+                        p.galley(pos2(tx, r.top() + 6.0), g.clone(), Color32::PLACEHOLDER);
+                        if let Some(src) = &src {
+                            // The link mark: this follows another board.
+                            let lx = tx + g.size().x + 8.0;
+                            cx.shell.icons_mut().paint_at(ui, "link", pos2(lx, r.top() + 6.0 + g.size().y / 2.0), 11.0, with_alpha(fg, 0.7));
+                            let tip_r = Rect::from_center_size(pos2(lx, r.top() + 6.0 + g.size().y / 2.0), vec2(14.0, 14.0));
+                            ui.interact(tip_r, Id::unique(("ab-link", &id)), Sense::hover()).tip(format!("A variation (linked copy) of {}. It follows {} except for what you change in it.", s_or_empty(src, "name"), s_or_empty(src, "name")));
+                        }
                     }
-                } else if resp.clicked() && !is_open {
-                    acts.push(Act::Go(id.clone()));
+                    p.galley(pos2(tx, r.bottom() - mg.size().y - 5.0), mg, Color32::PLACEHOLDER);
+                    if let Some(i) = drop_at.filter(|j| *j == i) {
+                        let _ = i;
+                        p.line_segment([pos2(r.left() + 4.0, r.top()), pos2(r.right() - 4.0, r.top())], Stroke::new(2.0, pal.accent));
+                    }
+                    let tip = "Click to draw on it, double-click to fill the window with it, double-click its name to rename, drag to reorder.";
+                    let resp = crate::app::timeline::a11y::button(resp.tip(tip), format!("{name} {size}, artboard"));
+                    if resp.drag_started() {
+                        self.drag = Some(id.clone());
+                    }
+                    if resp.double_clicked() {
+                        let name_zone = Rect::from_min_max(pos2(tx, r.top()), pos2(right, r.top() + 24.0));
+                        if resp.interact_pointer_pos().is_some_and(|pp| name_zone.contains(pp)) {
+                            self.renaming = Some((id.clone(), name.clone()));
+                        } else {
+                            acts.push(Act::Zoom(id.clone()));
+                        }
+                    } else if resp.clicked() && !is_open {
+                        acts.push(Act::Go(id.clone()));
+                    }
+                    if resp.secondary_clicked() {
+                        self.menu = resp.interact_pointer_pos().map(|pp| (id.clone(), pp));
+                    }
                 }
-                if resp.secondary_clicked() {
-                    self.menu = resp.interact_pointer_pos().map(|pp| (id.clone(), pp));
+                super::layer_drop::publish(ui.ctx(), drop_rows);
+                if let Some(i) = drop_at.filter(|i| *i >= shown.len() && !shown.is_empty()) {
+                    let _ = i;
+                    let y = area.bottom();
+                    ui.painter().line_segment([pos2(area.left() + 4.0, y), pos2(area.right() - 4.0, y)], Stroke::new(2.0, pal.accent));
                 }
-            }
-            super::layer_drop::publish(ui.ctx(), drop_rows);
-            if let Some(i) = drop_at.filter(|i| *i >= shown.len() && !shown.is_empty()) {
-                let _ = i;
-                let y = area.bottom();
-                ui.painter().line_segment([pos2(area.left() + 4.0, y), pos2(area.right() - 4.0, y)], Stroke::new(2.0, pal.accent));
-            }
-        });
-        ui.advance_cursor_after_rect(list_rect);
-        ui.add_space(4.0);
-
+            });
+            ui.advance_cursor_after_rect(list_rect);
+            ui.add_space(4.0);
+        }
         // The settings of the open board, and what a variation can do.
-        self.below(ui, cx, sk, &doc, &open, &mut acts, true);
+        {
+            let ui = two.right(ui);
+            self.below(ui, cx, sk, &doc, &open, &mut acts, true);
+        }
+        two.finish(ui);
         self.context_menu(ui.ctx(), cx, sk, &doc, &all, can_vary, &mut acts);
         self.boards.find.set(false);
         self.apply(acts, cx);

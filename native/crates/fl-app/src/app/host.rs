@@ -1275,6 +1275,7 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        crate::app::dock::demo::select(&self.store);
         let ctx = ui.ctx().clone();
         // Drawings kept squeezed and opened to look at are let go of once nobody has looked for a few seconds; one wake-up per few
         // seconds while there are any, none after.

@@ -177,8 +177,9 @@ impl ColoursPanel {
         let k = Bits { well, fill, stroke, now, view, wid, stop, colour, swatches, tool, animated };
         // In a wide, short dock the picker and the swatches sit side by side; in a side dock, one under the other.
         let w = ui.available_width();
-        if w >= 2.0 * COL_MIN + COL_GAP {
-            let cw = ((w - COL_GAP) / 2.0).min(COL_MAX);
+        let cols = crate::app::dock::flow::cols_for(w, COL_MIN, COL_MAX, COL_GAP, 2);
+        if cols.n == 2 {
+            let cw = cols.w;
             ui.horizontal_top(|ui| {
                 ui.allocate_ui_with_layout(vec2(cw, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
                     ui.set_width(cw);

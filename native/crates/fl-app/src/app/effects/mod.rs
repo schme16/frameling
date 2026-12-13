@@ -144,94 +144,102 @@ impl EffectsPanel {
         let word = if picked.len() == 1 { "the picked shape".to_string() } else { format!("the {} picked shapes", picked.len()) };
         let is_mask = has(&layer, "mask");
 
-        if near.is_empty() && picked.is_empty() {
-            words(ui, s, &format!("{}", s_or_empty(&layer, "name")), 800, 14.0, s.pal.text);
-        } else {
-            let mut labels: Vec<String> = Vec::new();
-            if !picked.is_empty() {
-                labels.push(if picked.len() == 1 { "Shape: the one you picked".to_string() } else { format!("Shape: {} you picked", picked.len()) });
-            }
-            let first_layer = labels.len();
-            labels.push(format!("Layer: {}", s_or_empty(&layer, "name")));
-            labels.extend(near.iter().map(|f| format!("Folder: {}", f.1)));
-            let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-            let at = if on_shapes { 0 } else { first_layer + folder.as_ref().and_then(|f| near.iter().position(|n| n.0 == f.0)).map_or(0, |i| i + 1) };
-            if let Some(i) = controls::choice_rows(ui, s, "fx-target", "Change", &refs, at, true, 1) {
-                self.pick = if i < first_layer { Some("shapes".to_string()) } else if i == first_layer { Some("layer".to_string()) } else { Some(near[i - first_layer - 1].0.clone()) };
-            }
-        }
-        ui.add_space(controls::FIELD_GAP);
-
-        // A mask only decides where, so how see-through it is changes nothing; a shape has neither opacity nor blend of its own here.
-        if !on_shapes && (!is_mask || folder.is_some()) {
-            let pct = (f_or(&look, "opacity", 1.0) * 100.0).round();
-            let o = slider(ui, s, "fx-opacity", "See-through (opacity)", pct, &SliderSpec::new(0.0, 100.0), &format!("{}%", pct as i64), true);
-            if let Some(v) = o.value {
-                acts.push(Act::Opacity(target.clone(), v / 100.0));
-            }
-            ui.add_space(controls::FIELD_GAP);
-            let cur = s_or_empty(&look, "blend");
-            let cur = if cur.is_empty() { "normal" } else { cur };
-            let at = BLEND_MODES.iter().position(|b| b.0 == cur).unwrap_or(0);
-            controls::head(ui, s, "Blend (mix with what's under it)", None);
-            ui.add_space(4.0);
-            let labels: Vec<String> = BLEND_MODES.iter().map(|b| if b.1 == b.2 { b.1.to_string() } else { format!("{} ({})", b.1, b.2) }).collect();
-            let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), select_height(cx.look)), Sense::hover());
-            if let Some(i) = select(ui, cx.look, &cx.pal, &Select { id: Id::unique("fx-blend"), labels: &refs, selected: at, enabled: true }, rect) {
-                acts.push(Act::Blend(target.clone(), BLEND_MODES[i].0.to_string()));
-            }
-            ui.add_space(4.0);
-            words(ui, s, BLEND_MODES[at].3, 400, 11.0, s.pal.muted);
-            ui.add_space(controls::FIELD_GAP);
-        }
-
-        if folder.is_none() && !on_shapes {
-            self.clip_and_mask(ui, s, &layer, acts);
-            ui.add_space(controls::FIELD_GAP);
-        }
-        if on_shapes {
-            let note = if mixed {
-                "These shapes have different effects. You see the first one's. Adding or changing an effect here goes on every shape that has it.".to_string()
-            } else {
-                format!("These go on {word} only, before anything the layer does to all of it. They stay the same on every frame; to change them over time, give the shape a new key.")
-            };
-            words(ui, s, &note, 400, 12.0, s.pal.muted);
-            ui.add_space(8.0);
-        }
-
-        // The stack.
-        let fx: Vec<Value> = stack;
+        // The layer's own settings at the left and what is done to it at the right, when the room is wide; one under the other when not.
+        let mut two = crate::app::dock::flow::Two::new(ui, 380.0, 280.0, 280.0, 520.0);
         {
-            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 16.0), Sense::hover());
-            let p = ui.painter();
-            let g = layout(p, "Effects", font(s.look, 700, 11.0), s.pal.muted);
-            p.galley(pos2(r.left(), r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
-            if fx.len() > 1 {
-                let g = layout(p, "first to last", font(s.look, 400, 11.0), s.pal.faint);
-                p.galley(pos2(r.right() - g.size().x, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+            let ui = two.left(ui);
+            if near.is_empty() && picked.is_empty() {
+                words(ui, s, &format!("{}", s_or_empty(&layer, "name")), 800, 14.0, s.pal.text);
+            } else {
+                let mut labels: Vec<String> = Vec::new();
+                if !picked.is_empty() {
+                    labels.push(if picked.len() == 1 { "Shape: the one you picked".to_string() } else { format!("Shape: {} you picked", picked.len()) });
+                }
+                let first_layer = labels.len();
+                labels.push(format!("Layer: {}", s_or_empty(&layer, "name")));
+                labels.extend(near.iter().map(|f| format!("Folder: {}", f.1)));
+                let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+                let at = if on_shapes { 0 } else { first_layer + folder.as_ref().and_then(|f| near.iter().position(|n| n.0 == f.0)).map_or(0, |i| i + 1) };
+                if let Some(i) = controls::choice_rows(ui, s, "fx-target", "Change", &refs, at, true, 1) {
+                    self.pick = if i < first_layer { Some("shapes".to_string()) } else if i == first_layer { Some("layer".to_string()) } else { Some(near[i - first_layer - 1].0.clone()) };
+                }
+            }
+            ui.add_space(controls::FIELD_GAP);
+
+            // A mask only decides where, so how see-through it is changes nothing; a shape has neither opacity nor blend of its own here.
+            if !on_shapes && (!is_mask || folder.is_some()) {
+                let pct = (f_or(&look, "opacity", 1.0) * 100.0).round();
+                let o = slider(ui, s, "fx-opacity", "See-through (opacity)", pct, &SliderSpec::new(0.0, 100.0), &format!("{}%", pct as i64), true);
+                if let Some(v) = o.value {
+                    acts.push(Act::Opacity(target.clone(), v / 100.0));
+                }
+                ui.add_space(controls::FIELD_GAP);
+                let cur = s_or_empty(&look, "blend");
+                let cur = if cur.is_empty() { "normal" } else { cur };
+                let at = BLEND_MODES.iter().position(|b| b.0 == cur).unwrap_or(0);
+                controls::head(ui, s, "Blend (mix with what's under it)", None);
+                ui.add_space(4.0);
+                let labels: Vec<String> = BLEND_MODES.iter().map(|b| if b.1 == b.2 { b.1.to_string() } else { format!("{} ({})", b.1, b.2) }).collect();
+                let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), select_height(cx.look)), Sense::hover());
+                if let Some(i) = select(ui, cx.look, &cx.pal, &Select { id: Id::unique("fx-blend"), labels: &refs, selected: at, enabled: true }, rect) {
+                    acts.push(Act::Blend(target.clone(), BLEND_MODES[i].0.to_string()));
+                }
+                ui.add_space(4.0);
+                words(ui, s, BLEND_MODES[at].3, 400, 11.0, s.pal.muted);
+                ui.add_space(controls::FIELD_GAP);
+            }
+
+            if folder.is_none() && !on_shapes {
+                self.clip_and_mask(ui, s, &layer, acts);
+                ui.add_space(controls::FIELD_GAP);
+            }
+            if on_shapes {
+                let note = if mixed {
+                    "These shapes have different effects. You see the first one's. Adding or changing an effect here goes on every shape that has it.".to_string()
+                } else {
+                    format!("These go on {word} only, before anything the layer does to all of it. They stay the same on every frame; to change them over time, give the shape a new key.")
+                };
+                words(ui, s, &note, 400, 12.0, s.pal.muted);
+                ui.add_space(8.0);
             }
         }
-        ui.add_space(6.0);
-        if fx.is_empty() {
-            words(ui, s, "No effects yet. Pick one below: it shows on the canvas straight away.", 400, 12.0, s.pal.muted);
-            ui.add_space(8.0);
-        }
-        for (i, e) in fx.iter().enumerate() {
-            self.card(ui, cx, s, &target, e, i == 0, i + 1 == fx.len(), frame, acts);
-            ui.add_space(8.0);
-        }
-        self.add_grid(ui, cx, s, &target, acts);
-        ui.add_space(10.0);
-        let plain = list(&look, "effects").is_empty() && s_or_empty(&look, "blend") == "" || (list(&look, "effects").is_empty() && s_or_empty(&look, "blend") == "normal");
-        if on_shapes {
-            let none = !picked.iter().any(|x| !list(x, "effects").is_empty());
-            if controls::button(ui, s, "fx-reset-all", "Take effects off", true, !none).tip("Take every effect off the picked shapes").clicked() {
+        {
+            let ui = two.right(ui);
+            // The stack.
+            let fx: Vec<Value> = stack;
+            {
+                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 16.0), Sense::hover());
+                let p = ui.painter();
+                let g = layout(p, "Effects", font(s.look, 700, 11.0), s.pal.muted);
+                p.galley(pos2(r.left(), r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+                if fx.len() > 1 {
+                    let g = layout(p, "first to last", font(s.look, 400, 11.0), s.pal.faint);
+                    p.galley(pos2(r.right() - g.size().x, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+                }
+            }
+            ui.add_space(6.0);
+            if fx.is_empty() {
+                words(ui, s, "No effects yet. Pick one below: it shows on the canvas straight away.", 400, 12.0, s.pal.muted);
+                ui.add_space(8.0);
+            }
+            for (i, e) in fx.iter().enumerate() {
+                self.card(ui, cx, s, &target, e, i == 0, i + 1 == fx.len(), frame, acts);
+                ui.add_space(8.0);
+            }
+            self.add_grid(ui, cx, s, &target, acts);
+            ui.add_space(10.0);
+            let plain = list(&look, "effects").is_empty() && s_or_empty(&look, "blend") == "" || (list(&look, "effects").is_empty() && s_or_empty(&look, "blend") == "normal");
+            if on_shapes {
+                let none = !picked.iter().any(|x| !list(x, "effects").is_empty());
+                if controls::button(ui, s, "fx-reset-all", "Take effects off", true, !none).tip("Take every effect off the picked shapes").clicked() {
+                    acts.push(Act::ResetAll(target));
+                }
+            } else if controls::button(ui, s, "fx-reset-all", "Reset to defaults", true, !plain).tip("Normal blend and no effects").clicked() {
                 acts.push(Act::ResetAll(target));
             }
-        } else if controls::button(ui, s, "fx-reset-all", "Reset to defaults", true, !plain).tip("Normal blend and no effects").clicked() {
-            acts.push(Act::ResetAll(target));
         }
+        two.finish(ui);
     }
 
     fn clip_and_mask(&mut self, ui: &mut Ui, s: Skin, layer: &Value, acts: &mut Vec<Act>) {
