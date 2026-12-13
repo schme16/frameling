@@ -1,0 +1,212 @@
+//! The row of tabs under the menus: one tab for each open drawing, a button to start another, and a list for when there are many.
+//! It only draws and says what was pressed; `files/ctl_tabs.rs` does what is asked.
+
+use egui::{pos2, vec2, CornerRadius, Rect, Sense, Ui};
+
+use crate::app::shell::icons::Icons;
+use crate::app::shell::switcher;
+use crate::app::shell::theme::{font, Look, Palette};
+
+/// How tall the row is.
+pub const ROW_H: f32 = 34.0;
+const MAX_W: f32 = 200.0;
+const MIN_W: f32 = 84.0;
+const GAP: f32 = 2.0;
+const END_W: f32 = 70.0;
+
+/// One tab to show.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RowTab {
+    pub id: u64,
+    pub label: String,
+    pub tip: String,
+    pub dirty: bool,
+}
+
+/// What was pressed.
+#[derive(Debug, Default, PartialEq)]
+pub struct RowOut {
+    /// A tab was clicked: bring it forward.
+    pub switch: Option<u64>,
+    /// A tab's cross, or a middle-click on it: close it.
+    pub close: Option<u64>,
+    /// The plus: start a new drawing.
+    pub new_tab: bool,
+    /// The list button, with where it is (so the list opens under it).
+    pub list: Option<Rect>,
+}
+
+/// How many tabs there is room for, and how wide each is.
+pub fn fit(avail: f32, n: usize) -> (usize, f32) {
+    if n == 0 {
+        return (0, MAX_W);
+    }
+    let room = (avail - END_W).max(MIN_W);
+    let room_for = ((room / (MIN_W + GAP)).floor() as usize).max(1);
+    let shown = n.min(room_for);
+    ((shown), ((room / shown as f32) - GAP).clamp(MIN_W, MAX_W))
+}
+
+/// The tabs that get a place in the row: the first ones that fit, but the one in front always has one (it takes the last place).
+pub fn slots(tabs: &[RowTab], active: usize, shown: usize) -> Vec<usize> {
+    let ids: Vec<String> = tabs.iter().map(|t| t.id.to_string()).collect();
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let current = tabs.get(active).map(|t| t.id.to_string()).unwrap_or_default();
+    switcher::slots(&ids, &current, shown.max(1)).0
+}
+
+/// Draws the row into the panel `ui` and says what was pressed.
+pub fn show(ui: &mut Ui, tabs: &[RowTab], active: usize, pal: &Palette, look: Look, icons: &mut Icons) -> RowOut {
+    let mut out = RowOut::default();
+    let m = look.metrics();
+    let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::hover());
+    let (shown, w) = fit(area.width(), tabs.len());
+    let places = slots(tabs, active, shown);
+    let radius = m.radius_small.round() as u8 + 2;
+    let top_round = CornerRadius { nw: radius, ne: radius, sw: 0, se: 0 };
+    let mut x = area.left();
+    for i in places {
+        let t = &tabs[i];
+        let on = i == active;
+        let r = Rect::from_min_size(pos2(x, area.top() + 4.0), vec2(w, ROW_H - 4.0));
+        let resp = ui.interact(r, egui::Id::unique(("tab-row-tab", t.id)), Sense::click());
+        crate::app::shell::pointer::hand(&resp);
+        let hot = resp.hovered();
+        if on {
+            ui.painter().rect_filled(r, top_round, pal.chosen_bg);
+        } else if hot {
+            ui.painter().rect_filled(r, top_round, pal.hover_bg);
+        }
+        let fg = if on { pal.chosen_fg } else { pal.muted };
+        // The unsaved dot, then the name, cut short with dots when it does not fit, and the cross.
+        let mut left = r.left() + 12.0;
+        if t.dirty {
+            ui.painter().circle_filled(pos2(left + 3.0, r.center().y), 3.5, pal.rose);
+            left += 14.0;
+        }
+        let cross_w = 24.0;
+        let g = crate::app::shell::widgets::layout_fit(ui.painter(), &t.label, font(look, 600, m.fs_small), fg, (r.right() - cross_w - left).max(10.0), false);
+        ui.painter().galley(pos2(left, r.center().y - g.size().y / 2.0), g, egui::Color32::PLACEHOLDER);
+        if on || hot {
+            let c = Rect::from_center_size(pos2(r.right() - 14.0, r.center().y), vec2(18.0, 18.0));
+            let cr = ui.interact(c, egui::Id::unique(("tab-row-close", t.id)), Sense::click());
+            crate::app::shell::pointer::hand(&cr);
+            if cr.hovered() {
+                ui.painter().rect_filled(c, CornerRadius::same(9), if on { pal.hover_bg } else { pal.panel_2 });
+            }
+            icons.paint_at(ui, "close", c.center(), 11.0, fg);
+            if cr.clicked() {
+                out.close = Some(t.id);
+            }
+        }
+        if resp.middle_clicked() {
+            out.close = Some(t.id);
+        } else if resp.clicked() && out.close.is_none() && !on {
+            out.switch = Some(t.id);
+        }
+        resp.on_hover_text(&t.tip);
+        x += w + GAP;
+    }
+    // The plus, right after the last tab.
+    let plus = Rect::from_center_size(pos2(x + 16.0, area.top() + ROW_H / 2.0 + 2.0), vec2(28.0, 26.0));
+    let pr = ui.interact(plus, egui::Id::unique("tab-row-new"), Sense::click());
+    crate::app::shell::pointer::hand(&pr);
+    if pr.hovered() {
+        ui.painter().rect_filled(plus, CornerRadius::same(radius), pal.hover_bg);
+    }
+    icons.paint_at(ui, "plus", plus.center(), 14.0, pal.text);
+    if pr.clicked() {
+        out.new_tab = true;
+    }
+    pr.on_hover_text("New drawing");
+    // The list, at the right end.
+    let list = Rect::from_center_size(pos2(area.right() - 16.0, area.top() + ROW_H / 2.0 + 2.0), vec2(28.0, 26.0));
+    let lr = ui.interact(list, egui::Id::unique("tab-row-list"), Sense::click());
+    crate::app::shell::pointer::hand(&lr);
+    if lr.hovered() {
+        ui.painter().rect_filled(list, CornerRadius::same(radius), pal.hover_bg);
+    }
+    icons.paint_at(ui, "chevron-down", list.center(), 13.0, pal.text);
+    if lr.clicked() {
+        out.list = Some(list);
+    }
+    lr.on_hover_text("All open drawings");
+    out
+}
+
+/// What the list shows.
+pub struct ListRow {
+    pub text: String,
+    pub front: bool,
+}
+
+/// The list of every open drawing, hanging under its button. Returns the one that was picked (by place), and whether to close the list.
+pub fn list(ctx: &egui::Context, at: Rect, rows: &[ListRow], pal: &Palette, look: Look) -> (Option<usize>, bool) {
+    let m = look.metrics();
+    let mut pick = None;
+    let w = 280.0;
+    let pos = pos2((at.right() - w).max(8.0), at.bottom() + 4.0);
+    let resp = egui::Area::new(egui::Id::unique("tab-row-list-popup")).order(egui::Order::Foreground).fixed_pos(pos).show(ctx, |ui| {
+        egui::Frame::new()
+            .fill(pal.panel)
+            .stroke(egui::Stroke::new(1.0, pal.line))
+            .corner_radius(CornerRadius::same(m.radius.round() as u8))
+            .shadow(pal.shadow.egui())
+            .inner_margin(egui::Margin::same(6))
+            .show(ui, |ui| {
+                ui.set_width(w - 12.0);
+                ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+                for (i, r) in rows.iter().enumerate() {
+                    let (rect, resp) = ui.allocate_exact_size(vec2(w - 12.0, 28.0), Sense::click());
+                    crate::app::shell::pointer::hand(&resp);
+                    if r.front {
+                        ui.painter().rect_filled(rect, CornerRadius::same(m.radius_small.round() as u8), pal.chosen_bg);
+                    } else if resp.hovered() {
+                        ui.painter().rect_filled(rect, CornerRadius::same(m.radius_small.round() as u8), pal.hover_bg);
+                    }
+                    let g = crate::app::shell::widgets::layout_fit(ui.painter(), &r.text, font(look, 600, m.fs_small), if r.front { pal.chosen_fg } else { pal.text }, rect.width() - 20.0, false);
+                    ui.painter().galley(pos2(rect.left() + 10.0, rect.center().y - g.size().y / 2.0), g, egui::Color32::PLACEHOLDER);
+                    if resp.clicked() {
+                        pick = Some(i);
+                    }
+                }
+            });
+    });
+    let outside = ctx.input(|i| i.pointer.any_pressed()) && ctx.pointer_interact_pos().is_some_and(|p| !resp.response.rect.contains(p) && !at.contains(p));
+    let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+    (pick, pick.is_some() || outside || esc)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tab(id: u64) -> RowTab {
+        RowTab { id, label: format!("t{id}"), tip: String::new(), dirty: false }
+    }
+
+    #[test]
+    fn a_few_tabs_get_the_widest_room_and_many_squeeze_to_the_least() {
+        assert_eq!(fit(1400.0, 3).0, 3);
+        assert_eq!(fit(1400.0, 3).1, MAX_W);
+        let (shown, w) = fit(1000.0, 30);
+        assert!(shown < 30, "the rest wait in the list");
+        assert!(w >= MIN_W);
+        assert_eq!(fit(1000.0, 0).0, 0);
+    }
+
+    #[test]
+    fn a_tiny_window_still_shows_the_front_tab() {
+        assert_eq!(fit(10.0, 5).0, 1);
+    }
+
+    #[test]
+    fn the_front_tab_always_has_a_place_even_past_the_end() {
+        let tabs: Vec<RowTab> = (1..=9).map(tab).collect();
+        let places = slots(&tabs, 8, 4);
+        assert_eq!(places.len(), 4);
+        assert!(places.contains(&8), "{places:?}");
+        assert_eq!(slots(&tabs, 1, 4), vec![0, 1, 2, 3]);
+        assert_eq!(slots(&tabs[..3], 2, 4), vec![0, 1, 2]);
+    }
+}

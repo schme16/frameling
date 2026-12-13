@@ -1014,15 +1014,21 @@ impl CanvasView {
         // A new or opened document gets its whole page in view, even when it is the same file as before.
         let id = store.doc().get("id").and_then(serde_json::Value::as_str).unwrap_or("").to_string();
         if id != self.doc_id || store.loads != self.loads {
+            // A drawing brought back from behind another (a tab) keeps the zoom and pan it was left with; any other gets its page fitted.
+            let restored = store.take_restored_view();
             self.doc_id = id;
             self.turn = NO_TURN;
             self.shared.turn.set(NO_TURN);
             self.win = win;
             self.last_dpr = dpr;
             self.box_off = Pt::default();
-            self.relayout(store, false);
+            self.relayout(store, restored);
             let doc = Self::doc_size(store);
-            self.ctl.fit(true, &doc);
+            if restored {
+                self.ctl.restore(self.ctl.view, &doc);
+            } else {
+                self.ctl.fit(true, &doc);
+            }
             self.push_view(store);
             self.playback.stop();
             self.loads = store.loads;

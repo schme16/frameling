@@ -310,11 +310,14 @@ pub fn new_sprite_doc(way: Way, width: f64, height: f64, blobs: &mut Blobs) -> O
 
 // ---------------------------------------------------------------- small facts about a made drawing
 
-#[cfg(test)]
 /// True when nothing is drawn yet: no shapes and no coloured pixels in any drawing. Blank starters show as sizes.
 pub fn is_blank_doc(doc: &Value, blobs: &Blobs) -> bool {
     let Some(ds) = doc.get("drawings").and_then(Value::as_object) else { return true };
     for d in ds.values() {
+        // A drawing kept squeezed is one somebody drew.
+        if fl_format::packed::is_stub(d) {
+            return false;
+        }
         let has = match d.get("kind").and_then(Value::as_str) {
             Some("vector") => d.get("shapes").and_then(Value::as_array).is_some_and(|s| !s.is_empty()),
             Some("tilemap") => d.get("cells").and_then(Value::as_array).is_some_and(|c| c.iter().any(|v| v.as_f64() != Some(0.0))),

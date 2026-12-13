@@ -280,6 +280,9 @@ pub fn watch_restart(quit_waiting: bool) {
     }
 }
 
+/// More than one drawing was open when the restart was asked for.
+pub static MANY_TABS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 static REOPEN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 /// The drawing to open again after a restart (the saved file the person was in).
@@ -292,7 +295,8 @@ pub fn set_reopen(path: Option<String>) {
 /// The arguments the restarted program gets: the ones this one had, and the open drawing when none was given.
 pub fn restart_args(mut args: Vec<std::ffi::OsString>) -> Vec<std::ffi::OsString> {
     let named = args.iter().any(|a| !a.to_string_lossy().starts_with('-'));
-    if !named {
+    // With several drawings open they all come back (the new run reads the note of what was open), so no one file is named.
+    if !named && !MANY_TABS.load(std::sync::atomic::Ordering::SeqCst) {
         if let Some(p) = REOPEN.lock().ok().and_then(|r| r.clone()) {
             args.push(p.into());
         }

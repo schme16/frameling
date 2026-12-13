@@ -3436,5 +3436,26 @@
     "detail": "Custom always opens with the first-time settings. Your favourites are still there."
    }
   ]
+ },
+ {
+  "id": "tabs.reopen",
+  "title": "Opening your drawings again",
+  "question": "Last time you had several drawings open. Open them all again now, each in its own tab?",
+  "options": [
+   {
+    "value": "reopen",
+    "label": "Open them again",
+    "detail": "Each drawing comes back in its own tab, with the same one in front."
+   },
+   {
+    "value": "fresh",
+    "label": "Start fresh",
+    "detail": "Nothing opens by itself. Your drawings are still in Open recent."
+   }
+  ],
+  "default": "reopen",
+  "dismiss": "fresh",
+  "category": "Files",
+  "help": "tabs"
  }
 ]

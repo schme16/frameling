@@ -154,7 +154,7 @@ mod tests {
             }
         }
         assert!(seen.iter().position(|c| *c == "Drawing") < seen.iter().position(|c| *c == "Export"));
-        assert_eq!(list.len(), 150 - 28);
+        assert_eq!(list.len(), 151 - 28);
     }
 
     #[test]

@@ -541,6 +541,10 @@ impl App {
         } else if !app.shell.prefs.onboarded && std::env::var_os("FRAMELING_NO_HELLO").is_none() && args.path.is_none() && args.shot.is_none() && args.scrub_dir.is_none() && !args.perf && !args.pen_debug && args.save_test.is_none() && args.ask.is_none() && args.prefs.is_none() && args.help.is_none() && app.draw.dab.demo.is_none() && std::env::var_os("FRAMELING_QUEST").is_none() {
             app.onboarding.open(true);
         }
+        // The drawings that were open last time: asked about once, then remembered (a restart reopens them without asking).
+        if args.path.is_none() && args.shot.is_none() && args.scrub_dir.is_none() && !args.perf && !args.pen_debug && args.save_test.is_none() && args.ask.is_none() && args.prefs.is_none() && args.help.is_none() && app.draw.dab.demo.is_none() && args.shot.is_none() {
+            app.files.start_reopen();
+        }
         if std::env::var_os("FRAMELING_AUDIT_EDIT").is_some() {
             for line in crate::app::edit::audit::report(&app.shell) {
                 println!("AUDIT {line}");
@@ -693,6 +697,15 @@ impl App {
         self.opening = Some(Opening::file(path, move || ctx.request_repaint()));
     }
 
+    /// Lands what is lifted or half-drawn (a press in the middle, lifted pixels, a pixel selection) before another drawing comes to the front.
+    fn land_for_switch(&mut self) {
+        let mut store = self.store.borrow_mut();
+        let (camera, zoom) = (crate::app::canvas::compose::through_camera(&self.canvas.settings, store.ui().playing), self.canvas.zoom());
+        let mut cx = crate::app::draw::Cx { store: &mut store, choices: &self.shell.prefs_win.choices, pen: &self.pen.settings, zoom, camera };
+        self.draw.cancel(&mut cx);
+        self.draw.set_pixel_selection(None, &mut cx);
+    }
+
     /// What the file side asked the window to do.
     fn do_acts(&mut self, acts: Vec<HostAction>) {
         let ctx = self.files_ctx();
@@ -705,6 +718,7 @@ impl App {
                     if crate::app::help_cmds::RESTARTING.load(Ordering::SeqCst) {
                         crate::app::perf::report::RESTART.store(true, Ordering::SeqCst);
                         crate::app::help_cmds::set_reopen(self.store.borrow().ui().file_path.clone());
+                        crate::app::help_cmds::MANY_TABS.store(self.files.tabs.len() > 1, Ordering::SeqCst);
                     }
                     self.files.allow_close_now()
                 }
@@ -775,7 +789,8 @@ impl App {
     }
 
     fn apply_args(&mut self, ctx: &egui::Context) {
-        if !self.pending_args || self.opening.is_some() {
+        // Not until the drawing that was opened has been put in (it gets its tab on the file side's next step).
+        if !self.pending_args || self.opening.is_some() || self.files.switch_pending() {
             return;
         }
         self.pending_args = false;
@@ -1363,6 +1378,10 @@ impl eframe::App for App {
         // Quill: any input wakes him, and less motion keeps him still.
         crate::app::mascot::stage::note_input(&ctx);
         crate::app::mascot::stage::set_still(&ctx, self.shell.prefs.reduce_motion);
+        // A switch of drawing is about to run: what is lifted or half-drawn lands first, so it goes into the drawing it was made on.
+        if self.files.switch_pending() {
+            self.land_for_switch();
+        }
         // The file commands that just ran: New, Save, Close... and what is being saved in the background.
         let acts = {
             let _p = crate::app::prof::span("files.frame");
@@ -1396,6 +1415,21 @@ impl eframe::App for App {
         let (text_col, faint) = (p.text, p.muted);
         self.window_h.set(ctx.content_rect().height());
         self.shell.top_bar(ui);
+        {
+            // One tab for each open drawing, in a row of its own under the menus.
+            let (pal, look) = (self.shell.palette().clone(), self.shell.look());
+            let m = look.metrics();
+            let fill = if look == crate::app::shell::theme::Look::Crisp { pal.panel } else { pal.bg };
+            let frame = egui::Frame::NONE.fill(fill).inner_margin(egui::Margin::symmetric((m.pad + 4.0) as i8, 0));
+            let (files, shell) = (&mut self.files, &mut self.shell);
+            egui::Panel::top("tabs-row").frame(frame).exact_size(crate::app::tabs::view::ROW_H).show_separator_line(false).show(ui, |ui| {
+                files.tabs_row(ui, shell);
+                if look == crate::app::shell::theme::Look::Crisp {
+                    let r = ui.max_rect();
+                    ui.painter().line_segment([egui::pos2(ui.clip_rect().left(), r.bottom() - 0.5), egui::pos2(ui.clip_rect().right(), r.bottom() - 0.5)], egui::Stroke::new(1.0, pal.line));
+                }
+            });
+        }
         if self.shell.prefs.status_bar {
             let facts = self.status_facts();
             self.status_bar.show(ui, &mut self.shell, &facts);

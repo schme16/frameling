@@ -14,7 +14,7 @@ Frameling can save your undo steps inside the file, so **Undo** still works afte
 
 ## Opening
 
-Press **Ctrl+O** (**Cmd+O**) and pick a file. You can also double-click a .frameling file in your file manager, and it opens in Frameling.
+Press **Ctrl+O** (**Cmd+O**) and pick a file. You can also double-click a .frameling file in your file manager, and it opens in Frameling. Each one opens in its own tab. See [Several drawings at once](help:tabs).
 
 Every file window (open, save, export, import, loading a palette or a brush) opens on top of Frameling and starts in the folder you last opened from or saved to. Cancelling doesn't change it.
 
@@ -22,11 +22,11 @@ Every file window (open, save, export, import, loading a palette or a brush) ope
 
 ## Putting a drawing away
 
-**File > Close drawing** (**Ctrl+W**) puts the drawing down and takes you back to the start screen, with the cards and **Start from an example**, even if you've turned **Show welcome** off. It's in **Open recent...** straight away, so you can pick it up again.
+**File > Close drawing** (**Ctrl+W**) closes the drawing's tab. Close the last one and you're back at the start screen, with the cards and **Start from an example**, even if **Show welcome** is off. The drawing is in **Open recent...** straight away.
 
 ## If you have unsaved changes
 
-Opening something else, starting a new drawing, closing the drawing, closing the window or quitting all ask first, and it's Quill who asks: **Save**, **Don't save**, or **Cancel**. Your drawing's name is in the question. **Save** is already chosen, so pressing **Enter** saves, and **Esc** is the same as **Cancel**. If the drawing has never been saved, the question says so, and **Save** asks where to put it. Nothing is lost by accident. Even **Don't save** isn't final: the work is kept for 7 days (see [Autosave](help:autosave)).
+Closing a drawing, closing the window or quitting asks first when there is unsaved work (opening and starting new drawings don't, since they get a tab of their own), and it's Quill who asks: **Save**, **Don't save**, or **Cancel**. Your drawing's name is in the question. **Save** is already chosen, so pressing **Enter** saves, and **Esc** is the same as **Cancel**. If the drawing has never been saved, the question says so, and **Save** asks where to put it. Nothing is lost by accident. Even **Don't save** isn't final: the work is kept for 7 days (see [Autosave](help:autosave)).
 
 ## If a file won't open
 

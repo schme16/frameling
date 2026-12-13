@@ -4497,6 +4497,28 @@
   "order": 1
  },
  {
+  "id": "tabs",
+  "title": "Several drawings at once",
+  "summary": "Every open drawing has its own tab. Click one, or press Ctrl+Tab, to hop between them.",
+  "section": "Files",
+  "keywords": [
+   "tabs",
+   "tab",
+   "several drawings",
+   "multiple files",
+   "switch",
+   "next drawing",
+   "ctrl tab",
+   "open two",
+   "windows",
+   "close tab",
+   "side by side",
+   "copy between drawings"
+  ],
+  "media": "tabs.png",
+  "order": 1.5
+ },
+ {
   "id": "send-a-copy",
   "title": "Send a copy of your drawing",
   "summary": "Save a copy to hand to somebody, with no fuss. You choose whether your undo history goes with it.",

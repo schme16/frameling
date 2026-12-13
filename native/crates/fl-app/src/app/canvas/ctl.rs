@@ -132,6 +132,16 @@ impl ViewCtl {
         changed
     }
 
+    /// The view of a drawing that was put away comes back as it was left. It keeps following the window's size only if it was the fitted one.
+    pub fn restore(&mut self, v: View, doc: &DocSize) {
+        let mut fitted = *self;
+        fitted.fit(true, doc);
+        let near = |a: f64, b: f64| (a - b).abs() < 0.5;
+        let was_fit = (fitted.view.zoom - v.zoom).abs() < 1e-6 && near(fitted.view.pan_x, v.pan_x) && near(fitted.view.pan_y, v.pan_y);
+        self.view = v;
+        self.auto_fit = was_fit;
+    }
+
     pub fn center(&mut self, doc: &DocSize) -> bool {
         let v = center_view(&self.view, self.vp.w, self.vp.h, doc.w, doc.h);
         self.set_view(v, true, doc)
@@ -220,5 +230,33 @@ mod tests {
             }
         }
         assert!(steps > 400, "{steps}");
+    }
+    fn doc_of(w: f64, h: f64) -> DocSize {
+        DocSize { w, h, art_pixel: 0.0, all_boards: None }
+    }
+
+    #[test]
+    fn a_drawing_brought_back_keeps_the_view_it_was_left_with() {
+        let doc = doc_of(1280.0, 720.0);
+        let mut ctl = ViewCtl { vp: Viewport { w: 1000.0, h: 600.0, dpr: 1.0, room: None }, ..Default::default() };
+        ctl.fit(true, &doc);
+        // Zoomed in by hand and put aside: it comes back there, and a window resize no longer refits it.
+        let mine = View { zoom: 3.0, pan_x: -200.0, pan_y: -90.0 };
+        ctl.fit(true, &doc);
+        ctl.restore(mine, &doc);
+        assert_eq!(ctl.view, mine);
+        assert!(!ctl.is_auto_fit());
+    }
+
+    #[test]
+    fn a_fitted_drawing_brought_back_is_still_fitted_so_it_follows_the_window() {
+        let doc = doc_of(1280.0, 720.0);
+        let mut ctl = ViewCtl { vp: Viewport { w: 1000.0, h: 600.0, dpr: 1.0, room: None }, ..Default::default() };
+        ctl.fit(true, &doc);
+        let fitted = ctl.view;
+        ctl.zoom_to(5.0, None, &doc);
+        ctl.restore(fitted, &doc);
+        assert_eq!(ctl.view, fitted);
+        assert!(ctl.is_auto_fit());
     }
 }
