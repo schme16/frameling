@@ -71,7 +71,7 @@ pub struct ProcessCtx<'a> {
     pub zoom: f64,
     pub effect: Option<&'a PenEffect>,
     pub hover_drag: bool,
-    /// Right-click paints with Back (the Pixel workspace).
+    /// Right-click paints with colour B (the Pixel workspace).
     pub paint_wells: bool,
     /// The Hand tool, or Space held: the tip moves the page.
     pub hand: bool,

@@ -1,4 +1,4 @@
-//! What the app remembers between launches out of the shared UI state (`src/core/uiMemory.ts`): the brush, the stroke and fill colours, how
+//! What the app remembers between launches out of the shared UI state (`src/core/uiMemory.ts`): the brush, colours A and B, how
 //! playback loops and the onion skin. The rest of the UI is where you are right now and is never kept. Reading checks every field, so an old,
 //! damaged or hand-edited file falls back to the starting value for that one field and keeps the rest.
 

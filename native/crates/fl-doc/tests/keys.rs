@@ -217,3 +217,105 @@ fn changing_the_keymap_goes_like_today() {
     }
     assert!(steps_run > 1000);
 }
+
+// ---------------------------------------------------------------- re-recording (FL_BLESS=1, see docs/testing.md)
+
+fn bless_write(name: &str, v: &Value) {
+    use std::io::Write;
+    let mut e = flate2::write::GzEncoder::new(std::fs::File::create(goldens().join(name)).unwrap(), flate2::Compression::best());
+    e.write_all(serde_json::to_string(v).unwrap().as_bytes()).unwrap();
+    e.finish().unwrap();
+    println!("BLESSED keys/{name}");
+}
+
+/// Rewrites the keys goldens from the code: the list of commands follows `data/registry/commands.json` (the golden's own order is
+/// kept, new commands go on the end, gone ones are dropped), then every answer about shortcuts is worked out again. A command the
+/// registry did not add or change gives the answer it always did, so the diff is only what you changed.
+#[test]
+fn bless_keys() {
+    if !std::env::var("FL_BLESS").is_ok_and(|v| !v.is_empty() && v != "0") {
+        return;
+    }
+    let mut g = load("commands.json.gz");
+    let data: Value = serde_json::from_str(&std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/registry/commands.json")).unwrap()).unwrap();
+    let data = data.as_array().unwrap();
+    let entry = |c: &Value| serde_json::json!({"id": c["id"], "keys": c.get("keys").cloned().unwrap_or(Value::Null), "layers": c.get("layers").cloned().unwrap_or(Value::Null)});
+    let mut list: Vec<Value> = g["commands"].as_array().unwrap().iter().filter_map(|old| data.iter().find(|c| c["id"] == old["id"]).map(|c| if entry(c) == *old { old.clone() } else { entry(c) })).collect();
+    for c in data {
+        if !list.iter().any(|o| o["id"] == c["id"]) {
+            list.push(entry(c));
+        }
+    }
+    g["commands"] = Value::Array(list);
+    let cmds = commands(&g["commands"]);
+    let n_sets = g["sets"].as_array().unwrap().len();
+    for si in 0..n_sets {
+        let set_id = g["sets"][si]["set"].as_str().unwrap().to_string();
+        g["sets"][si]["setBaseKeys"] = serde_json::to_value(set_base_keys(&set_id, &cmds)).unwrap();
+        let mut bk = serde_json::Map::new();
+        let mut lab = serde_json::Map::new();
+        let plain = layered_overrides(&set_id, &cmds, &Overrides::new());
+        for c in &cmds {
+            bk.insert(c.id.clone(), serde_json::json!(base_keys(&set_id, &cmds, c)));
+            lab.insert(c.id.clone(), serde_json::json!([shortcut_label(c, &plain, false), shortcut_label(c, &plain, true)]));
+        }
+        g["sets"][si]["baseKeys"] = Value::Object(bk);
+        g["sets"][si]["labels"] = Value::Object(lab);
+        let n_cases = g["sets"][si]["cases"].as_array().unwrap().len();
+        for ci in 0..n_cases {
+            let case = g["sets"][si]["cases"][ci].clone();
+            let personal = overrides(&case["personal"]);
+            let layered = layered_overrides(&set_id, &cmds, &personal);
+            let mut eff = serde_json::Map::new();
+            let mut labs = serde_json::Map::new();
+            let mut labs_mac = serde_json::Map::new();
+            for c in &cmds {
+                eff.insert(c.id.clone(), serde_json::json!(effective_keys(c, &layered)));
+                labs.insert(c.id.clone(), serde_json::json!(shortcut_label(c, &layered, false)));
+                labs_mac.insert(c.id.clone(), serde_json::json!(shortcut_label(c, &layered, true)));
+            }
+            let km = build_keymap(&cmds, &layered);
+            let to_obj = |m: BTreeMap<String, Vec<String>>| Value::Object(m.into_iter().map(|(k, v)| (k, serde_json::json!(v))).collect());
+            let mut rows = case["conflictsFor"].as_array().unwrap().clone();
+            for row in rows.iter_mut() {
+                let (id, shortcut) = (row[0].as_str().unwrap().to_string(), row[1].as_str().unwrap().to_string());
+                let got: Vec<String> = conflicts_for(&shortcut, &id, &cmds, &layered).iter().map(|c| c.id.clone()).collect();
+                row[2] = serde_json::json!(got);
+            }
+            let tgt = &mut g["sets"][si]["cases"][ci];
+            tgt["layered"] = serde_json::to_value(&layered).unwrap();
+            tgt["effective"] = Value::Object(eff);
+            tgt["labels"] = Value::Object(labs);
+            tgt["labelsMac"] = Value::Object(labs_mac);
+            tgt["keymap"] = to_obj(id_map(&km));
+            tgt["keymapOrder"] = serde_json::json!(km.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>());
+            tgt["conflicts"] = to_obj(id_map(&all_conflicts(&cmds, &layered)));
+            tgt["conflictsFor"] = Value::Array(rows);
+        }
+    }
+    bless_write("commands.json.gz", &g);
+    // The sequences of changes a person makes.
+    let mut q = load("sequences.json.gz");
+    let n = q["sequences"].as_array().unwrap().len();
+    for ri in 0..n {
+        let run = q["sequences"][ri].clone();
+        let set_id = run["set"].as_str().unwrap().to_string();
+        let mut personal = Overrides::new();
+        for (n, step) in run["steps"].as_array().unwrap().iter().enumerate() {
+            let find = || cmds.iter().find(|c| Some(c.id.as_str()) == step["id"].as_str()).expect("a real command");
+            personal = match step["op"].as_str().unwrap() {
+                "add" => add_binding(&personal, &set_id, &cmds, find(), step["shortcut"].as_str().unwrap(), step["take"].as_bool().unwrap()),
+                "remove" => remove_binding(&personal, &set_id, &cmds, find(), step["shortcut"].as_str().unwrap()),
+                "set" => set_bindings(&personal, &set_id, &cmds, find(), &strs(&step["keys"])),
+                "reset" => reset_bindings(&personal, step["id"].as_str()),
+                other => panic!("odd op {other}"),
+            };
+            let layered = layered_overrides(&set_id, &cmds, &personal);
+            let mut keys: Vec<String> = all_conflicts(&cmds, &layered).into_iter().map(|(k, _)| k).collect();
+            keys.sort();
+            q["sequences"][ri]["steps"][n]["keymap"] = serde_json::to_value(&personal).unwrap();
+            q["sequences"][ri]["steps"][n]["conflictKeys"] = serde_json::json!(keys);
+        }
+    }
+    bless_write("sequences.json.gz", &q);
+}

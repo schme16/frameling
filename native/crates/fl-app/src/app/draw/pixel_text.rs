@@ -1,5 +1,5 @@
 //! Pixel text (`src/text/pixel/`): the Text tool on a pixel layer. Click, type, and the words float over the picture as pixels on the grid
-//! in the Paint colour, with no smoothing; Esc (or Ctrl+Enter, or clicking away) paints them into the layer as one undo step, and from then
+//! in colour A, with no smoothing; Esc (or Ctrl+Enter, or clicking away) paints them into the layer as one undo step, and from then
 //! on they are plain pixels. The letters come from two little built-in pixel fonts (`fl_text::pixel`), so there is nothing to load.
 
 use super::pixel::edit::PixelEdit;

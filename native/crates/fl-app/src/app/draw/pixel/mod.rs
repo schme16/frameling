@@ -28,9 +28,9 @@ mod jumble_tests;
 
 use super::dab::session::Placed;
 
-/// What a right-click does with a painting tool when Back is none: `erase`, or `hint` (say to pick a Back colour).
+/// What a right-click does with a painting tool when colour B is none: `erase`, or `hint` (say to pick a colour B).
 pub const RIGHT_NO_BACK: &str = "pixel.rightClickNoBack";
-const NO_BACK_HINT: &str = "Back is set to none, so there is nothing to right-click paint with. Pick a Back colour first.";
+const NO_BACK_HINT: &str = "Colour B is set to none, so there is nothing to right-click paint with. Pick a colour B first.";
 use super::edit::active_layer;
 use super::{Cx, Draw, Tool};
 use crate::app::draw::shape_tool::Kind as ShapeKind;
@@ -56,7 +56,7 @@ use std::rc::Rc;
 use stroke::PixelStroke;
 
 pub const BAD_COLOUR: &str = "That colour isn't something I can paint with. Pick one from the Colours panel.";
-pub const INVISIBLE: &str = "Fill and stroke are both set to none, so the shape would be invisible. Pick a colour for one of them.";
+pub const INVISIBLE: &str = "Colour A and colour B are both set to none, so the shape would be invisible. Pick a colour for one of them.";
 const ONE_COLOUR: &str = "Shading steps along the palette, and this one has fewer than two colours. Add some in the Palette panel.";
 
 /// Which pixel tool a tool is, when it is one of those that draw on pixels with ink.
@@ -100,9 +100,9 @@ pub struct Pixel {
     pub clip: Option<select::PixelClip>,
     /// A pixel copy has been made (the commands read this to know Paste is on).
     pub clip_set: bool,
-    /// This stroke paints with Back (a right-click in the Pixel workspace): Paint and Back are swapped until it ends.
+    /// This stroke paints with colour B (a right-click in the Pixel workspace): A and B are swapped until it ends.
     pub swapped: bool,
-    /// This right-click stroke erases, because Back is none (and the remembered answer says to).
+    /// This right-click stroke erases, because colour B is none (and the remembered answer says to).
     pub erase_right: bool,
     /// The lasso being drawn is lasso fill's: closing it paints the inside rather than selecting it (`lasso_fill.rs`).
     pub fill_loop: bool,
@@ -412,7 +412,7 @@ impl Draw {
         let (fill, stroke) = if o.paint_wells {
             (o.shape_filled.then(|| ui.color.clone()), Some(ui.color.clone()))
         } else {
-            (ui.fill_color.clone().filter(|c| !c.is_empty()), ui.stroke_on.then(|| ui.color.clone()))
+            fl_doc::colour::shape_colours(ui)
         };
         ShapeColours { fill, stroke, line: ui.color.clone() }
     }
@@ -507,14 +507,14 @@ impl Draw {
         self.commit_block(cx, label, placed, adds, from);
     }
 
-    /// A right-click press with a tool that paints: Paint and Back trade places for the stroke. False when Back is none or the tool does not paint.
+    /// A right-click press with a tool that paints: A and B trade places for the stroke. False when B is none or the tool does not paint.
     pub(super) fn pixel_swap(&mut self, tool: &str, cx: &mut Cx) -> bool {
         const PAINTS: [&str; 16] = ["pencil", "brush", "fill", "shade", "dither", "spray", "soft-brush", "airbrush", "highlighter", "charcoal", "pixel-brush", "line", "rect", "ellipse", "polygon", "star"];
         if !PAINTS.contains(&tool) || !super::on_pixel_layer(cx.store) {
             return false;
         }
         let Some(back) = cx.store.ui().fill_color.clone().filter(|c| !c.is_empty()) else {
-            // Back is none: erase (as in Aseprite) or keep the hint, asked gently the first time.
+            // B is none: erase (as in Aseprite) or keep the hint, asked gently the first time.
             let erase = std::rc::Rc::new(std::cell::Cell::new(false));
             let e = erase.clone();
             let gently = fl_doc::choices::Gently::Undo(Some(std::rc::Rc::new(|| {})));
@@ -535,7 +535,7 @@ impl Draw {
         true
     }
 
-    /// The stroke is over: Paint and Back go back.
+    /// The stroke is over: A and B go back.
     pub(super) fn pixel_unswap(&mut self, cx: &mut Cx) {
         if !std::mem::take(&mut self.px.swapped) {
             return;

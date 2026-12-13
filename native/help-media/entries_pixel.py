@@ -17,7 +17,7 @@ ENTRIES = [
     P("pixel-new", args=["--show", "pixel"]),
     C("pixel-ways", [("wait", 3.0)], doc=H, run=["pixel.changeWay"]),
     P("pixel-shared-layers", doc=H, run=["pixel.shareLayers"], crop="timeline"),
-    P("pixel-wells", doc=H, run=["pixel.swapPaintBack"], crop="right"),
+    P("pixel-wells", doc=H, run=["pixel.swapPaintBack"], ws="pixel", crop="left"),
     P("pixel-workspace", doc=H),
     P("pixel-aseprite-habits", doc=H),
     P("pixel-bar", doc=H, crop="top"),

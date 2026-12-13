@@ -9,5 +9,5 @@ Press **P**, then drag.
 - Hold **Shift** and click to draw a straight line from where you last stopped.
 - **Even sizes.** A brush of 2 or 4 has no middle pixel, so one of its middle ones goes under the pointer. **Pointer sits at the brush's** in the options says which: **Lower right** (how Aseprite and Piskel do it, and the usual here) or **Upper left**. It shows only when the size is even.
 - **Pencil pointer.** The pointer is a little pencil with its tip on the pixel you are about to paint. Turn **Pencil pointer** off in the options for the crosshair instead.
-- It paints with the **stroke** colour, called **Paint** in the Pixel workspace (see [Paint and Back](help:pixel-wells)). Pick colours from the [Palette](help:palette).
+- It paints with **colour A** (see [Colours A and B in pixel art](help:pixel-wells)). Pick colours from the [Palette](help:palette).
 - [Mirror drawing](help:pixel-mirror) and the [palette lock](help:palette-lock) work with it too.

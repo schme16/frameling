@@ -77,12 +77,13 @@ pub struct UiState {
     /// Selected shape ids on the active drawing.
     pub selection: Vec<String>,
     pub tool: String,
-    /// The stroke colour. Never none (see `stroke_on`).
+    /// Colour A: what the brush paints with, the bucket pours and a new shape is filled with. Never none (see `stroke_on`). (Called the stroke colour before.)
     pub color: String,
-    /// The fill colour; None is none.
+    /// Colour B: the outline of a new shape, and what a right-click paints with in pixel art; None is none. (Called the fill colour before.)
     pub fill_color: Option<String>,
+    /// False when colour A is set to none.
     pub stroke_on: bool,
-    /// `fill` or `stroke`: which colour box the picker changes.
+    /// Which colour box the picker changes: `stroke` is box A and `fill` is box B (the old ids).
     pub active_well: String,
     pub brush: BrushSettings,
     pub playing: bool,

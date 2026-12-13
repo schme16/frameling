@@ -2899,7 +2899,7 @@
   "id": "colors.matchColours",
   "label": "Make picked colours match the first",
   "category": "Colours",
-  "description": "Give every picked shape the fill or outline colour of the first picked shape, for the box in front.",
+  "description": "Give every picked shape the fill (colour A) or outline (colour B) of the first picked shape, for the box in front.",
   "help": "fill-and-stroke",
   "keywords": [
    "colour",
@@ -2918,20 +2918,24 @@
  },
  {
   "id": "colors.toggleWell",
-  "label": "Switch between fill and stroke colour",
+  "label": "Switch between colour A and colour B to edit",
   "category": "Colours",
   "keys": [
-   "X"
+   "Shift+X"
   ],
   "description": "Bring the other colour box to the front, so the picker and swatches change it.",
   "help": "fill-and-stroke",
   "keywords": [
+   "colour a",
+   "colour b",
    "fill",
    "stroke",
    "outline",
    "colour",
    "color",
-   "well"
+   "well",
+   "main colour",
+   "second colour"
   ],
   "hasEnabled": false,
   "hasReason": false,
@@ -2939,18 +2943,25 @@
  },
  {
   "id": "colors.swap",
-  "label": "Swap fill and stroke colours",
+  "label": "Swap colours A and B",
   "category": "Colours",
   "keys": [
-   "Shift+X"
+   "X"
   ],
-  "description": "The fill colour becomes the stroke colour, and the other way round.",
+  "description": "Colour A becomes colour B, and the other way round. The brush paints with A, so this flips what you draw with.",
   "help": "fill-and-stroke",
   "keywords": [
    "swap",
    "exchange",
+   "flip",
+   "colour a",
+   "colour b",
    "fill",
-   "stroke"
+   "stroke",
+   "main colour",
+   "second colour",
+   "foreground",
+   "background"
   ],
   "hasEnabled": false,
   "hasReason": false,
@@ -2958,12 +2969,12 @@
  },
  {
   "id": "colors.reset",
-  "label": "Default colours (theme fill, black stroke)",
+  "label": "Default colours (dark A, theme highlight B)",
   "category": "Colours",
   "keys": [
    "Shift+D"
   ],
-  "description": "Go back to the theme's fill colour and a black stroke.",
+  "description": "Go back to a dark colour A and the theme's highlight colour for B.",
   "help": "fill-and-stroke",
   "keywords": [
    "default",
@@ -2984,7 +2995,7 @@
   "keys": [
    "/"
   ],
-  "description": "Shapes get no fill, or no outline, depending on which box is in front.",
+  "description": "Colour A of none means shapes get no fill. Colour B of none means they get no outline.",
   "help": "fill-and-stroke",
   "keywords": [
    "none",
@@ -4727,7 +4738,7 @@
   "keys": [
    "Shift+B"
   ],
-  "description": "Switch to the dither brush: paints a pattern of the stroke and fill colours.",
+  "description": "Switch to the dither brush: paints a pattern of colours A and B.",
   "help": "tool-dither",
   "keywords": [
    "tool",
@@ -5278,7 +5289,7 @@
   "id": "settings.forgetDrawing",
   "label": "Put the brush, colours, onion skin and looping back to the start",
   "category": "Draw",
-  "description": "Forgets what Frameling remembered about your brush, stroke and fill colours, loop playback and onion skin, and goes back to the starting values.",
+  "description": "Forgets what Frameling remembered about your brush, colours A and B, loop playback and onion skin, and goes back to the starting values.",
   "help": "remembered-settings",
   "keywords": [
    "reset",
@@ -5381,7 +5392,7 @@
   "id": "pixel.outline",
   "label": "Add outline (outside)",
   "category": "Pixel",
-  "description": "Draws a one pixel outline round everything on this frame, in the stroke colour.",
+  "description": "Draws a one pixel outline round everything on this frame, in colour A.",
   "help": "pixel-outline",
   "keywords": [
    "outline",
@@ -5398,7 +5409,7 @@
   "id": "pixel.outlineInside",
   "label": "Add outline (inside the edge)",
   "category": "Pixel",
-  "description": "Repaints the outer edge pixels of the drawing in the stroke colour, so it keeps its size.",
+  "description": "Repaints the outer edge pixels of the drawing in colour A, so it keeps its size.",
   "help": "pixel-outline",
   "keywords": [
    "outline",
@@ -5548,10 +5559,10 @@
  },
  {
   "id": "pixel.swapPaintBack",
-  "label": "Swap Paint and Back colours",
+  "label": "Swap colours A and B (pixel art)",
   "category": "Pixel",
-  "description": "Paint and Back trade places. In the Pixel workspace X does this too, and a right-click paints with Back.",
-  "help": "pixel-wells",
+  "description": "A and B trade places, the same as X. In pixel art a right-click paints with colour B.",
+  "help": "fill-and-stroke",
   "keywords": [
    "paint",
    "back",
@@ -14597,7 +14608,7 @@
   "id": "text.pixelType",
   "label": "Type pixel text",
   "category": "Pixel",
-  "description": "Picks the Text tool for a pixel layer: click, type, and the words land on the pixel grid in a pixel font, in the Paint colour, with no smoothing.",
+  "description": "Picks the Text tool for a pixel layer: click, type, and the words land on the pixel grid in a pixel font, in colour A, with no smoothing.",
   "help": "pixel-text",
   "keywords": [
    "pixel text",
@@ -18527,9 +18538,9 @@
  },
  {
   "id": "brush.pick.starter:px-to-fill",
-  "label": "Brush: Fades to the fill colour",
+  "label": "Brush: Fades to colour B",
   "category": "Draw",
-  "description": "Draw with the Fades to the fill colour brush that comes with Frameling.",
+  "description": "Draw with the Fades to colour B brush that comes with Frameling.",
   "help": "brush-presets",
   "keywords": [
    "brush",

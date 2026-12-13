@@ -37,6 +37,24 @@ What holds the app together, so a change can't quietly break it:
 - **The release names** (`release/update/tests.rs`): the packaging scripts and the release job write exactly the file
   names the updater looks for.
 
+## Re-recording goldens
+
+Adding or removing a command, a help topic, a menu item or a preferences row changes a few goldens on purpose (they list the registry:
+`help/parse`, `help/search`, `keys/commands`, `keys/sequences`, `prefs/rows`, `prefs/search`, `prefs/palette`, `shell/palette`, and the
+recorded menu situations in `data/shell/menus.json`). Instead of editing them by hand, regenerate them from the code. After a merge that
+conflicts on them, take either side's file, then run:
+
+```bash
+cd native
+FL_BLESS=1 cargo test -p fl-app bless_ -- --test-threads=1   # help, prefs, shell palette and menus
+FL_BLESS=1 cargo test -p fl-doc --test keys bless_keys       # keys
+git diff --stat goldens ../native/data/shell/menus.json      # check it is only what you added
+```
+
+Each bless test keeps what the TypeScript recorded and changes only what the registry says now: new commands are added to the end of the
+keys list and are on in the palette goldens unless they have an `enabled` test of their own. Without `FL_BLESS` the bless tests do nothing.
+The code is in `fl-app/src/app/bless.rs` and the `bless_*` tests next to the tests they feed.
+
 ## Pictures, clips and measuring
 
 | Script | What it does |

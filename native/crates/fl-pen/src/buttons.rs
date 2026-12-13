@@ -34,7 +34,7 @@ impl BarrelAction {
             BarrelAction::Eyedropper => "Pick a colour",
             BarrelAction::Pan => "Move the page",
             BarrelAction::Eraser => "Erase",
-            BarrelAction::Back => "Paint with Back colour",
+            BarrelAction::Back => "Paint with colour B",
             BarrelAction::ToolWheel => "Open the tool wheel",
             BarrelAction::None => "Nothing",
         }
@@ -132,10 +132,10 @@ pub struct PenButtonSettings {
     pub barrel2: BarrelAction,
 }
 
-/// What a pen press does: draw with the tool (or erase), pick a colour, pan, or paint with Back.
+/// What a pen press does: draw with the tool (or erase), pick a colour, pan, or paint with colour B.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PressMeaning {
-    /// The button as the canvas should read it: 0 to draw, 1 to pan, 2 to paint with Back.
+    /// The button as the canvas should read it: 0 to draw, 1 to pan, 2 to paint with colour B.
     pub button: u8,
     /// Use the eraser for this press and go back to the tool afterwards.
     pub eraser: bool,

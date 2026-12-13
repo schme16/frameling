@@ -1,5 +1,5 @@
 //! Colours, and what the Colours panel does with them: hex reading and writing, the picker's maths, the recent list, the swatch rules and the
-//! fill and outline boxes. Ported from `src/canvas/colors.ts`, `src/canvas/paintKinds.ts` (the percent helpers), `src/ui/colour/ColourPicker.tsx`
+//! two colour boxes, A and B. Ported from `src/canvas/colors.ts`, `src/canvas/paintKinds.ts` (the percent helpers), `src/ui/colour/ColourPicker.tsx`
 //! (what a drag or a key does to the picker), `src/tools/recent.ts` and `src/tools/wells.ts`. No UI: held to `native/goldens/panels/colour.json`
 //! (`test/native/panels.gen.test.ts`).
 
@@ -312,9 +312,29 @@ pub fn new_swatch(colour: &str) -> Value {
     json!({"id": uid("s"), "name": colour, "color": colour})
 }
 
-// ---------------------------------------------------------------- the fill and outline boxes
+// ---------------------------------------------------------------- the two colour boxes, A and B
+//
+// Colour A is what you paint with: the brush, pencil and lines, the paint bucket, and the inside of a new shape. Colour B is the second
+// colour: the outline of a new shape, and what a right-click paints with in the Pixel workspace. X swaps them. The stored fields keep their
+// old names (`color` and `stroke_on` are box A; `fill_color` is box B, and the well ids "stroke" and "fill" are A and B), so saved
+// settings and plugins carry on working.
 
-/// DEFAULT_FILL, DEFAULT_STROKE.
+/// The well id of box A.
+pub const WELL_A: &str = "stroke";
+/// The well id of box B.
+pub const WELL_B: &str = "fill";
+
+/// Colour A, or None when it is set to none.
+pub fn colour_a(ui: &UiState) -> Option<String> {
+    ui.stroke_on.then(|| ui.color.clone())
+}
+
+/// Colour B, or None when it is set to none.
+pub fn colour_b(ui: &UiState) -> Option<String> {
+    ui.fill_color.clone().filter(|c| !c.is_empty())
+}
+
+/// The starting pair: a dark ink for A, and for B the highlight colour (Shift+D picks the theme's own).
 pub const DEFAULT_FILL: &str = "#ffc94a";
 pub const DEFAULT_STROKE: &str = "#1d1b26";
 
@@ -323,23 +343,22 @@ pub fn active_colour(ui: &UiState) -> Option<String> {
     if ui.active_well == "fill" { ui.fill_color.clone() } else if ui.stroke_on { Some(ui.color.clone()) } else { None }
 }
 
-/// The box a tool paints with (`wellForTool`): the bucket pours the fill, line tools draw with the stroke, so picking one brings its box to the front and a
-/// swatch click then changes the colour about to be painted with. The other tools leave the boxes alone, and so does every tool in the Pixel workspace,
-/// where the two boxes are Paint and Back.
+/// The box a tool paints with (`wellForTool`): the brush, pencil, lines and the paint bucket all paint with colour A, so picking one brings box A to
+/// the front and a swatch click then changes the colour about to be painted with. The other tools leave the boxes alone, and so does every tool in the
+/// Pixel workspace, where the same two boxes sit in the Palette panel.
 pub fn well_for_tool(tool: &str, paint_wells: bool) -> Option<&'static str> {
     if paint_wells {
         return None;
     }
     match tool {
-        "fill" => Some("fill"),
-        "brush" | "pencil" | "line" | "shade" | "dither" => Some("stroke"),
+        "fill" | "brush" | "pencil" | "line" | "shade" | "dither" => Some(WELL_A),
         _ => None,
     }
 }
 
-/// The fill and outline shapes use (None is none).
+/// The inside and the outline a new shape gets (None is none): the inside is colour A and the outline is colour B.
 pub fn shape_colours(ui: &UiState) -> (Option<String>, Option<String>) {
-    (ui.fill_color.clone(), if ui.stroke_on { Some(ui.color.clone()) } else { None })
+    (colour_a(ui), colour_b(ui))
 }
 
 /// Sets the colour of the box in front, and turns "none" off for it. False when nothing changed.
@@ -359,12 +378,12 @@ pub fn set_active_colour(ui: &mut UiState, c: &str) -> bool {
     true
 }
 
-/// X: bring the other box to the front.
+/// Shift+X: bring the other box to the front (the picker and swatches then change that one).
 pub fn toggle_well(ui: &mut UiState) {
     ui.active_well = if ui.active_well == "fill" { "stroke" } else { "fill" }.to_string();
 }
 
-/// Shift+X: swap the fill and outline colours. A fill of none makes the outline none, and the outline of none makes the fill none.
+/// X: swap colours A and B. A of none makes B none, and B of none makes A none.
 pub fn swap_colours(ui: &mut UiState) {
     let fill = if ui.stroke_on { Some(ui.color.clone()) } else { None };
     let stroke = ui.fill_color.clone();
@@ -375,7 +394,7 @@ pub fn swap_colours(ui: &mut UiState) {
     }
 }
 
-/// Shift+D: the theme's fill and a dark outline.
+/// Shift+D: the default pair, a dark ink for A and the theme's highlight colour for B.
 pub fn reset_colours(ui: &mut UiState, theme_fill: &str) {
     ui.fill_color = Some(theme_fill.to_string());
     ui.color = DEFAULT_STROKE.to_string();
@@ -391,7 +410,7 @@ pub fn set_active_none(ui: &mut UiState) {
     }
 }
 
-/// What the picker works on: the box in front, or the outline colour when that box is none, so the picker has somewhere to start.
+/// What the picker works on: the box in front, or colour A when that box is none, so the picker has somewhere to start.
 pub fn picker_colour(ui: &UiState) -> String {
     active_colour(ui).unwrap_or_else(|| ui.color.clone())
 }

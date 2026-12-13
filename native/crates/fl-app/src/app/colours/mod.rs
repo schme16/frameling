@@ -1,5 +1,5 @@
-//! The Colours panel (`src/canvas/panels/ColorsPanel.tsx`, `Wells.tsx`, `PaintKinds.tsx`, `src/ui/colour/ColourPicker.tsx`): the fill and
-//! outline boxes, what the box in front is made of, the picker (square, hue strip, opacity strip, hex box), the swatches and the colours
+//! The Colours panel (`src/canvas/panels/ColorsPanel.tsx`, `Wells.tsx`, `PaintKinds.tsx`, `src/ui/colour/ColourPicker.tsx`): the two
+//! colour boxes (A and B), what the box in front is made of, the picker (square, hue strip, opacity strip, hex box), the swatches and the colours
 //! used lately. It changes the same fields today's does (`ui.color`, `ui.fill_color`, `ui.stroke_on`, `ui.active_well`), which the drawing
 //! tools read, and the drawing's swatches. The logic is in `fl_doc::colour`, held to today's.
 //!
@@ -76,11 +76,11 @@ pub struct ColoursPanel {
     height: f32,
     /// The swatch a right-click opened the menu for.
     menu: Option<SwatchMenu>,
-    /// The fill colour that goes with the theme, for the default pair.
+    /// The highlight colour that goes with the theme, for colour B in the default pair.
     theme_fill: Rc<RefCell<String>>,
     /// What the boxes hold as gradients, shared with the commands and the drawing tools.
     wells: gradients::Handle,
-    /// The Pixel workspace's plain Paint and Back wells are on (no gradients there).
+    /// The Pixel workspace's plain colour boxes are on (no gradients there).
     pixel_wells: Rc<std::cell::Cell<bool>>,
     /// The marker being dragged along the gradient bar.
     drag: Option<usize>,
@@ -170,7 +170,7 @@ impl ColoursPanel {
             let ctx = gradients::Ctx { store: &mut st, choices: &cx.shell.prefs_win.choices, wells: &self.wells, pixel_wells: self.pixel_wells.get() };
             (ctx.view(wid), ctx.wells.borrow().stop[usize::from(wid == gradients::Well::Stroke)])
         };
-        // The picker shows the box in front; when that is none, the outline colour so there is somewhere to start. On a gradient it shows the marker being edited.
+        // The picker shows the box in front; when that is none, colour A so there is somewhere to start. On a gradient it shows the marker being edited.
         let stop_colour = view.style().map(|g| g.stops[stop.min(g.stops.len() - 1)].color.clone());
         let colour = stop_colour.or_else(|| if let gradients::View::Colour { color, .. } = &view { Some(color.clone()) } else { None }).unwrap_or_else(|| now.clone().unwrap_or_else(|| color.clone()));
         let animated = cx.store.borrow().doc().get("length").and_then(Value::as_f64).unwrap_or(1.0) > 1.0;
@@ -208,10 +208,9 @@ impl ColoursPanel {
         ui.add_space(6.0);
         let (row, _) = ui.allocate_exact_size(vec2(w, 62.0), Sense::hover());
         let stack = Rect::from_min_size(pos2(row.left() + 6.0, row.top() + 2.0), vec2(58.0, 58.0));
-        paint::wells(ui, s, stack, fill.as_deref(), stroke.as_deref(), &well, acts, cx.shell.icons_mut());
+        paint::wells(ui, s, stack, stroke.as_deref(), fill.as_deref(), well, acts, cx.shell.icons_mut());
         let tx = stack.right() + 24.0;
-        let head = if well == "fill" { "Fill" } else { "Stroke" };
-        let blurb = if well == "fill" { "Shape insides and the paint bucket" } else { "Lines, and shape outlines" };
+        let (head, blurb) = if well == c::WELL_B { ("Colour B", "Outlines, and right-click paint") } else { ("Colour A", "The brush, the bucket, and shape insides") };
         {
             let p = ui.painter();
             let g = layout(p, head, font(s.look, 800, s.look.metrics().fs), s.pal.text);
@@ -622,7 +621,7 @@ fn update_swatches(store: &Rc<RefCell<Store>>, label: &str, edit: impl FnOnce(&m
 
 fn void<T>(_: T) {}
 
-/// The commands the panel's keys run: X, Shift+X, Shift+D, / and the eyedropper (`src/tools/wells.ts`, `src/tools/eyedropper.ts`), and the
+/// The commands the panel's keys run: X (swap A and B), Shift+X (which box is in front), Shift+D, / and the eyedropper (`src/tools/wells.ts`, `src/tools/eyedropper.ts`), and the
 /// gradient commands (an angular or a diamond box, and making picked shapes match).
 pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, theme_fill: Rc<RefCell<String>>, wells: &gradients::Handle, choices: &fl_doc::choices::Choices, pixel_wells: &Rc<std::cell::Cell<bool>>) {
     let run = |table: &mut CommandTable, id: &str, f: Rc<dyn Fn(&mut gradients::Ctx)>| {

@@ -1,4 +1,4 @@
-Pixel text is writing for pixel art: a real pixel font, every letter lined up on your pixel grid, in your Paint colour, with no smoothing. So it never goes blurry, and on a palette-locked layer it only ever uses your palette.
+Pixel text is writing for pixel art: a real pixel font, every letter lined up on your pixel grid, in your colour A, with no smoothing. So it never goes blurry, and on a palette-locked layer it only ever uses your palette.
 
 ## Type something
 
@@ -17,7 +17,7 @@ The Text tool's options change what the next words look like.
 - **Size**: whole numbers only (1 to 8 times bigger), so each font pixel stays one square block. **Ctrl+Up** and **Ctrl+Down** change it while you type.
 - **Bold**, **letter spacing** (tracking), **line spacing** (leading) and **line up** (left, middle, right of the pixel you clicked).
 
-Colour is the Paint colour, and it can change while you type. Accented letters are drawn without their accent (é as e), and letters the font doesn't have show as a question mark.
+Colour is colour A, and it can change while you type. Accented letters are drawn without their accent (é as e), and letters the font doesn't have show as a question mark.
 
 ## Good to know
 

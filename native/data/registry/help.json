@@ -1343,10 +1343,16 @@
  },
  {
   "id": "fill-and-stroke",
-  "title": "Fill and stroke colours",
-  "summary": "Two colour boxes: the fill for insides and the paint bucket, the stroke for lines and outlines.",
+  "title": "Colours A and B",
+  "summary": "Two colour boxes you swap between: A to paint with and fill shapes, B for outlines. X swaps them.",
   "section": "Drawing",
   "keywords": [
+   "colour a",
+   "colour b",
+   "main colour",
+   "second colour",
+   "foreground",
+   "background",
    "fill",
    "stroke",
    "outline",
@@ -2411,7 +2417,7 @@
  {
   "id": "tool-spray",
   "title": "Spray",
-  "summary": "A sprinkle of Paint pixels round the pointer, for grit, stars, snow and soft edges.",
+  "summary": "A sprinkle of colour A pixels round the pointer, for grit, stars, snow and soft edges.",
   "section": "Pixel art",
   "keywords": [
    "airbrush",
@@ -2443,7 +2449,7 @@
  {
   "id": "pixel-gradient",
   "title": "Gradients on pixel layers",
-  "summary": "Drag across a pixel layer and the colours blend from Paint to Back in dithered steps through your palette.",
+  "summary": "Drag across a pixel layer and the colours blend from A to B in dithered steps through your palette.",
   "section": "Pixel art",
   "keywords": [
    "gradient",
@@ -2478,7 +2484,7 @@
  {
   "id": "pixel-outline",
   "title": "Outlines",
-  "summary": "Draw a one pixel outline round everything on the frame, in the stroke colour.",
+  "summary": "Draw a one pixel outline round everything on the frame, in colour A.",
   "section": "Pixel art",
   "keywords": [
    "outline",
@@ -2654,10 +2660,12 @@
  },
  {
   "id": "pixel-wells",
-  "title": "Paint and Back colours",
-  "summary": "In the Pixel workspace two big squares at the top of the Palette hold the colour you paint with and a second colour behind it.",
+  "title": "Colours A and B in pixel art",
+  "summary": "In the Pixel workspace two big squares at the top of the Palette hold colour A, which you paint with, and colour B behind it.",
   "section": "Pixel art",
   "keywords": [
+   "colour a",
+   "colour b",
    "paint",
    "back",
    "foreground",
@@ -4333,7 +4341,7 @@
  {
   "id": "lasso-fill",
   "title": "Lasso fill",
-  "summary": "Draw a loop and the inside fills with Paint, for blocking in shapes fast.",
+  "summary": "Draw a loop and the inside fills with colour A, for blocking in shapes fast.",
   "section": "Pixel art",
   "keywords": [
    "lasso",

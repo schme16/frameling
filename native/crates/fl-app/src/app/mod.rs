@@ -6,6 +6,8 @@ pub fn release_memory() {
     unsafe { libmimalloc_sys::mi_collect(true) };
 }
 
+#[cfg(test)]
+mod bless;
 pub mod about;
 pub mod more6;
 pub mod boards;

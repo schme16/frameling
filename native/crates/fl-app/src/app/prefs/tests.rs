@@ -443,3 +443,102 @@ fn how_floating_windows_look_is_remembered_and_repaired() {
         assert_eq!(Prefs::from_json(&json!({ "floatChrome": bad })).float_chrome, FloatChrome::Compact);
     }
 }
+
+// ---------------------------------------------------------------- re-recording (FL_BLESS=1, see `app/bless.rs`)
+
+fn row_json(r: &PrefRow) -> Value {
+    let mut m = serde_json::Map::new();
+    m.insert("id".into(), json!(r.id));
+    m.insert("page".into(), json!(r.page.id()));
+    m.insert("label".into(), json!(r.label));
+    if let Some(h) = &r.hint {
+        m.insert("hint".into(), json!(h));
+    }
+    if let Some(g) = &r.group {
+        m.insert("group".into(), json!(g));
+    }
+    m.insert("also".into(), json!(r.also));
+    if let Some(f) = &r.find {
+        m.insert("find".into(), json!(f));
+    }
+    m.insert("kind".into(), json!(r.kind.id()));
+    if let Some(c) = &r.command_id {
+        m.insert("commandId".into(), json!(c));
+    }
+    Value::Object(m)
+}
+
+/// Rewrites the three prefs goldens that follow the registry: the rows (a row kept as it is when it still matches), what the search
+/// finds, and the palette's settings beside its commands.
+#[test]
+fn bless_prefs() {
+    if !crate::app::bless::on() {
+        return;
+    }
+    use crate::app::shell::palette::{self, RankCtx};
+    let (reg, choices) = data::load_catalogue();
+    let commands = reg.all_commands();
+    let overrides = keys::layered_overrides("frameling", &commands, &Overrides::new());
+    let now = index::all_rows(&commands, &choices, &overrides);
+    // The rows: keep the golden's own JSON for a row that has not changed, so only what was added or removed shows in the diff.
+    let old = load("rows.json");
+    let mut rows_out: Vec<Value> = Vec::new();
+    for r in &now {
+        let kept = old.as_array().unwrap().iter().find(|o| PrefRow::from_json(o).as_ref() == Some(r));
+        rows_out.push(kept.cloned().unwrap_or_else(|| row_json(r)));
+    }
+    crate::app::bless::write("prefs/rows.json", &Value::Array(rows_out));
+    let index = Index::new(now.clone());
+    // The search.
+    let mut g = load("search.json.gz");
+    let to_json = |h: Vec<(String, f64)>| -> Value { Value::Array(h.into_iter().map(|(a, b)| json!([a, b])).collect()) };
+    let differs = |new: &Vec<(String, f64)>, old: &Value| {
+        let o = want_hits(old);
+        !(o.len() == new.len() && o.iter().zip(new).all(|(a, b)| a.0 == b.0 && (a.1 - b.1).abs() < 1e-9))
+    };
+    for i in 0..g["results"].as_array().unwrap().len() {
+        let q = g["results"][i]["q"].as_str().unwrap().to_string();
+        let new = hits_of(&index, &index.search(&q, search::DEFAULT_LIMIT));
+        if differs(&new, &g["results"][i]["hits"]) {
+            g["results"][i]["hits"] = to_json(new);
+        }
+    }
+    for i in 0..g["small"].as_array().unwrap().len() {
+        let q = g["small"][i]["q"].as_str().unwrap().to_string();
+        let limit = g["small"][i]["limit"].as_u64().unwrap() as usize;
+        let new = hits_of(&index, &index.search(&q, limit));
+        if differs(&new, &g["small"][i]["hits"]) {
+            g["small"][i]["hits"] = to_json(new);
+        }
+    }
+    crate::app::bless::write("prefs/search.json.gz", &g);
+    // The palette with settings.
+    let mut g = load("palette.json.gz");
+    let reg = data::load_registry();
+    let ids: Vec<String> = reg.all_commands().iter().map(|c| c.id.clone()).collect();
+    g["enabled"] = crate::app::bless::enabled(&g["enabled"], &g["items"], &ids);
+    let enabled: std::collections::HashSet<String> = g["enabled"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
+    let on = |c: &fl_doc::registry::Command| enabled.contains(&c.id);
+    let items = palette::palette_items(reg.all_commands(), &reg.all_help(), &[], &on);
+    g["items"] = Value::Array(items.iter().map(|i| json!([i.kind.name(), i.id])).collect());
+    let pal_index = Index::new(palette_link::palette_rows(&now));
+    let ctx = RankCtx { animated: false, families: palette::quiet_families(false) };
+    for i in 0..g["results"].as_array().unwrap().len() {
+        let q = g["results"][i]["q"].as_str().unwrap().to_string();
+        let hits = palette::rank_palette(&q, &items, &["file.save".to_string()], 60, &ctx);
+        let slots = palette_link::with_settings(&pal_index, hits.len(), &q, 6, 3);
+        let got: Vec<Value> = slots
+            .iter()
+            .map(|s| match s {
+                palette_link::Slot::Hit(i) => json!([hits[*i].item.kind.name(), hits[*i].item.id, hits[*i].score]),
+                palette_link::Slot::Setting { row, score } => json!(["setting", pal_index.rows[*row].id, score]),
+            })
+            .collect();
+        let old = g["results"][i]["shown"].as_array().unwrap();
+        let same = got.len() == old.len() && got.iter().zip(old).all(|(a, b)| a[0] == b[0] && a[1] == b[1] && (a[2].as_f64().unwrap() - b[2].as_f64().unwrap()).abs() < 1e-9);
+        if !same {
+            g["results"][i]["shown"] = Value::Array(got);
+        }
+    }
+    crate::app::bless::write("prefs/palette.json.gz", &g);
+}

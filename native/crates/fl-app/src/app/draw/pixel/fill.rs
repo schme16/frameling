@@ -102,12 +102,12 @@ pub fn clip_to_mask(before: &[u8], after: &[u8], m: &Mask) -> Vec<u8> {
 impl Draw {
     /// The bucket on a pixel layer.
     pub(in crate::app::draw) fn pixel_fill(&mut self, e: &ToolPointer, cx: &mut Cx) {
-        let (ui_color, fill_color) = {
+        let (ui_color, colour_a) = {
             let ui = cx.store.ui();
-            (ui.color.clone(), ui.fill_color.clone())
+            (ui.color.clone(), fl_doc::colour::colour_a(ui))
         };
-        // The bucket pours Paint in the Pixel workspace, the fill colour elsewhere.
-        let colour = if self.px.opts.paint_wells { Some(ui_color) } else { fill_color }.filter(|c| !c.is_empty());
+        // The bucket pours colour A. The Pixel workspace has no "none" for A.
+        let colour = if self.px.opts.paint_wells { Some(ui_color) } else { colour_a }.filter(|c| !c.is_empty());
         let Some(colour) = colour else { return self.hints.push(NO_FILL.into()) };
         let (li, _) = crate::app::draw::edit::active_layer(cx.store.doc(), cx.store.ui().active_layer_id.as_deref());
         let Some(li) = li else { return };
@@ -260,7 +260,7 @@ pub fn scope_drawings(doc: &Value, active_layer_id: &str, frame: f64, scope: Sco
 }
 
 impl Draw {
-    /// Swaps the colour under the pointer for the Paint colour in every drawing the scope reaches, as one undo step.
+    /// Swaps the colour under the pointer for colour A in every drawing the scope reaches, as one undo step.
     #[allow(clippy::too_many_arguments)]
     fn recolour_everywhere(&mut self, cx: &mut Cx, layer: &Value, base: &[u8], at: (usize, i64, i64), colour: [u8; 4], tolerance: f64, scope: Scope) {
         let (gw, px, py) = at;
@@ -420,7 +420,7 @@ mod streak_tests {
         assert!(!s.note(red, blue));
         assert!(s.note(red, blue));
         assert!(!s.note(red, blue));
-        // A different colour clicked, or a different Paint, starts again.
+        // A different colour clicked, or a different colour A, starts again.
         let mut s = Streak::default();
         assert!(!s.note(red, blue));
         assert!(!s.note(green, blue));
