@@ -812,6 +812,9 @@ impl<'a> Ctx<'a> {
         if let Some(w @ ("replace" | "keep" | "ask")) = string(raw.get("tileOverwrite")) {
             doc.insert("tileOverwrite".into(), w.into());
         }
+        if let Some(x) = read_tile_slots(raw.get("tileSlots")) {
+            doc.insert("tileSlots".into(), x);
+        }
         // One layer stack for every artboard (frames on boards), never together with variations.
         let boards = arr(raw.get("artboards"));
         let shared = is_true(raw.get("sharedLayers")) && boards.map(|b| !b.is_empty() && !b.iter().any(|a| obj(Some(a)).and_then(|a| string(a.get("variationOf"))).map(|v| !v.is_empty()).unwrap_or(false))).unwrap_or(false);
@@ -1037,4 +1040,36 @@ fn upgrade_lineage(doc: &mut Obj) {
         }
     }
     doc.insert("lineage".into(), Value::Bool(true));
+}
+
+/// `tileSlots`: per artboard, which tile shows in each neighbour slot of tile mode. Only slots 1 to 9 except 5 are kept, a slot keeps a
+/// board id that is a non-empty string and the flips that are true, and anything that says nothing is dropped, so an odd or empty answer
+/// reads as no field at all. (Whether a named board still exists is for the app to check; a board that is gone just shows the open one.)
+fn read_tile_slots(v: Option<&Value>) -> Option<Value> {
+    let mut all = Obj::new();
+    for (board, layout) in obj(v)? {
+        let mut slots = Obj::new();
+        for (n, slot) in obj(Some(layout)).into_iter().flatten() {
+            if !matches!(n.as_str(), "1" | "2" | "3" | "4" | "6" | "7" | "8" | "9") {
+                continue;
+            }
+            let Some(slot) = obj(Some(slot)) else { continue };
+            let mut one = Obj::new();
+            if let Some(b) = string(slot.get("board")).filter(|b| !b.is_empty()) {
+                one.insert("board".into(), b.into());
+            }
+            for k in ["flipX", "flipY"] {
+                if is_true(slot.get(k)) {
+                    one.insert(k.into(), Value::Bool(true));
+                }
+            }
+            if !one.is_empty() {
+                slots.insert(n.clone(), Value::Object(one));
+            }
+        }
+        if !slots.is_empty() {
+            all.insert(board.clone(), Value::Object(slots));
+        }
+    }
+    (!all.is_empty()).then_some(Value::Object(all))
 }

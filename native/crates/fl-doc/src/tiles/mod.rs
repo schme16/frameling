@@ -9,6 +9,7 @@ pub mod model;
 pub mod pick;
 pub mod props;
 pub mod shapes;
+pub mod slots;
 pub mod terrain;
 pub mod edit;
 pub mod ops;

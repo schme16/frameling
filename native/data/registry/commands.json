@@ -15241,6 +15241,68 @@
   "hasChecked": true
  },
  {
+  "id": "tiles.slotsPick",
+  "label": "Tile mode: choose the tiles round this one",
+  "category": "Tiles",
+  "description": "Turns tile mode on. Right-click any of the eight copies round your drawing to show another artboard there, or to flip it.",
+  "help": "tile-neighbours",
+  "keywords": [
+   "neighbours",
+   "neighbors",
+   "slots",
+   "3 x 3",
+   "surrounding",
+   "adjacent",
+   "next to",
+   "bench",
+   "set of tiles",
+   "other tile",
+   "which tile"
+  ],
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "tiles.slotsReset",
+  "label": "Tile mode: show this tile in every slot again",
+  "category": "Tiles",
+  "description": "Puts all eight copies round your drawing back to showing this tile, as tile mode does to start with.",
+  "help": "tile-neighbours",
+  "keywords": [
+   "neighbours",
+   "neighbors",
+   "slots",
+   "reset",
+   "same as this one",
+   "clear",
+   "repeat"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "tiles.slotsShare",
+  "label": "Tile mode: use this layout for every artboard",
+  "category": "Tiles",
+  "description": "Gives every other artboard the same eight neighbours you picked for this one, so a whole set of tiles shows the same way.",
+  "help": "tile-neighbours",
+  "keywords": [
+   "neighbours",
+   "neighbors",
+   "slots",
+   "share",
+   "set of tiles",
+   "every tile",
+   "all artboards",
+   "copy layout"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
   "id": "tiles.export",
   "label": "Export tileset...",
   "category": "Export",

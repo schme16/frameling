@@ -6538,6 +6538,28 @@
   "media": "tile-mode.mp4"
  },
  {
+  "id": "tile-neighbours",
+  "title": "Tile mode neighbours (what shows round a tile)",
+  "summary": "In tile mode, choose which artboard shows in each of the eight copies round your drawing, to check a tile beside its real neighbours.",
+  "section": "Drawing",
+  "keywords": [
+   "neighbours",
+   "neighbors",
+   "tile mode",
+   "slots",
+   "3 x 3",
+   "next to",
+   "surrounding",
+   "bench",
+   "set of tiles",
+   "tileset",
+   "flip",
+   "mirror",
+   "adjacent tile"
+  ],
+  "media": "tile-neighbours.png"
+ },
+ {
   "id": "tile-grid",
   "title": "Where the tile grid starts",
   "summary": "For tiles that do not start at the top-left corner of the stage: say where the first tile edge sits, by typing it or dragging a handle.",

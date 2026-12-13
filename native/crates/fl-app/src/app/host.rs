@@ -42,6 +42,8 @@ struct Shot {
 pub struct App {
     /// The selection's right-click menu on the canvas, while it is open.
     sel_menu: Option<crate::app::draw::sel_menu::SelMenu>,
+    /// Tile mode's neighbour slots: the menu a right-click on one of the copies opens.
+    slots_ui: crate::app::tiles::slots_ui::SlotUi,
     /// Quill's first-run hello.
     onboarding: crate::app::onboarding::ui::Onboarding,
     /// A name for the drawing a quest is about to put on the page, once it has.
@@ -506,7 +508,7 @@ impl App {
             lines.push("done".into());
             let _ = std::fs::write(path, lines.join("\n"));
         }
-        let mut app = App { sel_menu: None, onboarding: Default::default(), pending_name: None, meet: meet.clone(), scripted: Vec::new(), store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, brush_import, swap: Default::default(), open_swap, recent, start_pair, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs.clone()), edit_state, sound, lipsync, release, sharing, plugins, quests, stream, perf_set, gpu, copy_gpu_report, door, door_on, delayed_runs: Vec::new(), frames_seen: 0, grad_wells: grad_wells.clone(), last_pick: String::new(), last_tool: String::new(), repeat_tool: Default::default(), recolour, timers, tablet, snap_options, rotate_card: crate::app::edit::rotate_card::RotateCard::new(draw_cmds_for_dialogs.clone()), last_remembered: None, brushes, more, tone_card: crate::app::edit::tone_card::ToneCard::new(draw_cmds_for_dialogs.clone()), tiles: tile_hub, tile_sync: false, tile_loads: 0, feed: crate::app::cmd_feed::CmdFeed::new(args.cmd_file.clone()), pass6, status_bar: Default::default(), ways, pen_script: crate::app::pen_script::PenScript::from_env(), offset_card: crate::app::edit::offset_card::OffsetCard::new(store_for_cards.clone(), draw_cmds_for_dialogs.clone()), note_pins: Default::default(), stroke_line_card: crate::app::edit::stroke_line_card::StrokeLineCard::new(store_for_cards, draw_cmds_for_dialogs), convert, tip_editor: crate::app::brushes::tip_editor::TipEditor::new(brushes_for_editor), mark_pins: Default::default(), note_card: Default::default(), wheel };
+        let mut app = App { sel_menu: None, slots_ui: Default::default(), onboarding: Default::default(), pending_name: None, meet: meet.clone(), scripted: Vec::new(), store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, brush_import, swap: Default::default(), open_swap, recent, start_pair, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs.clone()), edit_state, sound, lipsync, release, sharing, plugins, quests, stream, perf_set, gpu, copy_gpu_report, door, door_on, delayed_runs: Vec::new(), frames_seen: 0, grad_wells: grad_wells.clone(), last_pick: String::new(), last_tool: String::new(), repeat_tool: Default::default(), recolour, timers, tablet, snap_options, rotate_card: crate::app::edit::rotate_card::RotateCard::new(draw_cmds_for_dialogs.clone()), last_remembered: None, brushes, more, tone_card: crate::app::edit::tone_card::ToneCard::new(draw_cmds_for_dialogs.clone()), tiles: tile_hub, tile_sync: false, tile_loads: 0, feed: crate::app::cmd_feed::CmdFeed::new(args.cmd_file.clone()), pass6, status_bar: Default::default(), ways, pen_script: crate::app::pen_script::PenScript::from_env(), offset_card: crate::app::edit::offset_card::OffsetCard::new(store_for_cards.clone(), draw_cmds_for_dialogs.clone()), note_pins: Default::default(), stroke_line_card: crate::app::edit::stroke_line_card::StrokeLineCard::new(store_for_cards, draw_cmds_for_dialogs), convert, tip_editor: crate::app::brushes::tip_editor::TipEditor::new(brushes_for_editor), mark_pins: Default::default(), note_card: Default::default(), wheel };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -1424,11 +1426,13 @@ impl eframe::App for App {
             let (units, dark, fade_tiles) = (self.shell.prefs.units.clone(), self.shell.mode() == crate::app::shell::theme::Mode::Dark, self.shell.prefs.fade_tile_copies);
             let next_unit = &mut next_unit;
             let plugins = &self.plugins;
+            let slot_menu_open = self.slots_ui.is_open();
             let mut centre = |ui: &mut egui::Ui, rect: egui::Rect| {
                 let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
                 child.set_clip_rect(rect);
                 canvas.show(&mut child, &mut store.borrow_mut(), state.as_ref());
                 *next_unit = overlays.show(ui.ctx(), rect, canvas, &mut store.borrow_mut(), &pal, look, &units, dark, fade_tiles).next_unit;
+                crate::app::tiles::slots_ui::paint_hover(ui.ctx(), canvas, &store.borrow(), rect, &pal, slot_menu_open);
                 if !store.borrow().ui().playing {
                     let current = store.borrow().ui().tool.clone();
                     let hot = plugins.tools.borrow().hot(&current);
@@ -1528,6 +1532,7 @@ impl eframe::App for App {
             self.edge_card.give_source(src);
         }
         self.edge_card.show(&ctx, &mut self.shell, &self.edit_state);
+        self.slots_ui.show(&ctx, &mut self.shell, &mut self.store.borrow_mut());
         if let Some(mut m) = self.sel_menu.take() {
             if m.show(&ctx, &mut self.shell) {
                 self.sel_menu = Some(m);
@@ -1689,12 +1694,16 @@ impl App {
         // With a selection tool in hand and something picked, the right button opens the selection's menu instead of painting with colour B.
         let picked = self.draw.anything_picked(&self.store.borrow());
         let select_tool = self.registry.get_tool(&tool).is_some_and(|t| t.group.as_deref() == Some("select"));
-        let cx = crate::app::pen::ProcessCtx { tool: &tool, zoom: canvas.zoom(), effect: pen_effect.as_ref(), hover_drag: false, paint_wells: self.draw.px.opts.paint_wells && !(picked && select_tool), hand, alt_press, modifiers };
+        // In tile mode a right-click on one of the copies round the drawing is for choosing what that copy shows, not for painting with colour B.
+        let slot_click = ctx.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary).then(|| i.pointer.interact_pos()).flatten()).filter(|p| rect.contains(*p) && ctx.layer_id_at(*p).is_none_or(|l| l.order == egui::Order::Background)).and_then(|p| canvas.tile_slot_at(&self.store.borrow(), p, rect).map(|n| (n, p)));
+        let cx = crate::app::pen::ProcessCtx { tool: &tool, zoom: canvas.zoom(), effect: pen_effect.as_ref(), hover_drag: false, paint_wells: self.draw.px.opts.paint_wells && !(picked && select_tool) && slot_click.is_none(), hand, alt_press, modifiers };
         self.pen.process(&cx, &|p| canvas.window_to_art(p, rect));
         // A right-click the tools had no use for, with something picked: the menu for what is picked, where it was clicked. A selection tool
         // takes it anywhere; with another tool in hand it has to land on the picked things. In the pixel workspace a right-click paints with
         // colour B for every tool that is not a selection tool, and keeps doing so.
-        if self.pen.frame().outs.iter().any(|o| matches!(o, fl_pen::stream::Out::Ignored("button"))) && ctx.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary)) {
+        if let Some((n, at)) = slot_click.filter(|_| self.pen.frame().outs.iter().any(|o| matches!(o, fl_pen::stream::Out::Ignored("button")))) {
+            self.slots_ui.open(n, at);
+        } else if self.pen.frame().outs.iter().any(|o| matches!(o, fl_pen::stream::Out::Ignored("button"))) && ctx.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary)) {
             if let Some(at) = ctx.input(|i| i.pointer.interact_pos()) {
                 let art = self.canvas.window_to_art(at, rect);
                 let kind = {

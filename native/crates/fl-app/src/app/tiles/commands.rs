@@ -12,6 +12,8 @@ use fl_doc::tiles::cells::{mirror_flags, rotate_flags};
 use fl_doc::tiles::cover::{drawing_cover, Cover};
 use fl_doc::tiles::model::{find_tile, tiles_of};
 use fl_doc::tiles::ops::Tiles;
+use fl_doc::tiles::slots;
+use fl_doc::boards::artboards_of;
 use fl_doc::tiles::terrain::has_terrain_tiles;
 use fl_doc::tiles::ui::ShapeMode;
 use serde_json::Value;
@@ -19,10 +21,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 /// Every tile command the native app answers (the tile mode toggle is the view's, `tiles.export` the export dialog's).
-pub const IDS: [&str; 28] = [
+pub const IDS: [&str; 31] = [
     "tiles.addLayer", "tiles.gridStart", "tiles.new", "tiles.newAndDraw", "tiles.edit", "tiles.done", "tiles.duplicate", "tiles.delete", "tiles.flipX", "tiles.flipY", "tiles.rotate", "tiles.nextTile",
     "tiles.prevTile", "tiles.solid", "tiles.drawBox", "tiles.drawShape", "tiles.clearShapes", "tiles.oneWay", "tiles.showShapes", "tiles.addValue", "tiles.addTerrain", "tiles.makeEdgeTiles",
     "tiles.guessEdges", "tiles.autoEdges", "tiles.coverReplace", "tiles.coverKeep", "tiles.coverAsk", "tiles.coverMine",
+    "tiles.slotsPick", "tiles.slotsReset", "tiles.slotsShare",
 ];
 
 /// The four ways a drawing can answer "tiles in the way": its own three, or none (use the person's preference).
@@ -98,6 +101,8 @@ pub fn enabled(id: &str, t: &Tiles, st: &Store) -> bool {
         "tiles.guessEdges" => has_target(t, st) && t.tile_props(st, target(t, st)).contains_key("terrain"),
         "tiles.autoEdges" => t.with_root(st, |r| has_terrain_tiles(r.get("tileset"))),
         "tiles.coverReplace" | "tiles.coverKeep" | "tiles.coverAsk" | "tiles.coverMine" => has_tile_layer(st),
+        "tiles.slotsReset" => slots::has_layout(&st.root_doc()),
+        "tiles.slotsShare" => slots::has_layout(&st.root_doc()) && artboards_of(&st.root_doc()).len() > 1,
         _ => true,
     }
 }
@@ -194,6 +199,18 @@ pub fn run(id: &str, t: &mut Tiles, st: &mut Store, choices: &Choices) {
             let on = choices.current_choice(AUTO_EDGES).as_deref() == Some("on");
             choices.set_choice(AUTO_EDGES, Some(if on { "off" } else { "on" }));
         }
+        "tiles.slotsPick" => {
+            t.ui.tile_mode = true;
+            t.says.push("Right-click a copy round your drawing to choose what shows there.".into());
+        }
+        "tiles.slotsReset" => {
+            let to = slots::after_reset(&st.root_doc());
+            slots::put(st, "Tile mode: same tile in every slot", to);
+        }
+        "tiles.slotsShare" => {
+            let to = slots::after_share(&st.root_doc());
+            slots::put(st, "Tile mode: same layout for every artboard", to);
+        }
         _ => {
             if let Some(c) = cover_of(id) {
                 t.set_cover(st, c);
@@ -262,5 +279,52 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, hub: &Tile
             });
         }
         table.register(id, h);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn store() -> Store {
+        Store::new(json!({"width": 8, "height": 8, "layers": [], "drawings": {}, "artboards": [{"id": "a", "name": "Upper"}, {"id": "b", "name": "Lower", "content": {"width": 8, "height": 8, "layers": []}}], "activeArtboard": "a"}))
+    }
+
+    fn go(id: &str, t: &mut Tiles, st: &mut Store) {
+        run(id, t, st, &Choices::new(fl_doc::owners::Owners::new(), None));
+    }
+
+    #[test]
+    fn picking_turns_tile_mode_on_and_says_how_to_choose() {
+        let (mut t, mut st) = (Tiles::default(), store());
+        assert!(enabled("tiles.slotsPick", &t, &st));
+        go("tiles.slotsPick", &mut t, &mut st);
+        assert!(t.ui.tile_mode);
+        assert!(t.says.iter().any(|s| s.contains("Right-click")));
+    }
+
+    #[test]
+    fn reset_and_share_wait_for_a_pick_and_undo_cleanly() {
+        let (mut t, mut st) = (Tiles::default(), store());
+        assert!(!enabled("tiles.slotsReset", &t, &st) && !enabled("tiles.slotsShare", &t, &st));
+        let to = slots::after_pick(&st.root_doc(), 2, Some("b"));
+        assert!(slots::put(&mut st, "pick", to));
+        assert!(enabled("tiles.slotsReset", &t, &st) && enabled("tiles.slotsShare", &t, &st));
+        go("tiles.slotsShare", &mut t, &mut st);
+        // Board "b" would show itself in that slot, so only "a" says anything.
+        assert_eq!(st.root_doc()["tileSlots"], json!({"a": {"2": {"board": "b"}}}));
+        go("tiles.slotsReset", &mut t, &mut st);
+        assert!(st.root_doc().get("tileSlots").is_none());
+        st.undo();
+        assert!(slots::has_layout(&st.root_doc()));
+    }
+
+    #[test]
+    fn a_change_that_changes_nothing_makes_no_undo_step() {
+        let mut st = store();
+        let before = st.undo_label().map(str::to_string);
+        assert!(!slots::put(&mut st, "nothing", None));
+        assert_eq!(st.undo_label().map(str::to_string), before);
     }
 }

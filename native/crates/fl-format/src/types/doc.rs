@@ -120,6 +120,10 @@ pub struct Doc {
     /// What this drawing does when moved, pasted or sent tiles would land on other tiles. Missing = use the person's preference.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tile_overwrite: Option<TileOverwrite>,
+    /// Tile mode: which tile shows in each of the eight places round the open artboard, by artboard id and then slot number ("1" to "9", 5
+    /// is the board itself and never appears). Missing = the board repeated in every slot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tile_slots: Option<Record<Record<TileSlot>>>,
     /// Data kept for features and plugins, by feature id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ext: Option<Ext>,
@@ -206,6 +210,23 @@ crate::str_enum! {
 crate::str_enum! {
     /// What a drawing does about tiles in the way.
     pub enum TileOverwrite { Replace = "replace", Keep = "keep", Ask = "ask" }
+}
+
+/// What one neighbour slot of tile mode shows: another artboard (by id), turned or not. A slot that says nothing is not written.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TileSlot {
+    /// The artboard shown here, when it is not the open one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board: Option<Id>,
+    /// Shown mirrored left to right.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flip_x: Option<bool>,
+    /// Shown mirrored top to bottom.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flip_y: Option<bool>,
+    #[serde(flatten)]
+    pub rest: Rest,
 }
 
 /// What a document says about the sprite in it.

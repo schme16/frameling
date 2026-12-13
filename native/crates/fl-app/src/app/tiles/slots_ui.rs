@@ -1,0 +1,208 @@
+//! Tile mode's neighbour slots on the canvas: pointing at one of the eight copies round the drawing names it ("Bench lower 1", or "Same as
+//! this one") and says how to change it, and a right-click on it opens a small menu: show another artboard there, put the repeat back,
+//! flip it, or give this layout to every artboard. The picks are saved in the drawing (`fl_doc::tiles::slots`).
+
+use crate::app::canvas::CanvasView;
+use crate::app::shell::menu_ui::{self, Node};
+use crate::app::shell::theme::Palette;
+use crate::app::shell::widgets::with_alpha;
+use crate::app::shell::Shell;
+use egui::{pos2, vec2, Color32, Context, CornerRadius, Pos2, Rect, Shape, Stroke, StrokeKind};
+use fl_doc::boards::{active_id, artboards_of};
+use fl_doc::jv::{f_or, s_or_empty};
+use fl_doc::store::Store;
+use fl_doc::tiles::slots::{self, Layout};
+
+/// The menu's rows for a layout: what is ticked and what is greyed, as plain data (the ids come back from the menu when one is picked).
+pub fn rows(doc: &serde_json::Value, slot: u8) -> Vec<Node> {
+    let layout: Layout = slots::layout_of(doc);
+    let cur = &layout[slot as usize - 1];
+    let me = active_id(doc);
+    let boards: Vec<(String, String)> = artboards_of(doc).iter().map(|a| (s_or_empty(a, "id").to_string(), s_or_empty(a, "name").to_string())).filter(|(id, _)| *id != me).collect();
+    let cmd = |id: &str, label: &str, enabled: bool, checked: bool, why: Option<&str>| Node::Command { id: id.into(), label: label.into(), caps: Vec::new(), enabled, checked, why: why.map(str::to_string) };
+    let mut out = Vec::new();
+    if boards.is_empty() {
+        out.push(cmd("none", "Show another tile", false, false, Some("There is no other artboard to show yet. Add one from the Artboards panel, and it will be here to pick.")));
+    } else {
+        let rows = boards.iter().map(|(id, name)| cmd(&format!("board:{id}"), name, true, cur.board.as_deref() == Some(id.as_str()), None)).collect();
+        out.push(Node::Submenu { label: "Show another tile".into(), rows });
+    }
+    out.push(cmd("same", "Same as this one", true, cur.board.is_none(), None));
+    out.push(Node::Separator);
+    out.push(cmd("flipx", "Flip left to right", true, cur.flip_x, None));
+    out.push(cmd("flipy", "Flip top to bottom", true, cur.flip_y, None));
+    out.push(Node::Separator);
+    out.push(cmd("share", "Use this layout for every artboard", true, false, None));
+    out
+}
+
+/// What a picked row does to the saved picks: the new `tileSlots` (None removes the field) and the words for the undo step.
+pub fn apply(doc: &serde_json::Value, slot: u8, id: &str) -> Option<(Option<serde_json::Value>, &'static str)> {
+    Some(match id {
+        "same" => (slots::after_pick(doc, slot, None), "Tile mode: same tile in a slot"),
+        "flipx" => (slots::after_flip(doc, slot, true), "Tile mode: flip a slot left to right"),
+        "flipy" => (slots::after_flip(doc, slot, false), "Tile mode: flip a slot top to bottom"),
+        "share" => (slots::after_share(doc), "Tile mode: same layout for every artboard"),
+        _ => {
+            let board = id.strip_prefix("board:")?;
+            (slots::after_pick(doc, slot, Some(board)), "Tile mode: show another tile in a slot")
+        }
+    })
+}
+
+struct Open {
+    slot: u8,
+    at: Pos2,
+    st: menu_ui::State,
+}
+
+/// The slot menu while it is open.
+#[derive(Default)]
+pub struct SlotUi {
+    open: Option<Open>,
+}
+
+impl SlotUi {
+    pub fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
+    /// Opens the menu for a slot, where it was right-clicked.
+    pub fn open(&mut self, slot: u8, at: Pos2) {
+        self.open = Some(Open { slot, at, st: menu_ui::State { open: Some(0), ..Default::default() } });
+    }
+
+    /// Draws the menu and does what is picked, as one undo step. Closes on a pick, a click away or Esc.
+    pub fn show(&mut self, ctx: &Context, shell: &mut Shell, store: &mut Store) {
+        let Some(o) = self.open.as_mut() else { return };
+        let rows = rows(&store.root_doc(), o.slot);
+        let anchor = Rect::from_min_size(o.at, vec2(1.0, 1.0));
+        let (pal, look) = (shell.palette().clone(), shell.look());
+        let res = menu_ui::dropdown(ctx, &mut o.st, anchor, &rows, &pal, look, shell.icons_mut(), &[anchor]);
+        let slot = o.slot;
+        let mut keep = o.st.open.is_some();
+        if let Some(id) = res.run {
+            keep = false;
+            let doc = store.root_doc().clone();
+            if let Some((to, label)) = apply(&doc, slot, &id) {
+                slots::put(store, label, to);
+            }
+        }
+        if let Some(why) = res.explain {
+            shell.say(why);
+        }
+        if !keep {
+            self.open = None;
+        }
+    }
+}
+
+/// The slot the pointer is in, as long as tile mode is on and nothing else has the pointer. Used for the hover name and the right-click.
+pub fn slot_under(canvas: &CanvasView, store: &Store, rect: egui::Rect, p: Pos2) -> Option<u8> {
+    if !rect.contains(p) {
+        return None;
+    }
+    canvas.tile_slot_at(store, p, rect)
+}
+
+/// Where a slot lies on the window: its four corners.
+fn slot_corners(canvas: &CanvasView, store: &Store, rect: Rect, n: u8) -> Option<[Pos2; 4]> {
+    let (dx, dy) = slots::offset(n)?;
+    let doc = store.doc();
+    let (w, h) = (f_or(doc, "width", 0.0), f_or(doc, "height", 0.0));
+    let (x0, y0) = (dx as f64 * w, dy as f64 * h);
+    Some([(x0, y0), (x0 + w, y0), (x0 + w, y0 + h), (x0, y0 + h)].map(|c| canvas.doc_to_window(c, rect)))
+}
+
+/// Points at a copy in tile mode: the slot is outlined and named, with a hint for how to change it. Nothing while a button is down (the
+/// pen is drawing there), a menu is open, or another window is over the pointer.
+pub fn paint_hover(ctx: &Context, canvas: &CanvasView, store: &Store, rect: Rect, pal: &Palette, menu_open: bool) {
+    if menu_open || store.ui().playing || ctx.input(|i| i.pointer.any_down()) {
+        return;
+    }
+    let Some(p) = ctx.input(|i| i.pointer.hover_pos()) else { return };
+    if ctx.layer_id_at(p).is_some_and(|l| l.order != egui::Order::Background) {
+        return;
+    }
+    let Some(n) = slot_under(canvas, store, rect, p) else { return };
+    let Some(corners) = slot_corners(canvas, store, rect, n) else { return };
+    let doc = store.root_doc();
+    let name = slots::slot_name(&doc, &slots::layout_of(&doc)[n as usize - 1]);
+    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("tile-slot-hover"))).with_clip_rect(rect);
+    painter.add(Shape::closed_line(corners.to_vec(), Stroke::new(2.0, pal.accent)));
+    // The labels sit in the middle of the part of the slot that shows, so they are never lost off the window.
+    let (min, max) = corners.iter().fold((pos2(f32::MAX, f32::MAX), pos2(f32::MIN, f32::MIN)), |(a, b), c| (pos2(a.x.min(c.x), a.y.min(c.y)), pos2(b.x.max(c.x), b.y.max(c.y))));
+    let seen = Rect::from_min_max(min, max).intersect(rect);
+    if seen.width() < 24.0 || seen.height() < 24.0 {
+        return;
+    }
+    let mut y = seen.center().y - 16.0;
+    for (text, strong) in [(name, true), ("Right-click to change".to_string(), false)] {
+        let galley = painter.layout_no_wrap(text, egui::FontId::proportional(if strong { 14.0 } else { 12.0 }), if strong { pal.tip_fg } else { pal.tip_soft });
+        let size = galley.size() + vec2(20.0, 10.0);
+        let r = Rect::from_center_size(pos2(seen.center().x, y + size.y / 2.0), size);
+        painter.rect(r, CornerRadius::same(8), with_alpha(pal.tip_bg, 0.94), Stroke::new(1.0, pal.tip_line), StrokeKind::Inside);
+        painter.galley(r.center() - galley.size() / 2.0, galley, Color32::WHITE);
+        y += size.y + 4.0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn doc() -> serde_json::Value {
+        json!({"artboards": [{"id": "a", "name": "Bench upper"}, {"id": "b", "name": "Bench middle", "content": {"width": 8, "height": 8}}], "activeArtboard": "a", "width": 8, "height": 8})
+    }
+
+    fn labels(rows: &[Node]) -> Vec<String> {
+        rows.iter()
+            .map(|n| match n {
+                Node::Command { label, .. } => label.clone(),
+                Node::Submenu { label, rows } => format!("{label} > {}", labels(rows).join(", ")),
+                Node::Separator => "-".into(),
+                _ => "?".into(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_menu_offers_the_other_boards_and_the_ways_to_change_a_slot() {
+        let r = rows(&doc(), 2);
+        assert_eq!(labels(&r), ["Show another tile > Bench middle", "Same as this one", "-", "Flip left to right", "Flip top to bottom", "-", "Use this layout for every artboard"]);
+    }
+
+    #[test]
+    fn with_no_other_board_picking_one_is_greyed_with_a_reason() {
+        let r = rows(&json!({"width": 8, "height": 8}), 2);
+        match &r[0] {
+            Node::Command { enabled, why, .. } => assert!(!enabled && why.is_some()),
+            _ => panic!("expected a greyed row"),
+        }
+    }
+
+    #[test]
+    fn what_is_in_use_is_ticked() {
+        let mut d = doc();
+        d["tileSlots"] = json!({"a": {"2": {"board": "b", "flipX": true}}});
+        let ticked: Vec<String> = rows(&d, 2).iter().flat_map(|n| match n {
+            Node::Command { label, checked: true, .. } => vec![label.clone()],
+            Node::Submenu { rows, .. } => rows.iter().filter_map(|r| match r { Node::Command { label, checked: true, .. } => Some(label.clone()), _ => None }).collect(),
+            _ => vec![],
+        }).collect();
+        assert_eq!(ticked, ["Bench middle", "Flip left to right"]);
+        // Another slot is untouched: it shows this one.
+        let other: Vec<String> = rows(&d, 4).iter().filter_map(|n| match n { Node::Command { label, checked: true, .. } => Some(label.clone()), _ => None }).collect();
+        assert_eq!(other, ["Same as this one"]);
+    }
+
+    #[test]
+    fn a_picked_row_gives_the_new_picks() {
+        let d = doc();
+        assert_eq!(apply(&d, 2, "board:b").unwrap().0, Some(json!({"a": {"2": {"board": "b"}}})));
+        assert_eq!(apply(&d, 6, "flipy").unwrap().0, Some(json!({"a": {"6": {"flipY": true}}})));
+        assert!(apply(&d, 2, "nonsense").is_none());
+        assert_eq!(apply(&d, 2, "same").unwrap().0, None);
+    }
+}
