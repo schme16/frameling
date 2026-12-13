@@ -71,7 +71,9 @@ pub fn boards_touched(a: Pt, b: Pt, rects: &[Rect], margin: f64) -> Vec<usize> {
     (0..rects.len()).filter(|&i| segment_touches(a, b, &rects[i], margin)).collect()
 }
 
-/// For every board, which segments of the path touch it (a path of one point counts as one segment of no length).
+/// For every board, which segments of the path touch it (a path of one point counts as one segment of no length). What the part-making
+/// does a step at a time, whole, to hold it to the same answer.
+#[cfg(test)]
 pub fn crossings(path: &[Pt], rects: &[Rect], margin: f64) -> Vec<Vec<usize>> {
     let mut out = vec![Vec::new(); rects.len()];
     if path.len() == 1 {
@@ -87,33 +89,58 @@ pub fn crossings(path: &[Pt], rects: &[Rect], margin: f64) -> Vec<Vec<usize>> {
     out
 }
 
-/// Where a part of the stroke lands on another board: the layer and the drawing at this frame, and how big its page is.
+/// A key a stroke has to make on a board that has nothing at the frame yet: the cel to put on the layer (the drawing it names is made
+/// with it).
+#[derive(Clone, Debug)]
+pub struct NewKey {
+    pub board: String,
+    pub layer: String,
+    pub shared: bool,
+    pub cel: Value,
+}
+
+/// Where a part of the stroke lands on another board: the layer and the drawing it has at this frame, and how big its page is.
 #[derive(Clone, Debug)]
 pub struct Target {
-    pub board: String,
     pub layer: Value,
     pub drawing_id: String,
     /// The grid of the layer on that board, in art pixels.
     pub grid: (usize, usize),
+    /// Set when the layer has no drawing at this frame: the key the stroke makes there.
+    pub fresh: Option<NewKey>,
 }
 
 /// The layer of `board` a stroke from `like` (the layer drawn on where the press was) lands on, and the drawing it has at `frame`: a pixel
-/// layer that can be drawn on, the same one by id, else by name, else the first. None when the board has nothing to draw on there.
+/// layer that can be drawn on, the same one by id, else by name, else the first. Where the layer has nothing at that frame (a board just
+/// made), the stroke makes a key there that holds to the next one or the end of the board. None when the board has nothing to draw on.
 pub fn target_on(doc: &Value, board: &str, like: &Value, frame: f64) -> Option<Target> {
     let c = content_of(doc, board)?;
     let (w, h) = (f_or(&c, "width", 1.0), f_or(&c, "height", 1.0));
     let layers: Vec<&Value> = list(&c, "layers").iter().filter(|l| s(l, "kind") == Some("pixel") && !jv::has(l, "locked") && jv::has(l, "visible") && !jv::has(l, "rig")).collect();
     let (id, name) = (s(like, "id"), s(like, "name"));
     let layer = layers.iter().find(|l| id.is_some() && s(l, "id") == id).or_else(|| layers.iter().find(|l| name.is_some() && s(l, "name") == name)).or_else(|| layers.first())?;
-    let cel = &list(layer, "cels")[cel_at(layer, frame)?];
-    let drawing_id = s(cel, "drawingId")?.to_string();
-    let d = fl_format::packed::drawing_plain(doc, &drawing_id)?;
-    if s(d, "kind") != Some("pixel") {
-        return None;
-    }
     let ps = f_or(layer, "pixelSize", 1.0).max(1.0);
     let grid = ((w / ps).ceil().max(1.0) as usize, (h / ps).ceil().max(1.0) as usize);
-    Some(Target { board: board.to_string(), layer: (*layer).clone(), drawing_id, grid })
+    let (drawing_id, fresh) = match cel_at(layer, frame) {
+        Some(i) => {
+            let id = s(&list(layer, "cels")[i], "drawingId")?.to_string();
+            if s(fl_format::packed::drawing_plain(doc, &id)?, "kind") != Some("pixel") {
+                return None;
+            }
+            (id, None)
+        }
+        None => {
+            let length = f_or(&c, "length", 1.0);
+            if frame >= length {
+                return None;
+            }
+            let until = list(layer, "cels").iter().map(|k| f_or(k, "start", 0.0)).filter(|st| *st > frame).fold(length, f64::min);
+            let id = fl_doc::doc::uid("p");
+            let cel = serde_json::json!({"id": fl_doc::doc::uid("c"), "start": frame, "length": (until - frame).max(1.0), "drawingId": id});
+            (id, Some(NewKey { board: board.to_string(), layer: s(layer, "id")?.to_string(), shared: jv::has(doc, "sharedLayers"), cel }))
+        }
+    };
+    Some(Target { layer: (*layer).clone(), drawing_id, grid, fresh })
 }
 
 /// The boxes of every board but the open one, in the open board's own space, and where the open board sits on the pasteboard.
@@ -132,7 +159,6 @@ pub enum Body {
 
 /// The stroke on one other board.
 pub struct Part {
-    pub rect: usize,
     pub target: Target,
     /// How far this board's corner is from the corner of the board the press opened.
     pub offset: (f64, f64),
@@ -178,7 +204,12 @@ impl Across {
 }
 
 /// What each part painted, as the block to write into the drawing it landed on, and the blob it grew from.
-pub type Written = (String, Placed, Option<String>);
+pub struct Written {
+    pub drawing: String,
+    pub placed: Placed,
+    pub from: Option<String>,
+    pub fresh: Option<NewKey>,
+}
 
 /// The parts of a stroke that changed something, finished.
 pub fn written(parts: Vec<Part>) -> Vec<Written> {
@@ -192,7 +223,7 @@ pub fn written(parts: Vec<Part>) -> Vec<Written> {
                 }
                 Body::Dab(g) => g.finish_part(),
             };
-            done.map(|(placed, from)| (p.target.drawing_id, placed, from))
+            done.map(|(placed, from)| Written { drawing: p.target.drawing_id, placed, from, fresh: p.target.fresh })
         })
         .collect()
 }
@@ -249,7 +280,7 @@ impl Draw {
                 Kind::None => None,
             };
             if let Some(body) = body {
-                self.across.parts.push(Part { rect: i, target, offset, body });
+                self.across.parts.push(Part { target, offset, body });
             }
         }
         self.live_changed = true;
@@ -258,7 +289,8 @@ impl Draw {
     /// Writes what the parts painted into the drawings they landed on, in one change.
     pub(super) fn across_write(&mut self, cx: &mut Cx, label: &str, items: Vec<Written>) {
         let mut writes = Vec::new();
-        for (drawing, placed, from) in items {
+        let mut keys = Vec::new();
+        for Written { drawing, placed, from, fresh } in items {
             let key = format!("stroke:{}", fl_doc::doc::uid("s"));
             let (x, y, w, h) = (placed.x, placed.y, placed.width, placed.height);
             let bytes = Arc::new(placed.pixels);
@@ -268,11 +300,36 @@ impl Draw {
                     cx.store.blobs.insert(key.clone(), bytes);
                 }
             }
+            if let Some(k) = fresh {
+                keys.push((drawing.clone(), k));
+            }
             writes.push((drawing, key, x, y, w, h));
         }
         cx.store.update(
             label,
             |d| {
+                // A board with nothing at this frame gets its key first: the drawing, then the cel that shows it.
+                for (drawing, k) in &keys {
+                    if let Some(Value::Object(ds)) = d.at(&path!["drawings"]) {
+                        ds.insert(drawing.clone(), serde_json::json!({"id": drawing, "kind": "pixel", "width": 0, "height": 0}));
+                    }
+                    let Some(ai) = d.doc()["artboards"].as_array().and_then(|a| a.iter().position(|b| s(b, "id") == Some(k.board.as_str()))) else { continue };
+                    let Some(Value::Object(content)) = d.at(&path!["artboards", ai, "content"]) else { continue };
+                    let cels = if k.shared {
+                        let all = content.entry("cels").or_insert_with(|| serde_json::json!({}));
+                        if !all.is_object() {
+                            *all = serde_json::json!({});
+                        }
+                        all.as_object_mut().expect("just made").entry(k.layer.clone()).or_insert_with(|| serde_json::json!([]))
+                    } else {
+                        let Some(layer) = content.get_mut("layers").and_then(Value::as_array_mut).and_then(|ls| ls.iter_mut().find(|l| s(l, "id") == Some(k.layer.as_str()))) else { continue };
+                        layer.as_object_mut().expect("a layer").entry("cels").or_insert_with(|| serde_json::json!([]))
+                    };
+                    if let Value::Array(a) = cels {
+                        a.push(k.cel.clone());
+                        a.sort_by(|p, q| f_or(p, "start", 0.0).partial_cmp(&f_or(q, "start", 0.0)).unwrap_or(std::cmp::Ordering::Equal));
+                    }
+                }
                 for (drawing, key, x, y, w, h) in &writes {
                     if let Some(Value::Object(o)) = d.at(&path!["drawings", drawing]) {
                         o.insert("width".into(), serde_json::json!(w));
@@ -447,7 +504,6 @@ mod tests {
         let doc = sheet_doc();
         let like = doc["layers"][0].clone();
         let t = target_on(&doc, "b", &like, 0.0).unwrap();
-        assert_eq!(t.board, "b");
         assert_eq!(jv::s(&t.layer, "id"), Some("lb"), "the Sprite layer, not the first one");
         assert_eq!(t.drawing_id, "db");
         assert_eq!(t.grid, (8, 4), "its own page size over its squares");
@@ -458,8 +514,22 @@ mod tests {
         let doc = sheet_doc();
         let like = doc["layers"][0].clone();
         assert!(target_on(&doc, "c", &like, 0.0).is_none(), "a vector layer only");
-        assert!(target_on(&doc, "b", &like, 9.0).is_none(), "no drawing at that frame");
+        assert!(target_on(&doc, "b", &like, 9.0).is_none(), "past the end of the board");
         assert!(target_on(&doc, "nope", &like, 0.0).is_none());
+    }
+
+    #[test]
+    fn a_board_with_nothing_at_the_frame_gets_a_key_that_holds_to_the_next_one() {
+        let mut doc = sheet_doc();
+        let like = doc["layers"][0].clone();
+        doc["artboards"][1]["content"]["layers"][1]["cels"] = json!([{"id": "k", "start": 3, "length": 1, "drawingId": "db"}]);
+        let t = target_on(&doc, "b", &like, 1.0).unwrap();
+        let k = t.fresh.expect("a new key");
+        assert_eq!((k.cel["start"].as_f64(), k.cel["length"].as_f64()), (Some(1.0), Some(2.0)), "up to the key at 3");
+        assert_eq!(k.cel["drawingId"], json!(t.drawing_id));
+        doc["artboards"][1]["content"]["layers"][1]["cels"] = json!([]);
+        let k = target_on(&doc, "b", &like, 1.0).unwrap().fresh.unwrap();
+        assert_eq!(k.cel["length"].as_f64(), Some(3.0), "to the end of the board");
     }
 
     #[test]

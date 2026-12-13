@@ -1137,8 +1137,14 @@ fn a_pencil_stroke_on_a_new_sprite_sheet_keeps_every_part() {
 
 /// A new sprite sheet (three boards side by side) with the first board open and its layer picked.
 fn sheet_run() -> Run {
+    sheet_run_with(|_| {})
+}
+
+/// `sheet_run`, with the document changed first.
+fn sheet_run_with(change: impl FnOnce(&mut Value)) -> Run {
     let mut blobs = fl_format::load::Blobs::new();
-    let doc = crate::app::files::new_doc::new_sprite_doc(crate::app::files::new_doc::Way::Sheet, 16.0, 16.0, &mut blobs).unwrap();
+    let mut doc = crate::app::files::new_doc::new_sprite_doc(crate::app::files::new_doc::Way::Sheet, 16.0, 16.0, &mut blobs).unwrap();
+    change(&mut doc);
     let mut run = Run::new(&doc);
     for (k, v) in blobs.iter() {
         run.store.blobs.insert(k.clone(), v.clone());
@@ -1242,6 +1248,24 @@ fn the_eraser_carries_on_over_each_board_too() {
     for id in ["artboard-1", rects[0].id.as_str(), rects[1].id.as_str()] {
         assert!(board_lit(&run, id).0.iter().all(|p| !p), "{id} is clear");
     }
+}
+
+/// A board that was just made has a layer with nothing on it yet: the stroke makes its first key there, in the same one undo step.
+#[test]
+fn a_board_with_an_empty_layer_gets_its_first_key_from_the_stroke() {
+    let mut run = sheet_run_with(|doc| {
+        doc["artboards"][1]["content"]["layers"][0]["cels"] = serde_json::json!([]);
+    });
+    let steps = run.store.history_list().0.len();
+    let before = run.store.doc().clone();
+    let (pts, rects) = along_the_top(&run, 40.0);
+    run.stroke("pencil", &pts, 1.0, false);
+    assert_eq!(run.store.history_list().0.len(), steps + 1, "one step");
+    let (b, gw, _) = board_lit(&run, &rects[0].id);
+    assert!((0..gw).all(|x| b[3 * gw + x]), "the empty board got the line");
+    run.store.undo();
+    assert_eq!(run.store.doc()["drawings"], before["drawings"]);
+    assert_eq!(run.store.doc()["artboards"], before["artboards"], "and the key is gone");
 }
 
 /// The pixel brush too.
