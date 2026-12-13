@@ -1076,6 +1076,7 @@ impl App {
                     }
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
+                Want::Panel(id) => self.dock.model.borrow_mut().reveal_at_top(&id),
                 Want::Ask(q) => {
                     let (id, how) = q.split_once(':').unwrap_or((q.as_str(), ""));
                     let opts = fl_doc::choices::AskOpts { matters: None, gently: (how == "toast").then_some(fl_doc::choices::Gently::Yes) };

@@ -30,6 +30,32 @@ def all_entries():
             continue
         for e in m.ENTRIES:
             out = [x for x in out if x["name"] != e["name"]] + [e]
+    return [panelise(e) for e in out]
+
+
+def panelise(e):
+    """A picture or clip of a panel in the right dock. The dock is one scrolling list, so the panel is asked for *inside* the filming
+    (`panel <id>` in the cmd file: brings it forward, never hides it, and scrolls its heading to the top), not at start-up, where the list is still at the top
+    and shows whatever panel comes first. `panel` names it; failing that, the first `view.panel.*` in `run`. A picture becomes the
+    last frame of a short filming (`still`)."""
+    if e.get("crop") != "right" and not e.get("panel"):
+        return e
+    panel = e.get("panel")
+    run = list(e.get("run", []))
+    if not panel:
+        found = [r for r in run if r.startswith("view.panel.")]
+        if not found:
+            return e
+        panel = found[0][len("view.panel."):]
+    run = [r for r in run if r != "view.panel." + panel]
+    lead = [("panel", panel, 1.0), ("wait", 1.5)]
+    out = dict(e, run=run, panel=panel)
+    if e.get("clip"):
+        out["clip"] = lead + list(e["clip"])
+    else:
+        out["clip"] = lead + list(e.get("after", [])) + [("move_abs", (400, 300), 0.3), ("wait", 0.6)]
+        out["still"] = True
+        out.setdefault("settle", 3)
     return out
 
 
@@ -55,7 +81,7 @@ def step_time(s):
         return 0.3
     if k == "cmd":
         return 2.0 + 0.04 * len(s[1])
-    if k in ("run", "frame", "workspace", "help", "prefs", "ask"):
+    if k in ("run", "frame", "workspace", "help", "prefs", "ask", "panel"):
         return s[2] if len(s) > 2 else 0.5
     if k == "hold":
         return s[2] + 0.6
@@ -98,7 +124,7 @@ def clip_steps(e, rect, feed="$FEED"):
             out.append(f"xdotool key {s[1]}; sleep 0.3")
         elif k == "cmd":  # a command by its name, through the palette (Ctrl+K), as a person would
             out.append(f"xdotool key ctrl+k; sleep 0.7; xdotool type --delay 40 {shq(s[1])}; sleep 0.5; xdotool key Return; sleep 0.4")
-        elif k in ("run", "frame", "workspace", "help", "prefs", "ask"):
+        elif k in ("run", "frame", "workspace", "help", "prefs", "ask", "panel"):
             # Straight to the app, no palette on screen: a line in the file the app reads while filmed (--cmd-file).
             out.append(f"echo {shq(k + ' ' + str(s[1]))} >> {feed}; sleep {s[2] if len(s) > 2 else 0.5}")
         elif k == "hdrag":  # a drag that stays still at the end before letting go: ("hdrag", path, seconds)

@@ -129,6 +129,10 @@ impl Picker {
     }
 
     pub fn pick_file(self) -> Option<PathBuf> {
+        // For the help-picture harness: a native dialog cannot be answered on a hidden display, so it can name the file.
+        if let Some(f) = std::env::var_os("FRAMELING_PICK_FILE").filter(|f| !f.is_empty()) {
+            return Some(PathBuf::from(f));
+        }
         let f = self.ready().pick_file()?;
         remember(&f, false);
         Some(f)

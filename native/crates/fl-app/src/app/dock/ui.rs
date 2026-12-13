@@ -167,6 +167,11 @@ pub struct UiState {
     /// Sections a tutorial step wants in view: opened, then scrolled to together once their places are known.
     pub reveal: Vec<String>,
     pub reveal_seen: Vec<Rect>,
+    /// The sections asked for go to the top of the list, whatever their size.
+    pub reveal_top: bool,
+    /// A section asked for at the top is asked for again for a few more frames: a section is measured as it is drawn, so it grows
+    /// after the first scroll and the first landing is a little off.
+    pub reveal_hold: Option<(String, u8)>,
     /// The right side is Properties (or the rail): one group, never Top and Bottom ones. Set as the main window draws.
     pub one_group_right: bool,
     /// Whether the floating windows were last told to stay above the main window.

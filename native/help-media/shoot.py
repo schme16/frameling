@@ -16,7 +16,7 @@ the rest append to. An entry may also set plugins=[...] (installed from native/p
 Needs the debug or release build of fl-app (BIN or --bin), Xvfb, xdotool, ImageMagick and ffmpeg. Pictures and posters come out at
 800 pixels wide at most as 256 colour PNGs; clips are H.264, yuv420p.
 """
-import argparse, concurrent.futures as cf, threading, json, os, re, shutil, subprocess, sys, tempfile, time
+import signal, argparse, concurrent.futures as cf, threading, json, os, re, shutil, subprocess, sys, tempfile, time
 
 _lock = threading.Lock()
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -29,8 +29,17 @@ def log(*a):
     print(*a, flush=True)
 
 
-def run(cmd, **kw):
-    return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **kw)
+def run(cmd, timeout=None, **kw):
+    """Runs a command in its own process group; on a timeout the whole group is killed (the app and its Xvfb included), so a hung
+    app (a native dialog nobody can answer on a hidden display, say) never outlives its shot."""
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True, **kw)
+    try:
+        out, _ = p.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        os.killpg(p.pid, signal.SIGKILL)
+        out, _ = p.communicate()
+        raise
+    return subprocess.CompletedProcess(cmd, p.returncode, out)
 
 
 def themed_config(work, theme, e):
@@ -42,6 +51,9 @@ def themed_config(work, theme, e):
     choices = {"workspace.follow": "never"}
     choices.update(e.get("choices", {}))
     json.dump(choices, open(os.path.join(cfg, "choices.json"), "w"))
+    # Files the entry wants in the settings folder (a name and its words): a last-crash note, say.
+    for name, text in e.get("files", {}).items():
+        open(os.path.join(cfg, name), "w").write(text if isinstance(text, str) else json.dumps(text))
     # Plugins the entry wants installed and allowed: copied from native/plugins/examples with their asked-for powers switched on.
     if e.get("plugins"):
         pdir = os.path.join(cfg, "plugins")
@@ -96,7 +108,7 @@ def app_args(e, docs, theme, flag=True):
 def region(e, rect, size):
     """The crop for an entry: 'full', 'stage', 'right', 'timeline', 'left', 'top' or [x, y, w, h]."""
     W, H = size
-    c = e.get("crop", "full")
+    c = "full" if os.environ.get("HELP_FULL") else e.get("crop", "full")
     if isinstance(c, (list, tuple)):
         return tuple(c)
     cx, cy, cw, ch = rect if rect else (140, 46, W - 420, H - 220)
@@ -105,12 +117,15 @@ def region(e, rect, size):
         return (cx, cy, cw, ch)
     if c == "stage-tight":
         return (cx + 30, cy + 20, cw - 60, ch - 40)
+    # The docks run from just under the menu bar (y 44) to just above the status bar (38 px). The canvas no longer starts there: the
+    # tool options sit along the top of it, so its top is not the docks' top.
+    dock_top, dock_h = 44, H - 80
     if c == "right":
-        return (cx + cw + 8, cy - 2, W - 76 - (cx + cw + 8), H - cy - 6)
+        return (cx + cw + 8, dock_top, W - 76 - (cx + cw + 8), min(dock_h, e.get("maxh", 9999)))
     if c == "timeline":
         return (cx - 4, cy + ch + 6, cw + 8, H - (cy + ch + 6) - 6)
     if c == "left":
-        return (6, cy - 2, cx - 12, H - cy - 6)
+        return (6, dock_top, cx - 12, dock_h)
     if c == "top":
         return (0, 0, W, 44)
     if c == "below-menu":
@@ -300,7 +315,10 @@ def main():
         for n, t, err in ex.map(lambda j: one(j[0], j[1], a, tmp), jobs):
             if err:
                 bad.append((n, t, err))
-    shutil.rmtree(tmp, ignore_errors=True)
+    if not os.environ.get("HELP_KEEP"):
+        shutil.rmtree(tmp, ignore_errors=True)
+    else:
+        log("kept " + tmp)
     log(f"{len(jobs) - len(bad)} of {len(jobs)} made")
     for n, t, err in bad:
         log(f"  failed: {n}-{t}")

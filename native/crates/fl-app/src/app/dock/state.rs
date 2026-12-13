@@ -295,11 +295,13 @@ pub struct DockModel {
     pub revision: u64,
     /// Properties sections something wants in view (a tutorial step): the dock opens and scrolls to them the next time it draws.
     pub reveal: Vec<String>,
+    /// The help-picture harness asked for the section at the top of the list (`panel <id>` in the `--cmd-file`).
+    pub reveal_top: bool,
 }
 
 impl DockModel {
     pub fn new(panels: Vec<PanelMeta>, ids: IdGen) -> DockModel {
-        DockModel { state: DockState { layout: empty_layout(), fresh: Some(true), workspace_id: "draw".into(), user: vec![], rails: None, rail_widths: None, locks: None, menus: None }, panels, ids, win: None, save_due: false, revision: 0, reveal: Vec::new() }
+        DockModel { state: DockState { layout: empty_layout(), fresh: Some(true), workspace_id: "draw".into(), user: vec![], rails: None, rail_widths: None, locks: None, menus: None }, panels, ids, win: None, save_due: false, revision: 0, reveal: Vec::new(), reveal_top: false }
     }
 
     /// The dock as it was saved (`initial()`): a layout tidied, the workspaces, what is locked. Nothing saved is a fresh start.
@@ -583,6 +585,13 @@ impl DockModel {
         } else {
             self.move_panel(id, zone, None);
         }
+    }
+
+    /// Brings one panel forward and scrolls its heading to the top of the list (for the help pictures: it never hides a panel, as
+    /// the View menu's toggle does).
+    pub fn reveal_at_top(&mut self, id: &str) {
+        self.reveal(&[id]);
+        self.reveal_top = true;
     }
 
     /// Puts these panels where they can be seen: brought into the layout when they were put away, brought forward, and (as the dock draws)

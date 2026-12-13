@@ -669,7 +669,7 @@ impl PalettePanel {
     fn picture_window(&mut self, ui: &mut Ui, s: Skin, acts: &mut Vec<Act>) {
         let Some(mut pic) = self.picture.take() else { return };
         let (mut go, mut keep) = (false, true);
-        egui::Window::new("Colours of a picture").id(Id::new("palette-picture")).collapsible(false).resizable(false).show(ui.ctx(), |ui| {
+        egui::Window::new("Colours of a picture").id(Id::new("palette-picture")).collapsible(false).resizable(false).pivot(egui::Align2::CENTER_CENTER).default_pos(ui.ctx().content_rect().center()).show(ui.ctx(), |ui| {
             ui.set_width(260.0);
             controls::tip(ui, s, &format!("{} has {} different colour{}. Pick the most colours to take. With fewer, the closest ones are blended into one.", pic.name, pic.distinct, if pic.distinct == 1 { "" } else { "s" }));
             ui.add_space(8.0);

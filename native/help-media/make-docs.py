@@ -79,6 +79,21 @@ with zipfile.ZipFile(os.path.join(out, "layers.ora"), "w") as z:
     z.writestr("mergedimage.png", _png(lambda d: [f(d) for _, f in _layers]))
 
 
+# A picture with a few families of colour, for the "take the colours from a picture" topic: a sunset over water.
+_sun = Image.new("RGB", (480, 300))
+_d = ImageDraw.Draw(_sun)
+for _y in range(180):
+    _t = _y / 179
+    _d.line([(0, _y), (479, _y)], fill=(int(40 + 215 * _t), int(30 + 140 * _t ** 1.5), int(110 - 50 * _t)))
+_d.ellipse([190, 120, 290, 220], fill=(255, 222, 120))
+_d.rectangle([0, 180, 479, 299], fill=(30, 60, 110))
+for _y in range(184, 300, 9):
+    _d.line([(240 - (_y - 180) // 2, _y), (240 + (_y - 180) // 2, _y)], fill=(255, 196, 110), width=3)
+_d.polygon([(0, 180), (70, 120), (130, 180)], fill=(30, 22, 50))
+_d.polygon([(330, 180), (400, 100), (479, 180)], fill=(26, 18, 44))
+_sun.save(os.path.join(out, "sunset.png"))
+
+
 # A voice-like sound for the sound topics: syllables of a rising and falling hum, so the waveform on the timeline has a shape.
 import math, struct, wave
 with wave.open(os.path.join(out, "voice.wav"), "wb") as w:

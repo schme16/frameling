@@ -1,7 +1,7 @@
 //! A file the help-media harness writes to while a clip is filmed: each new line is something to do right now, so a clip can run a
 //! command without the palette covering the picture. `--cmd-file FILE` turns it on; nothing else reads it.
 //!
-//! One word first, then what it needs: `run view.rulers`, `frame 12`, `workspace animate`, `help undo`, `prefs general`, `ask draw.heldFrame`.
+//! One word first, then what it needs: `run view.rulers`, `frame 12`, `workspace animate`, `help undo`, `prefs general`, `ask draw.heldFrame`, `panel effects` (brings that panel forward and scrolls it to the top).
 //! Lines that start with `#` and blank lines are skipped.
 
 use std::path::PathBuf;
@@ -16,6 +16,7 @@ pub enum Want {
     Help(String),
     Prefs(String),
     Ask(String),
+    Panel(String),
 }
 
 #[derive(Default)]
@@ -67,6 +68,7 @@ pub fn parse_line(line: &str) -> Option<Want> {
         "workspace" if !rest.is_empty() => Some(Want::Workspace(rest.to_string())),
         "help" if !rest.is_empty() => Some(Want::Help(rest.to_string())),
         "prefs" if !rest.is_empty() => Some(Want::Prefs(rest.to_string())),
+        "panel" if !rest.is_empty() => Some(Want::Panel(rest.to_string())),
         "ask" if !rest.is_empty() => Some(Want::Ask(rest.to_string())),
         _ => None,
     }
@@ -81,6 +83,7 @@ mod tests {
         assert_eq!(parse_line("run view.rulers"), Some(Want::Run("view.rulers".into())));
         assert_eq!(parse_line("  frame 12 "), Some(Want::Frame(12.0)));
         assert_eq!(parse_line("workspace animate"), Some(Want::Workspace("animate".into())));
+        assert_eq!(parse_line("panel tileset"), Some(Want::Panel("tileset".into())));
         assert_eq!(parse_line("# a note"), None);
         assert_eq!(parse_line(""), None);
         assert_eq!(parse_line("run"), None);
