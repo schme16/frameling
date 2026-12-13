@@ -1777,9 +1777,11 @@ impl App {
         if self.wheel.ring.active() {
             let tool = self.store.borrow().ui().tool.clone();
             let chips: Vec<Option<paint::Chip>> = (0..crate::app::wheel::ring::SLOTS).map(|s| self.wheel.prefs.id(kind, s).and_then(|id| self.wheel_chip(id, &tool, kind))).collect();
-            let name = self.shell.registry.get_tool(&tool).map(|t| t.label.clone()).unwrap_or_default();
+            let in_hand = self.wheel_chip(&format!("tools.{tool}"), &tool, kind);
             let pointer = self.wheel.pointer(egui_pointer);
-            paint::paint(ctx, &self.wheel.ring, pointer, &chips, &name, self.shell.palette(), self.shell.look(), now);
+            let (pal, look, calm) = (self.shell.palette().clone(), self.shell.look(), self.shell.prefs.reduce_motion);
+            let skin = paint::Skin { pal: &pal, look, calm, now };
+            paint::paint(ctx, &self.wheel.ring, pointer, &chips, in_hand.as_ref(), self.shell.icons_mut(), &skin);
             ctx.request_repaint();
         }
     }
@@ -1787,16 +1789,16 @@ impl App {
     /// What a place says on the ring: its name, what it does, and whether it is what is in hand. `None` for something that is no longer there.
     fn wheel_chip(&self, id: &str, tool: &str, kind: crate::app::wheel::places::Kind) -> Option<crate::app::wheel::paint::Chip> {
         use crate::app::wheel::places;
-        let chip = |label: &str, tip: &str, on: bool| Some(crate::app::wheel::paint::Chip { label: places::chip_label(label).into(), tip: tip.into(), on });
+        let chip = |label: &str, tip: &str, icon: &str, on: bool| Some(crate::app::wheel::paint::Chip { label: places::chip_label(label).into(), tip: tip.into(), icon: icon.into(), hue: places::hue_of(id), on });
         if let Some(p) = places::extras(kind).into_iter().find(|p| p.id == id) {
-            return chip(&p.label, &p.tip, false);
+            return chip(&p.label, &p.tip, places::icon_of(id), false);
         }
         if let Some(t) = id.strip_prefix("tools.") {
             let t = self.shell.registry.get_tool(t)?;
-            return chip(&t.label, &format!("Take the {} tool", t.label.to_lowercase()), t.id == tool);
+            return chip(&t.label, &format!("Take the {} tool", t.label.to_lowercase()), &t.icon, t.id == tool);
         }
         let c = self.shell.registry.get_command(id)?;
-        chip(c.label.trim_end_matches("..."), c.description.as_deref().unwrap_or(""), false)
+        chip(c.label.trim_end_matches("..."), c.description.as_deref().unwrap_or(""), places::icon_of(id), false)
     }
 
     /// What a pick on the wheel does: a tool or a command runs as if chosen from the menu (and says why if it can't), and the two size
