@@ -500,12 +500,10 @@ pub fn pos(x: f64, y: f64) -> Pos2 {
     pos2(x as f32, y as f32)
 }
 
-/// Panels that make good use of a wide, short dock (along the bottom or top) as they are: a row of frames, a list, a grid that wraps,
-/// a picture. The rest are built as one column, and get a column of readable width there rather than being stretched across.
-pub const FILLS_WIDTH: &[&str] = &["timeline", "help", "scripts", "preview", "quests", "notes", "clip-drawings", "quill-pet", "history", "tileset", "colors", "palette", "library", "lipsync"];
-
-/// The widest a one-column panel is drawn.
-pub const COLUMN_W: f32 = 460.0;
+/// Panels that lay themselves out for a wide, short dock (along the bottom or top): a row of frames, a list, a grid that wraps, a picture,
+/// or sections they put side by side (`dock/flow.rs`). The rest are built as one column, and get a column of readable width there
+/// rather than being stretched across.
+pub const FILLS_WIDTH: &[&str] = &["timeline", "help", "scripts", "preview", "quests", "notes", "clip-drawings", "quill-pet", "history", "tileset", "colors", "palette", "library", "lipsync", "layers", "effects", "particles", "artboards"];
 
 /// Where a panel draws inside the room it has: all of it, unless the room is wide and short and the panel is one column.
 pub fn body_rect(id: &str, rect: Rect) -> Rect {
@@ -515,10 +513,7 @@ pub fn body_rect(id: &str, rect: Rect) -> Rect {
     Rect::from_min_size(rect.min, egui::vec2(COLUMN_W, rect.height()))
 }
 
-/// Wide and short: a dock along the bottom or the top, or a window dragged that shape.
-pub fn is_wide(rect: Rect) -> bool {
-    rect.width() > COLUMN_W * 1.5 && rect.width() > rect.height() * 2.0
-}
+pub use super::flow::{COLUMN_W, is_wide};
 
 #[cfg(test)]
 mod body_tests {
@@ -532,6 +527,9 @@ mod body_tests {
         assert_eq!(body_rect("convert", wide).width(), COLUMN_W);
         assert_eq!(body_rect("convert", wide).min, wide.min);
         assert_eq!(body_rect("timeline", wide), wide, "the timeline uses the whole width");
+        for id in ["layers", "effects", "artboards", "preview", "palette", "colors", "particles"] {
+            assert_eq!(body_rect(id, wide), wide, "{id} lays its own sections out across the whole width");
+        }
         assert_eq!(body_rect("convert", side), side, "a side dock is left as it is");
     }
 }

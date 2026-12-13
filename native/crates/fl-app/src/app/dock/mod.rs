@@ -10,6 +10,7 @@ pub mod demo;
 pub mod drag;
 pub mod fit;
 pub mod floats;
+pub mod flow;
 pub mod info;
 pub mod lock;
 pub mod menus;

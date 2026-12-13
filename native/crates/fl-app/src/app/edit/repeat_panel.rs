@@ -167,7 +167,7 @@ fn body(ui: &mut Ui, sk: Skin, seen: &Seen, cmds: &Queue) {
                 edit(RepeatEdit::Turn(r.get("turn") == Some(&Value::Bool(false))));
             }
             ui.add_space(8.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if controls::button(ui, sk, "repeat-page-mid", "Page middle", false, true).clicked() {
                     edit(RepeatEdit::Centre { x: seen.page.0 / 2.0, y: seen.page.1 / 2.0 });
                 }
@@ -197,7 +197,7 @@ fn body(ui: &mut Ui, sk: Skin, seen: &Seen, cmds: &Queue) {
                 }
             }
             ui.add_space(8.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if !point {
                     if controls::button(ui, sk, "repeat-updown", "Up and down", false, true).clicked() {
                         edit(RepeatEdit::Angle(90.0));
@@ -213,7 +213,7 @@ fn body(ui: &mut Ui, sk: Skin, seen: &Seen, cmds: &Queue) {
         }
     }
     ui.add_space(controls::FIELD_GAP);
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         if controls::button(ui, sk, "repeat-expand", "Turn into shapes", false, true).on_hover_text("Make every copy a shape of its own, so you can pick and change each one. The repeat is gone after.").clicked() {
             send(EditCmd::RepeatExpand);
         }

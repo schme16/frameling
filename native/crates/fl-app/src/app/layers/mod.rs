@@ -29,6 +29,9 @@ use std::rc::Rc;
 pub const ROW_H: f32 = 36.0;
 const TOOLS_H: f32 = 44.0;
 const FOOT_H: f32 = 124.0;
+/// In a wide dock: the list's width, and the settings beside it.
+const LIST_W: f32 = 520.0;
+const FOOT_W: f32 = 340.0;
 /// The tallest a section of Properties makes the list, so the sections after it stay in reach.
 const SECTION_MAX: f32 = 460.0;
 
@@ -121,11 +124,23 @@ impl Panel for LayersPanel {
         }
         let mut acts: Vec<Act> = Vec::new();
         let full = ui.max_rect();
-        // The buttons at the top, the list that scrolls, and the settings of the picked layer at the bottom.
-        let tools = Rect::from_min_size(full.min, vec2(full.width(), TOOLS_H));
+        // In a wide, short dock the picked layer's settings sit beside the list instead of under it.
+        let wide = crate::app::dock::flow::is_wide(full);
+        let (main, side) = if wide {
+            let lw = LIST_W.min(full.width() * 0.6);
+            let fw = FOOT_W.min(full.width() - lw - crate::app::dock::flow::GAP).max(200.0);
+            (Rect::from_min_size(full.min, vec2(lw, full.height())), Some(Rect::from_min_size(pos2(full.left() + lw + crate::app::dock::flow::GAP, full.top()), vec2(fw, full.height()))))
+        } else {
+            (full, None)
+        };
+        // The buttons at the top, the list that scrolls, and the settings of the picked layer at the bottom (or at the side).
+        let tools = Rect::from_min_size(main.min, vec2(main.width(), TOOLS_H));
         let foot_h = if active.is_some() { self.foot_need } else { 0.0 };
-        let foot = Rect::from_min_max(pos2(full.left(), (full.bottom() - foot_h - 8.0).max(tools.bottom())), pos2(full.right(), (full.bottom() - 8.0).max(tools.bottom())));
-        let list = Rect::from_min_max(pos2(full.left(), tools.bottom()), pos2(full.right(), foot.top()));
+        let foot = match side {
+            Some(r) => Rect::from_min_size(r.min, vec2(r.width(), foot_h)),
+            None => Rect::from_min_max(pos2(main.left(), (main.bottom() - foot_h - 8.0).max(tools.bottom())), pos2(main.right(), (main.bottom() - 8.0).max(tools.bottom()))),
+        };
+        let list = Rect::from_min_max(pos2(main.left(), tools.bottom()), if side.is_some() { main.max } else { pos2(main.right(), foot.top()) });
         self.tools(ui, cx, s, tools, count, &mut acts);
         let mut list_ui = ui.new_child(egui::UiBuilder::new().max_rect(list).layout(egui::Layout::top_down(egui::Align::Min)));
         list_ui.set_clip_rect(list.intersect(ui.clip_rect()));
@@ -135,7 +150,7 @@ impl Panel for LayersPanel {
         });
         if let Some(id) = &active {
             let mut foot_ui = ui.new_child(egui::UiBuilder::new().max_rect(foot).layout(egui::Layout::top_down(egui::Align::Min)));
-            let need = self.foot(&mut foot_ui, cx, s, foot, id, &mut acts).max(FOOT_H);
+            let need = self.foot(&mut foot_ui, cx, s, foot, id, side.is_some(), &mut acts).max(FOOT_H);
             if (need - self.foot_need).abs() > 0.5 {
                 self.foot_need = need;
                 ui.ctx().request_repaint();
@@ -620,14 +635,16 @@ impl LayersPanel {
     }
 
     /// How see-through the picked layer is and how it blends with what is under it.
-    fn foot(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, r: Rect, id: &str, acts: &mut Vec<Act>) -> f32 {
+    fn foot(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, r: Rect, id: &str, beside: bool, acts: &mut Vec<Act>) -> f32 {
         let (opacity, blend) = {
             let st = cx.store.borrow();
             let l = fl_doc::doc::find_layer(st.doc(), Some(id));
             (l.and_then(|l| l.get("opacity")).and_then(Value::as_f64).unwrap_or(1.0), l.and_then(|l| l.get("blend")).and_then(Value::as_str).unwrap_or("normal").to_string())
         };
-        ui.painter().line_segment([pos2(r.left(), r.top() + 0.5), pos2(r.right(), r.top() + 0.5)], Stroke::new(1.0, s.pal.line_soft));
-        let inner = r.shrink2(vec2(12.0, 0.0));
+        if !beside {
+            ui.painter().line_segment([pos2(r.left(), r.top() + 0.5), pos2(r.right(), r.top() + 0.5)], Stroke::new(1.0, s.pal.line_soft));
+        }
+        let inner = if beside { r } else { r.shrink2(vec2(12.0, 0.0)) };
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
         child.add_space(8.0);
         let pct = (opacity * 100.0 + 0.5).floor();
