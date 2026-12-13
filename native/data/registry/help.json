@@ -6467,6 +6467,31 @@
   "media": "tilemaps.mp4"
  },
  {
+  "id": "tile-select",
+  "title": "Selecting, moving and copying tiles",
+  "summary": "Pick cells on a tile layer with a box, then drag them, nudge them, cut, copy and paste them, or send them to another tile layer.",
+  "section": "Drawing",
+  "keywords": [
+   "tilemap",
+   "tile map",
+   "level",
+   "select tiles",
+   "move tiles",
+   "copy tiles",
+   "paste tiles",
+   "cut tiles",
+   "nudge",
+   "marquee",
+   "move to layer",
+   "send tiles",
+   "other layer",
+   "overwrite",
+   "multi select",
+   "arrow keys"
+  ],
+  "media": "tile-select.mp4"
+ },
+ {
   "id": "tile-mode",
   "title": "Tile mode (seamless drawing)",
   "summary": "Shows your drawing repeated on every side, and drawing off one edge carries on at the other. For seamless tiles and patterns.",

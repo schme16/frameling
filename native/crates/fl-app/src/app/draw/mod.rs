@@ -562,6 +562,7 @@ impl Draw {
         self.pump_select(cx);
         self.text_frame(cx);
         self.psel_watch(cx);
+        self.tsel_watch(cx);
         self.psel_follow(cx);
         self.xf_watch(cx);
         self.sync_clip_flags();
@@ -1276,6 +1277,11 @@ pub fn pencil_brush(size: f64) -> fl_format::types::BrushSettings {
 /// The active layer is a pixel layer, so the Brush paints dabs on it.
 pub(super) fn on_pixel_layer(store: &Store) -> bool {
     active_layer(store.doc(), store.ui().active_layer_id.as_deref()).0.is_some_and(|i| s(&list(store.doc(), "layers")[i], "kind") == Some("pixel"))
+}
+
+/// The active layer is a tilemap layer, so the Select tool picks cells.
+pub(super) fn on_tile_layer(store: &Store) -> bool {
+    active_layer(store.doc(), store.ui().active_layer_id.as_deref()).0.is_some_and(|i| s(&list(store.doc(), "layers")[i], "kind") == Some("tilemap"))
 }
 
 pub(super) fn is_merge(store: &Store) -> bool {

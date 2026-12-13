@@ -484,6 +484,16 @@ impl Choices {
         }));
     }
 
+    /// Puts a question that is not one of the registered choices to the person with its sheet, every time, and remembers nothing.
+    /// `done` gets what they picked, or None when the sheet is closed (and when nothing can be asked).
+    pub fn ask_now(&self, def: &ChoiceDef, done: impl FnOnce(Option<Answer>) + 'static) {
+        let asker = self.inner.borrow().asker.clone();
+        match asker {
+            Some(asker) => asker(def, Box::new(done)),
+            None => done(None),
+        }
+    }
+
     /// The choices "Answer them all the usual way" would set: not the ones that must always ask, nor the already answered.
     pub fn usual_answer_ids(&self) -> Vec<String> {
         let i = self.inner.borrow();

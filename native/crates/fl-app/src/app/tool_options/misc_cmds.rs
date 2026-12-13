@@ -118,7 +118,13 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, tools: &Rc
         let (st, q, st2) = (store.clone(), asks.clone(), store.clone());
         let mut h = Handler::new(move || {
             let Ok(mut s) = st.try_borrow_mut() else { return };
-            let tool = if on_pixel(&s) { pixel } else { vector };
+            let tool = if on_pixel(&s) {
+                pixel
+            } else if id == "select.box" && crate::app::draw::on_tile_layer(&s) {
+                Some("tile-select")
+            } else {
+                vector
+            };
             match tool {
                 Some(t) => s.set_ui(fl_doc::store::UiPatch { tool: Some(t.to_string()), ..Default::default() }),
                 None => {

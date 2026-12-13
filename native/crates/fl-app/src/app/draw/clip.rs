@@ -80,6 +80,8 @@ pub enum ToolCmd {
     CancelPress,
     /// Undo while pasted or moved pixels float: they go back, and the drawing is left as it was.
     PutBackPixels,
+    /// What the Select tool on a tilemap layer has besides the shared commands (`tile/select.rs`).
+    Tiles(super::tile::select::TileCmd),
 }
 
 #[derive(Default)]
@@ -226,6 +228,10 @@ impl Draw {
                 }
             }
         }
+        // On a tilemap layer the Select tool's pick has the shared commands.
+        if self.tile_cmd(&c, cx) {
+            return;
+        }
         // The Transform tool takes Escape and the arrow keys while it is in hand.
         if self.xf_intercept(&c, cx) {
             return;
@@ -307,6 +313,8 @@ impl Draw {
             ToolCmd::Nudge { dx, dy } => self.transform_selected(cx, "Nudge", MatrixFor::All(translate(dx, dy)), Some("nudge")),
             // Off a pixel layer there is nothing floating to put back, unless the layer changed under it.
             ToolCmd::PutBackPixels => self.cancel_floating(),
+            // Off a tilemap layer there is nothing picked to send.
+            ToolCmd::Tiles(_) => {}
         }
     }
 
@@ -330,6 +338,9 @@ impl Draw {
         self.set_clip_flag(super::commands::HAS_PIXELS, self.px.clip.is_some());
         self.set_clip_flag(super::commands::HAS_PIXEL_SELECTION, self.px.sel.is_some() || self.px.float.is_some());
         self.set_clip_flag(super::commands::XFORM_DIRTY, self.xf_dirty());
+        let (picked, copied) = self.tile.sel_flags();
+        self.set_clip_flag(super::commands::HAS_TILE_SELECTION, picked);
+        self.set_clip_flag(super::commands::HAS_TILES, copied);
     }
 
     fn copy_selected(&mut self, store: &Store) {

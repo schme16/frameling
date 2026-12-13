@@ -70,6 +70,29 @@
   "hasLeave": false
  },
  {
+  "id": "tile-select",
+  "label": "Select",
+  "icon": "select",
+  "key": "v",
+  "layers": [
+   "tilemap"
+  ],
+  "order": 5,
+  "group": "select",
+  "groupAt": 0,
+  "help": "tile-select",
+  "cursor": "crosshair",
+  "hasOptions": true,
+  "hasDown": true,
+  "hasMove": true,
+  "hasUp": true,
+  "hasHover": true,
+  "hasCancel": true,
+  "hasOverlay": true,
+  "hasOnKey": false,
+  "hasLeave": false
+ },
+ {
   "id": "select-lasso",
   "label": "Lasso",
   "icon": "lasso",

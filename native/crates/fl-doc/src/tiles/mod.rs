@@ -5,6 +5,7 @@
 pub mod cells;
 pub mod data;
 pub mod model;
+pub mod pick;
 pub mod props;
 pub mod shapes;
 pub mod terrain;

@@ -14,7 +14,7 @@ use fl_doc::tiles::terrain::has_terrain_tiles;
 use fl_doc::tiles::ui::ShapeMode;
 
 pub fn handles(tool: &str) -> bool {
-    matches!(tool, "tile-brush" | "tile-rect" | "tile-fill" | "tile-eraser" | "tile-picker" | "tile-shape")
+    matches!(tool, "tile-brush" | "tile-rect" | "tile-fill" | "tile-eraser" | "tile-picker" | "tile-shape" | "tile-select")
 }
 
 pub struct TileOptions {
@@ -30,6 +30,9 @@ impl TileOptions {
     pub fn show(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, sk: Skin, tool: &str) {
         if tool == "tile-shape" {
             return self.shape(ui, cx, sk);
+        }
+        if tool == "tile-select" {
+            return self.select(ui, cx, sk);
         }
         let tiles_rc = self.hub.tiles.clone();
         let mut run: Vec<&'static str> = Vec::new();
@@ -92,6 +95,28 @@ impl TileOptions {
                 _ => "Click or drag to place the tile. Shift+click draws a straight line. Alt+click picks up a tile from the map.",
             },
         );
+        for id in run {
+            cx.shell.request(id);
+        }
+    }
+
+    /// The Select tool: what to do with the picked cells, and how picking works.
+    fn select(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, sk: Skin) {
+        let mut run: Vec<&'static str> = Vec::new();
+        controls::head(ui, sk, "With the picked tiles", None);
+        ui.horizontal_wrapped(|ui| {
+            if controls::button(ui, sk, "tile-sel-move", "Move to layer...", false, true).tip("Take them off this layer and put them on another tile layer").clicked() {
+                run.push("tiles.moveToLayer");
+            }
+            if controls::button(ui, sk, "tile-sel-copy", "Copy to layer...", false, true).tip("Put a copy on another tile layer").clicked() {
+                run.push("tiles.copyToLayer");
+            }
+            if controls::button(ui, sk, "tile-sel-clear", "Clear", false, true).tip("Empty the picked cells (Delete)").clicked() {
+                run.push("edit.delete");
+            }
+        });
+        ui.add_space(controls::FIELD_GAP);
+        controls::tip(ui, sk, "Drag a box to pick cells. Shift adds another box, Alt or Ctrl takes cells away. Drag the picked cells to move them, Alt+drag to copy them, or use the arrow keys. Cut, Copy and Paste work too.");
         for id in run {
             cx.shell.request(id);
         }
