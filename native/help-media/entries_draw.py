@@ -1,4 +1,4 @@
-from entries import P, C, play, stroke_clip, tool_clip, wave, circle
+from entries import P, C, play, stroke_clip, tool_clip, wave, circle, more_open
 
 # The brush pictures show the brush, not Quill's hints about a first drawing.
 QUIET = {"nudge.drawn": "off", "nudge.page": "off"}
@@ -9,17 +9,17 @@ ENTRIES = [
     C("merge-drawing", stroke_clip(circle(0.5, 0.5, 0.2)), run=["tools.brush", "draw.toggleMerge"], doc="blank-vector"),
     C("draw-on", [("wait", 3.0)], run=["view.panel.draw-on", "trim.drawOn"], doc="bouncing-logo", crop="below-menu"),
     C("brush-parts", stroke_clip(), run=["tools.brush", "draw.moreBrushOptions"], doc="blank-vector", crop="full", choices=QUIET),
-    C("brush-presets", [("wait", 3.0)], run=["tools.brush", "draw.moreBrushOptions"], doc="blank-vector", crop="right"),
+    C("brush-presets", [("wait", 0.6), ("abs", (407, 74)), ("move_abs", (900, 600), 0.4), ("wait", 2.2)], run=["tools.brush", "draw.moreBrushOptions"], doc="blank-vector", size=(1700, 900), crop=[162, 44, 1181, 640]),
     P("brush-import", run=["tools.brush", "brush.import"]),
     C("brush-tips", stroke_clip(), run=["tools.brush", "brush.tip.chalk"], doc="blank-vector", crop="full", choices=QUIET),
     C("brush-own", stroke_clip(), run=["tools.brush", "brush.makeAlong"], doc="blank-vector", crop="full"),
     C("brush-picker", [("wait", 3.0)], run=["tools.brush", "brush.picker"], doc="blank-vector", crop="full", choices=QUIET),
     P("tool-bar", doc="blank-vector", run=["tools.brush"], size=(1700, 900), crop=[162, 44, 1181, 150], choices=QUIET),
     P("text", doc="blank-vector", run=["tools.text", "view.panel.text"], crop="right"),
-    P("text-on-path", doc="blank-vector", run=["tools.text", "text.onPath"], crop="right"),
+    more_open("text-on-path", "blank-vector", ["tools.text", "text.onPath"]),
     C("text-animators", [("wait", 3.0)], run=["tools.text", "text.animate.fade"], doc="title-card", crop="right"),
     P("text-swap-fonts", run=["tools.text", "text.swapFonts"]),
-    P("pixel-text", doc="hero-sprites", run=["tools.text", "text.pixelType"], crop="right"),
+    more_open("pixel-text", "hero-sprites", ["tools.text", "text.pixelType"]),
     P("tileset", doc="tileset", run=["view.panel.tileset"], crop="right"),
     C("tilemaps", stroke_clip(), doc="blank-level", run=["tools.tile-brush"]),
     C("tile-select", [("abs", (229, 702)), ("wait", 0.6), ("adrag", (362, 261), (502, 314)), ("wait", 1.0), ("adrag", (432, 288), (579, 221)), ("wait", 1.4)], doc="tileset", run=["tools.tile-select"], size=(1280, 800)),

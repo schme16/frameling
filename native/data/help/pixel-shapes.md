@@ -2,7 +2,7 @@ On a pixel layer the shape tools ([Rectangle](help:tool-rect), [Ellipse](help:to
 
 **Thicker outlines.** Turn on **Thicker outline** in the tool bar (or in Preferences > General, where it is called *Thicker pixel outlines*). Then set **Outline**, from 1 to 16 pixels. Both places change the same setting, so use whichever is closer. It stays as you left it the next time you open Frameling, and it starts off, so shapes keep the classic one pixel look until you ask.
 
-- **A rectangle or an ellipse** keeps the size you drag. The outline grows inwards, so a 20 pixel wide box is still 20 pixels wide. If the outline is thicker than the shape can hold, the shape comes out solid in colour A.
+- **A rectangle or an ellipse** keeps the size you drag. The outline grows inwards, so a 20 pixel wide box is still 20 pixels wide. If the outline is thicker than the shape can hold, the shape comes out solid in the outline colour (B).
 - **A line** has its outline centred on the path, a little like a brush walking along it. **A polygon, a star or a pen path** has an outline of the same width all the way round, with pointed corners (the brush shape does not matter there). The pen paints when you finish the path, and shows the thickness in its options too.
 - **The fill stays the fill.** Thickness only changes the outline. With the outline set to none there is no outline, so the fill covers the shape as before.
 - It paints with the same brush shape as the pixel Brush, so pick a round brush for rounder corners.

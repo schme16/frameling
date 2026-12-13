@@ -408,12 +408,8 @@ impl Draw {
     /// The fill, stroke and line colours shapes are drawn with (`shapeColors`).
     pub(super) fn shape_colours(&self, store: &fl_doc::store::Store) -> ShapeColours {
         let ui = store.ui();
-        let o = &self.px.opts;
-        let (fill, stroke) = if o.paint_wells {
-            (o.shape_filled.then(|| ui.color.clone()), Some(ui.color.clone()))
-        } else {
-            fl_doc::colour::shape_colours(ui)
-        };
+        // The same in the Pixel workspace as in the others: filled with colour A and outlined with colour B (either can be none).
+        let (fill, stroke) = fl_doc::colour::shape_colours(ui);
         ShapeColours { fill, stroke, line: ui.color.clone() }
     }
 

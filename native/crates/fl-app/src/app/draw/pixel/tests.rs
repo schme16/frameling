@@ -820,3 +820,47 @@ fn the_pencil_paints_with_a_and_a_right_click_paints_with_b() {
     let ui = run.store.ui();
     assert_eq!((ui.color.as_str(), ui.fill_color.as_deref()), ("#ff0000", Some("#0000ff")), "the pair is back as it was");
 }
+
+// A rectangle in the Pixel workspace is made like a Vector one: filled with colour A and outlined with colour B, and either can be none.
+#[test]
+fn a_pixel_rectangle_is_filled_with_a_and_outlined_with_b() {
+    let doc = json!({"format": "frameling", "version": 5, "id": "d", "name": "T", "width": 16, "height": 16, "fps": 12, "length": 2, "background": "#ffffff",
+        "layers": [{"id": "l1", "name": "Pixels", "kind": "pixel", "pixelSize": 1, "visible": true, "locked": false, "opacity": 1, "cels": []}],
+        "drawings": {}, "clips": [], "markers": [], "swatches": []});
+    let mk = |x: f64, y: f64, t: f64| ToolPointer { x, y, pressure: 0.5, has_pressure: false, shift: false, alt: false, modifier: false, button: 0, pointer_type: PointerType::Mouse, time: t, tilt_x: None, tilt_y: None, twist: None };
+    let colour_at = |run: &Run, x: usize, y: usize| {
+        let grid = base64_grid(&run.cels()[0]["grid"]);
+        let i = (y * 16 + x) * 4;
+        [grid[i], grid[i + 1], grid[i + 2], grid[i + 3]]
+    };
+    let draw = |a_on: bool, b: Option<&str>, tool: &str| {
+        let mut run = Run::new(&doc);
+        run.draw.px.opts.paint_wells = true;
+        run.store.set_ui_with(|ui| {
+            ui.active_layer_id = Some("l1".into());
+            ui.color = "#ff0000".into();
+            ui.fill_color = b.map(str::to_string);
+            ui.stroke_on = a_on;
+        });
+        run.stroke(tool, &[mk(2.5, 2.5, 0.0), mk(10.5, 10.5, 8.0), mk(10.5, 10.5, 12.0)], false);
+        run
+    };
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    const BLUE: [u8; 4] = [0, 0, 255, 255];
+    for tool in ["rect", "ellipse"] {
+        let run = draw(true, Some("#0000ff"), tool);
+        assert_eq!(colour_at(&run, 6, 6), RED, "{tool}: the inside is A");
+        assert_eq!(colour_at(&run, 6, 2), BLUE, "{tool}: the edge is B");
+    }
+    let run = draw(true, Some("#0000ff"), "rect");
+    assert_eq!(colour_at(&run, 2, 2), BLUE, "the corner is B");
+    assert_eq!(colour_at(&run, 10, 6), BLUE, "the far edge is B");
+    // B is none: a solid shape in A. A is none: just the outline, in B.
+    let run = draw(true, None, "rect");
+    assert_eq!((colour_at(&run, 6, 6), colour_at(&run, 2, 2)), (RED, RED), "with B none the shape is all A");
+    let run = draw(false, Some("#0000ff"), "rect");
+    assert_eq!((colour_at(&run, 6, 6)[3], colour_at(&run, 2, 2)), (0, BLUE), "with A none only the outline, in B, is drawn");
+    // A line is still A.
+    let run = draw(true, Some("#0000ff"), "line");
+    assert_eq!(colour_at(&run, 6, 6), RED, "a line is drawn in A");
+}

@@ -70,7 +70,7 @@ ENTRIES = [
     P("brush-edit-points", run=["tools.points", "select.all"], crop="full"),
     P("polygon-star", run=["tools.star"], crop="full"),
     C("hold-to-tidy", stroke_clip(wave(0.2, 0.8, 0.5, 0.1)) + [("wait", 1)], run=["tools.brush", "draw.holdToTidy"], doc="blank-vector"),
-    P("line-style", run=["tools.line", "stroke.dash.dashed"], crop="right"),
+    C("line-style", [("drag", [(0.3, 0.6), (0.85, 0.4)]), ("wait", 0.4), ("abs", (1291, 69)), ("wait", 0.6), ("abs", (1250, 301)), ("move_abs", (1100, 700), 0.8)], run=["tools.line", "stroke.dash.dashed"], size=(1700, 900), crop=[162, 44, 1181, 560], still=True, settle=3),
     P("gradients", run=["tools.gradient"], crop="right"),
     P("gradient-angular", run=["tools.gradient", "colors.angular"], crop="right"),
     P("gradient-diamond", run=["tools.gradient", "colors.diamond"], crop="right"),
