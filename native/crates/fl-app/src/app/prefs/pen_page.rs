@@ -180,6 +180,20 @@ pub fn show(pc: &mut PageCx, link: &mut PenLink) {
     if let Some(Change::Select(v)) = pc.row("pen.barrel2", "Other button", Some("The second button on the barrel, the middle click. Many pens have only one."), Some(ctl(s.pen.barrel2)), None) {
         s.pen.barrel2 = BarrelAction::from_id(&v).unwrap_or(s.pen.barrel2);
     }
+    // A button the tablet sends as a key, a mouse button or a tablet button (Check my pen found out): said here, with a way to forget it.
+    for (n, learned) in [(1, s.learned.button1.clone()), (2, s.learned.button2.clone())] {
+        let Some(text) = learned else { continue };
+        let words = crate::app::pen::learned::words_of(&text);
+        let label = if n == 1 { "Button nearest the tip comes as" } else { "Other button comes as" };
+        let hint = format!("{words}. Frameling treats it as the pen's button while a pen is near, so it does not also do what that key does. Forget it to go back to the pen's own button.");
+        if let Some(Change::Button(_)) = pc.row(&format!("pen.learned{n}"), label, Some(&hint), Some(Control::Buttons(vec![Btn::new("Forget it").small()])), None) {
+            if n == 1 {
+                s.learned.button1 = None;
+            } else {
+                s.learned.button2 = None;
+            }
+        }
+    }
     if let Some(Change::Switch(v)) = pc.row("pen.swap", "Swap my two pen buttons", Some("Turn this on if the button nearest the tip does what the other one should. Tablets don't all number them the same way."), Some(Control::Switch { on: s.pen.swap_buttons }), None) {
         s.pen.swap_buttons = v;
     }

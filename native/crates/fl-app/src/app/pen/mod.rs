@@ -23,6 +23,7 @@
 pub mod debug;
 pub mod edges;
 pub mod egui_in;
+pub mod learned;
 pub mod meter;
 pub mod native;
 pub mod pair;
@@ -112,6 +113,13 @@ pub struct PenInput {
     wayland: Option<wayland::Wayland>,
     window_seen: bool,
     pub settings: PenSettings,
+    /// Buttons that come as a key, a mouse button or a tablet button, and which are held now (`learned.rs`).
+    learned: learned::Learned,
+    learned_from: fl_pen::settings::LearnedButtons,
+    held: learned::Held,
+    held_applied: learned::Held,
+    /// The last sample from a pen in range, as it came, for a button that changes while the pen is still.
+    last_pen: Option<RawPen>,
     stream: PenStream,
     tracker: PenTracker,
     edges: Edges,
@@ -155,6 +163,11 @@ impl PenInput {
             wayland: None,
             window_seen: false,
             settings: prefs::load(),
+            learned: Default::default(),
+            learned_from: Default::default(),
+            held: Default::default(),
+            held_applied: Default::default(),
+            last_pen: None,
             stream: PenStream::new(false),
             tracker: PenTracker::default(),
             edges: Edges::default(),
@@ -205,6 +218,28 @@ impl PenInput {
     pub fn raw_input_hook(&mut self, raw: &egui::RawInput) {
         self.egui_time = raw.time.unwrap_or(self.egui_time);
         self.egui_events.extend(raw.events.iter().filter(|e| matches!(e, egui::Event::PointerMoved(_) | egui::Event::PointerButton { .. } | egui::Event::PointerGone | egui::Event::WindowFocused(false) | egui::Event::Touch { .. })).cloned());
+    }
+
+    /// A pen is at the tablet: in range now, or seen within the last few seconds and not gone.
+    pub fn pen_present(&self) -> bool {
+        self.pen_seen_at.is_some_and(|t| self.pen_now - t <= learned::PRESENT_FOR)
+    }
+
+    /// Called from `raw_input_hook` before anything else reads the events: the keys, mouse buttons and tablet buttons that are really a
+    /// pen's buttons (Pen and tablet, or Check my pen, found them) are taken out of the frame's input and kept as held buttons, which
+    /// ride on the pen's samples as its own button bits. `off` leaves everything alone (Check my pen is open and needs to see it all).
+    pub fn take_learned(&mut self, raw: &mut egui::RawInput, pad_down: &[u8], off: bool) {
+        if self.learned_from != self.settings.learned {
+            self.learned_from = self.settings.learned.clone();
+            self.learned.set(&self.learned_from);
+        }
+        let present = self.pen_present();
+        self.held = self.learned.filter(&mut raw.events, pad_down, present, !off);
+    }
+
+    /// A learned tablet button that is held: the tablet page's own bindings must not also run it.
+    pub fn learned_pad_taken(&self, n: u8) -> bool {
+        self.learned.pad_taken(n)
     }
 
     /// Once the window exists, start the listeners that need it. Only the first call does anything.
@@ -320,6 +355,13 @@ impl PenInput {
         } else if pen.iter().any(|s| s.source.is_pen() && !s.in_range) {
             self.pen_seen_at = None;
         }
+        // The pen's own samples, as they came, so a learned button that changes while the pen is still has one to ride on.
+        if let Some(l) = pen.iter().rev().find(|s| s.source.is_pen()) {
+            self.last_pen = l.in_range.then_some(*l);
+        }
+        let held_bits = learned::bits_for(self.held, self.settings.pen.swap_buttons);
+        learned::inject(&mut pen, self.last_pen.as_ref(), held_bits, self.held != self.held_applied, now);
+        self.held_applied = self.held;
         let pen_in_play = here || pen_near_at(self.pen_seen_at, now);
         for s in &pen {
             let ms = s.arrived * 1000.0;

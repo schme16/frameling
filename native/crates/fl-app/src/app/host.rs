@@ -1312,10 +1312,18 @@ impl eframe::App for App {
     /// The mouse and finger events, before egui reads them: each is a sample of the pen's queue.
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
         // A tablet's learned buttons, keys and dials first: what they send never reaches the pen path, the shortcuts or the canvas.
-        let pad: Vec<u8> = self.pen.take_buttons().0.into_iter().filter_map(|b| if let crate::app::pen::sample::PenButton::Express(n) = b { Some(n) } else { None }).collect();
+        let (pressed, down) = self.pen.take_buttons();
+        let express = |v: Vec<crate::app::pen::sample::PenButton>| -> Vec<u8> { v.into_iter().filter_map(|b| if let crate::app::pen::sample::PenButton::Express(n) = b { Some(n) } else { None }).collect() };
+        let (mut pad, pad_down) = (express(pressed), express(down));
+        let check_open = self.pass6.pen_check.is_open();
+        // A pen's button that reaches the window as a key, a mouse button or a tablet button (the pen check found out which) is the pen's
+        // button: what it sent is taken out of the frame, and the pen path reads it as that button.
+        self.pen.take_learned(raw, &pad_down, check_open);
+        pad.retain(|n| !self.pen.learned_pad_taken(*n));
         // While Check my pen is open it sees everything a tablet sends and nothing runs: a dial turned to find it must not also zoom the page.
-        let ran = if self.pass6.pen_check.is_open() {
-            self.pass6.pen_check.note_events(&raw.events, &pad);
+        let ran = if check_open {
+            let now = raw.time.unwrap_or(0.0);
+            self.pass6.pen_check.note_events(&mut raw.events, &pad, now);
             Vec::new()
         } else {
             self.tablet.borrow_mut().intercept(&mut raw.events, &pad)
@@ -1575,6 +1583,10 @@ impl eframe::App for App {
             self.shell.pen_link.settings = self.pen.settings.clone();
             self.shell.pen_link.samples = self.pen.frame().raw.clone();
         }
+        // Check my pen changes the buttons in the same settings, and keeps them.
+        if self.pass6.pen_check.is_open() {
+            self.pass6.pen_check.sync_settings(&self.pen.settings);
+        }
         self.shell.overlays(&ctx);
         if let Some(changed) = self.shell.pen_link.changed.take() {
             self.tool_state.borrow_mut().set_pen_settings(changed);
@@ -1603,6 +1615,9 @@ impl eframe::App for App {
         self.more.frame(&ctx, &mut self.shell, &self.dock.info);
         self.pass6.note_exports(self.export.done);
         let acts6 = self.pass6.frame(&ctx, &mut self.shell, &mut self.files, self.canvas.settings.through_camera);
+        if let Some(changed) = self.pass6.pen_check.changed.take() {
+            self.tool_state.borrow_mut().set_pen_settings(changed);
+        }
         self.do_acts(acts6);
         self.more.nudge.frame(&ctx, &self.store, self.shell.prefs.show_quill, &self.shell.prefs_win.choices, &self.shell.asks);
         self.saved_window.show(&ctx, &mut self.shell, &self.edit_state, self.draw.px.has_selection());

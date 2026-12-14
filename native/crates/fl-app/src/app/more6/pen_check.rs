@@ -1,13 +1,20 @@
-//! Check my pen with Quill (`src/tablet/check/`): a window that asks for one thing at a time (hover, press, lean, twist, flip, the buttons, a
-//! fast scribble), ticks each off as it sees it, then saves a small report file for whoever is fixing pen support. The decisions about
-//! when a step is done are plain functions of what the pen said during it (`step_done`), the same as today's; the window only feeds them.
-//! The express keys step waits for the keys to be read (the pen path reads the barrel buttons only).
+//! Check my pen with Quill (`src/tablet/check/`): a window that walks through one thing at a time (hover, press, lean, twist, flip, the
+//! buttons, a fast scribble, the tablet's keys), says plainly what to do, ticks each off when it hears it, and only moves on when the
+//! person presses Next (or skips a step the pen doesn't have). The end is a summary of what each button does, with a way to change it, and
+//! a small report file for whoever is fixing pen support. The decisions about when a step is done are plain functions of what the pen
+//! said during it (`step_done`) and of the walk (`pen_walk.rs`); the window only feeds them.
+//!
+//! A pen button may reach Frameling as a key, a key combination, a mouse button or a tablet button instead of the pen's own button.
+//! The button steps listen for all of these, ask "is that this button?" before keeping one, and put what they learned in the pen
+//! settings (`LearnedButtons`), where the pen path treats it as the pen's button (`app/pen/learned.rs`).
 
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::mpsc::{channel, Receiver};
 
-use egui::{pos2, vec2, Color32, Context, Id, Key, Modifiers, Rect, Sense, Stroke};
+use egui::{pos2, vec2, Context, Id, Key, Modifiers, Sense, Stroke};
+use fl_pen::buttons::BarrelAction;
+use fl_pen::settings::PenSettings;
 use serde_json::{json, Value};
 
 use crate::app::ask::{Kind, ToastOpts};
@@ -19,6 +26,8 @@ use crate::app::mascot::lines::line;
 use crate::app::pen::sample::{bits, RawPen};
 use crate::app::tablet::trigger::Trigger;
 use super::pen_live::{self, Live};
+use super::pen_walk::{button_slot, Heard, Moved, Reply, Sent, Walk};
+use crate::app::pen::learned::{modifier_trigger, ModSet};
 use crate::app::prefs::widgets::{cr, Cx};
 use crate::app::shell::commands::{CommandTable, Handler};
 use crate::app::shell::Shell;
@@ -55,18 +64,54 @@ impl Step {
         }
     }
 
-    pub fn label(self) -> &'static str {
+    /// What to do right now, said plainly, big on the screen.
+    pub fn instruction(self) -> &'static str {
         match self {
-            Step::Hover => "Hover",
-            Step::Pressure => "Press",
-            Step::Tilt => "Lean",
-            Step::Twist => "Twist",
-            Step::Eraser => "Eraser end",
-            Step::Barrel1 => "Button nearest the tip",
-            Step::Barrel2 => "Other button",
-            Step::Scribble => "Fast scribble",
-            Step::Keys => "Express keys and ring",
+            Step::Hover => "Hold your pen just above the pad",
+            Step::Pressure => "Touch the pen to the pad and draw one line, pressing harder as you go",
+            Step::Tilt => "Draw with the pen leaning over to the left, then to the right",
+            Step::Twist => "Draw while you twist the pen in your fingers",
+            Step::Eraser => "Flip the pen over and touch the pad with the eraser end",
+            Step::Barrel1 => "Press the button nearest the tip",
+            Step::Barrel2 => "Now press the button further up",
+            Step::Scribble => "Scribble fast on the pad for a couple of seconds",
+            Step::Keys => "Press a key on your tablet, or turn its ring or dial",
         }
+    }
+
+    /// A little more, in smaller words.
+    pub fn hint(self) -> &'static str {
+        match self {
+            Step::Hover => "Keep it off the pad and wiggle it about a little.",
+            Step::Pressure => "Start with the lightest touch you can, and finish pressing as hard as you can.",
+            Step::Tilt => "Tip it right over, as if you were shading with the side of a pencil.",
+            Step::Twist => "Most pens can't do this, so skip it if yours can't.",
+            Step::Eraser => "Drag it along the pad a little.",
+            Step::Barrel1 => "Press it and let go. You don't need to draw.",
+            Step::Barrel2 => "Press it and let go. If your pen only has one button, skip this one.",
+            Step::Scribble => "This tells Quill how many dots a second your pen sends.",
+            Step::Keys => "Any one will do. Only tablets with keys or a ring have these.",
+        }
+    }
+
+    /// The words on the skip button. A pen always has a tip, so the first, second and last steps say it plainly; the rest are things a pen
+    /// may not have.
+    pub fn skip_label(self) -> &'static str {
+        match self {
+            Step::Hover | Step::Pressure | Step::Scribble => "Skip this step",
+            Step::Keys => "My tablet doesn't have this",
+            _ => "My pen doesn't have this",
+        }
+    }
+
+    /// The grey pad is wanted for this step (the button steps listen without it).
+    pub fn wants_pad(self) -> bool {
+        !matches!(self, Step::Barrel1 | Step::Barrel2 | Step::Keys)
+    }
+
+    /// A button step, which listens for keys and mouse buttons as well as the pen's own button.
+    pub fn is_button(self) -> bool {
+        button_slot(self).is_some()
     }
 }
 
@@ -201,7 +246,8 @@ enum Phase {
     /// Quill asks first (the first time a pen is seen): Let's go, Not now or Don't ask again.
     Offer,
     Run,
-    Save,
+    /// The walk is over: what each button does, with a way to change it, then saving the report.
+    Summary,
     Saved,
 }
 
@@ -243,6 +289,20 @@ pub fn eraser_may_hide() -> bool {
     cfg!(target_os = "linux") && !(std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland") && std::env::var_os("WAYLAND_DISPLAY").is_some())
 }
 
+/// A hint for something heard that the step was not asking for: the pen touching when it should hover, or hovering when it should press.
+/// None when what was heard is just what is wanted, or nothing yet.
+pub fn wrong_hint(step: Step, s: &Stats) -> Option<&'static str> {
+    match step {
+        Step::Hover if s.contact > 0 && s.hover < 6 => Some("That was the pen touching. For this one, hold it just above the pad."),
+        Step::Pressure | Step::Tilt | Step::Twist | Step::Scribble if s.contact == 0 && s.hover >= 30 => Some("I can hear the pen above the pad. Touch it down and draw."),
+        _ => None,
+    }
+}
+
+/// How long modifier keys pressed on their own wait before they are put forward as a button, so Ctrl and then Z, pressed a moment apart,
+/// are heard as Ctrl+Z and not as Ctrl.
+pub const MODIFIER_SETTLE: f64 = 0.25;
+
 pub struct PenCheck {
     pub open: Rc<Cell<bool>>,
     memory: Memory,
@@ -262,10 +322,9 @@ pub struct PenCheck {
     reasons: Vec<(Step, &'static str)>,
     was_open: bool,
     phase: Phase,
-    step: usize,
+    /// Where the walk is, what is done or skipped, and what the button steps heard.
+    pub walk: Walk,
     stats: Vec<Stats>,
-    done: Vec<Step>,
-    skipped: Vec<Step>,
     trail: Vec<(egui::Pos2, f32)>,
     clock: f64,
     saving: Option<Receiver<Result<(), String>>>,
@@ -275,8 +334,17 @@ pub struct PenCheck {
     live: Live,
     /// When the step in hand began, on the window's clock, for the "I can't hear a pen" hint.
     step_began: f64,
-    /// The pen's tip was down at the last reading, to see a fresh press.
-    tip_down: bool,
+    /// The pen's own button bits (2 and 4) down at the last reading, to see a fresh press.
+    prev_bits: u32,
+    /// The modifier keys down at the last frame, to see one go down on its own.
+    prev_mods: ModSet,
+    /// Modifier keys that went down on their own, and when: heard as a button once nothing else comes with them.
+    pending_mods: Option<(ModSet, f64)>,
+    /// The pen settings as the app has them (the check changes the buttons in them), and what it changed, for the app to take.
+    pub settings: PenSettings,
+    pub changed: Option<PenSettings>,
+    /// The check has changed the settings this run, so the app's copy is not read over them.
+    touched: bool,
 }
 
 /// Set by Preferences > Diagnostics (and any other button) to open the check; the window picks it up on its next frame.
@@ -284,27 +352,75 @@ pub static CHECK_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::A
 
 impl PenCheck {
     pub fn new() -> PenCheck {
-        PenCheck { open: Rc::default(), memory: Memory::default(), offered: false, offer_due: None, tip_now: false, offer_now: false, eraser_help: false, lead: None, reasons: vec![], was_open: false, phase: Phase::Run, step: 0, stats: vec![Stats::default(); STEPS.len()], done: vec![], skipped: vec![], trail: vec![], clock: 0.0, saving: None, problem: None, ever_pen: false, live: Live::default(), step_began: 0.0, tip_down: false }
+        PenCheck {
+            open: Rc::default(),
+            memory: Memory::default(),
+            offered: false,
+            offer_due: None,
+            tip_now: false,
+            offer_now: false,
+            eraser_help: false,
+            lead: None,
+            reasons: vec![],
+            was_open: false,
+            phase: Phase::Run,
+            walk: Walk::new(),
+            stats: vec![Stats::default(); STEPS.len()],
+            trail: vec![],
+            clock: 0.0,
+            saving: None,
+            problem: None,
+            ever_pen: false,
+            live: Live::default(),
+            step_began: 0.0,
+            prev_bits: 0,
+            prev_mods: ModSet::default(),
+            pending_mods: None,
+            settings: PenSettings::default(),
+            changed: None,
+            touched: false,
+        }
     }
 
-    /// For pictures (`--show pencheck:offer` or `pencheck:eraser`): the window on Quill's offer, or on the eraser step after it has gone quiet.
+    /// For pictures (`--show pencheck:offer`, `pencheck:eraser`, `pencheck:barrel2`, `pencheck:heard`, `pencheck:summary`...): the window on
+    /// Quill's offer, on a step with the ones before it done, on a button step that has heard a key and is asking, or on the summary.
     pub fn show_named(&mut self, name: &str) {
         self.offered = true;
         self.open.set(true);
         self.was_open = false;
-        match name {
-            "eraser" => {
-                self.reset();
-                let at = STEPS.iter().position(|s| *s == Step::Eraser).unwrap_or(0);
-                for s in &STEPS[..at] {
-                    self.done.push(*s);
-                }
-                self.step = at;
-                self.ever_pen = true;
-                self.eraser_help = true;
-                self.stats[at].pen = 8;
-            }
-            _ => self.offer_now = true,
+        if name == "offer" {
+            self.offer_now = true;
+            return;
+        }
+        self.reset();
+        let (step, summary) = match name {
+            "summary" => (STEPS.len() - 1, true),
+            "heard" => (STEPS.iter().position(|s| *s == Step::Barrel2).unwrap_or(0), false),
+            id => (STEPS.iter().position(|s| s.id() == id).unwrap_or(0), false),
+        };
+        for s in &STEPS[..step] {
+            self.walk.finish_step(*s);
+        }
+        self.walk.step = step;
+        self.ever_pen = true;
+        if name == "eraser" {
+            self.eraser_help = true;
+            self.stats[step].pen = 8;
+        }
+        // The buttons found on the way there, as a tablet that sends its second button as a key would give them.
+        let has = |s: Step| STEPS[..step].contains(&s);
+        if has(Step::Barrel1) {
+            self.walk.sent[0] = Some(Sent::Pen(bits::BARREL1));
+        }
+        if has(Step::Barrel2) {
+            self.walk.sent[1] = Some(Sent::Other(Trigger::Key("Ctrl+Alt+Z".into())));
+        }
+        if name == "heard" {
+            self.walk.candidate = Some(Trigger::Key("Ctrl+Alt+Z".into()));
+        }
+        if summary {
+            self.walk.finish_step(Step::Keys);
+            self.finish_walk();
         }
     }
 
@@ -318,9 +434,24 @@ impl PenCheck {
         table.register("pen.check", Handler::new(|| CHECK_REQUESTED.store(true, std::sync::atomic::Ordering::Relaxed)));
     }
 
+    /// The app's pen settings, each frame while the check is open. Once the check has changed them they are its own until it closes.
+    pub fn sync_settings(&mut self, s: &PenSettings) {
+        if !self.touched && self.settings != *s {
+            self.settings = s.clone();
+        }
+    }
+
     fn reset(&mut self) {
         let phase = if std::mem::take(&mut self.offer_now) { Phase::Offer } else { Phase::Run };
-        *self = PenCheck { open: self.open.clone(), memory: self.memory, offered: self.offered, phase, was_open: true, ..PenCheck::new() };
+        *self = PenCheck { open: self.open.clone(), memory: self.memory, offered: self.offered, phase, was_open: true, settings: self.settings.clone(), ..PenCheck::new() };
+    }
+
+    /// The step in hand heard a press: a button step takes it, or asks about it.
+    fn hear(&mut self, h: Heard) -> Reply {
+        if self.phase != Phase::Run {
+            return Reply::Ignored;
+        }
+        self.walk.hear(h)
     }
 
     /// The pen's readings since the last frame, taken in for the step that is on.
@@ -341,25 +472,22 @@ impl PenCheck {
             self.step_began = time;
         }
         for s in raw {
-            if self.phase != Phase::Run {
-                break;
-            }
             if s.in_range && s.source.is_pen() {
                 self.ever_pen = true;
-                // A step that is done waits for Next, but a fresh press of the pen means you have moved on: the next step starts and this
-                // press counts for it (never mid-stroke, so nothing moves under your hand).
-                let down = s.touching && !self.tip_down;
-                self.tip_down = s.touching;
-                if down && self.done.contains(&STEPS[self.step]) {
-                    self.advance();
-                    if self.phase != Phase::Run {
-                        break;
+                // One of the pen's own buttons going down is a press for a button step, which takes it as it is.
+                let now_bits = s.buttons & (bits::BARREL1 | bits::BARREL2);
+                let fresh = now_bits & !self.prev_bits;
+                self.prev_bits = now_bits;
+                for bit in [bits::BARREL1, bits::BARREL2] {
+                    if fresh & bit != 0 {
+                        self.hear(Heard::Pen(bit));
                     }
                 }
             } else if !s.in_range {
-                self.tip_down = false;
+                self.prev_bits = 0;
             }
-            self.stats[self.step].take(s, if s.t != 0.0 { s.t } else { s.arrived });
+            let step = self.walk.step;
+            self.stats[step].take(s, if s.t != 0.0 { s.t } else { s.arrived });
             if let (Some(p), true) = (s.pos, s.touching) {
                 self.trail.push((pos2(p[0], p[1]), s.pressure));
                 if self.trail.len() > 4000 {
@@ -367,10 +495,10 @@ impl PenCheck {
                 }
             }
         }
-        let id = STEPS[self.step];
-        let before = if id == Step::Barrel2 { self.stats.get(self.step - 1).cloned() } else { None };
-        if step_done(id, &self.stats[self.step], before.as_ref()) && !self.done.contains(&id) {
-            self.done.push(id);
+        // A step is ticked when it has heard what it asked for. It then waits for Next: nothing moves on its own.
+        let id = self.walk.current();
+        if !matches!(id, Step::Barrel1 | Step::Barrel2 | Step::Keys) && step_done(id, &self.stats[self.walk.step], None) {
+            self.walk.finish_step(id);
         }
     }
 
@@ -401,21 +529,30 @@ impl PenCheck {
         self.open.set(true);
     }
 
-    fn advance(&mut self) {
+    /// Sets up for a new step after a move.
+    fn moved(&mut self, m: Moved) {
         self.eraser_help = false;
-        self.lead = None;
         self.step_began = 0.0;
-        if self.step + 1 >= STEPS.len() {
-            self.phase = Phase::Save;
-        } else {
-            self.step += 1;
-            self.trail.clear();
+        self.pending_mods = None;
+        match m {
+            Moved::On => self.trail.clear(),
+            Moved::Finished => self.finish_walk(),
+            Moved::Stayed => {}
         }
+    }
+
+    /// The walk is over: what it found goes into the pen settings, and the summary shows it.
+    fn finish_walk(&mut self) {
+        self.phase = Phase::Summary;
+        self.lead = None;
+        self.walk.apply(&mut self.settings);
+        self.touched = true;
+        self.changed = Some(self.settings.clone());
     }
 
     /// The window is put away. Left half way it says it will ask again next time (not after the offer, or once the report is saved).
     fn leave(&mut self, shell: &mut Shell) {
-        if !matches!(self.phase, Phase::Offer | Phase::Saved) {
+        if !matches!(self.phase, Phase::Offer | Phase::Saved | Phase::Summary) {
             shell.asks.toast(&line("pen.check.later", &[]), ToastOpts::default());
         }
         self.open.set(false);
@@ -426,14 +563,53 @@ impl PenCheck {
         self.open.get()
     }
 
-    /// The keys, dial turns, mouse buttons and tablet buttons that arrived this frame (`pad` are the tablet's own buttons). Every one is
-    /// listed; the ones that count for the express keys step are counted in it.
-    pub fn note_events(&mut self, events: &[egui::Event], pad: &[u8]) {
+    /// The keys, dial turns, mouse buttons and tablet buttons that arrived this frame (`pad` are the tablet's own buttons), with the
+    /// modifier keys as they are now and the time. Every one is listed; a button step hears them as a button it is asking about, and the
+    /// express keys step counts them. On a button step the keys and mouse buttons are taken out of the frame, so a key a tablet sends
+    /// can't press one of the window's own buttons (Space on a focused Next) while it is being listened to.
+    pub fn note_events(&mut self, events: &mut Vec<egui::Event>, pad: &[u8], now: f64) {
         if !self.open.get() {
             return;
         }
+        let seen = crate::app::tablet::trigger::seen_in(events);
+        let listening = self.phase == Phase::Run && self.walk.current().is_button() && !self.walk.is_done(self.walk.current());
         let mut got = pen_live::pressed_in(events);
+        if listening {
+            let mut gone: Vec<usize> = Vec::new();
+            for s in &seen {
+                if crate::app::tablet::trigger::Trigger::learnable(&s.trigger) && super::pen_walk::can_be_button(&s.trigger) && !matches!(s.trigger, Trigger::Scroll(_)) {
+                    gone.extend(s.owns.iter().copied());
+                    gone.push(s.index);
+                }
+            }
+            gone.sort_unstable();
+            gone.dedup();
+            let mut n = 0;
+            events.retain(|_| {
+                let keep = gone.binary_search(&n).is_err();
+                n += 1;
+                keep
+            });
+        }
         got.extend(pad.iter().map(|n| Trigger::Pad(*n)));
+        // Modifier keys on their own (Alt, Ctrl) make no key event, so they are watched for. A key that comes with them settles it.
+        // egui hears of the modifier keys through these events.
+        let m = events.iter().rev().find_map(|e| if let egui::Event::ModifiersChanged(m) = e { Some(ModSet::of(m)) } else { None }).unwrap_or(self.prev_mods);
+        let rise = ModSet::rising(self.prev_mods, m);
+        self.prev_mods = m;
+        if got.iter().any(|t| matches!(t, Trigger::Key(_))) {
+            self.pending_mods = None;
+        } else if !rise.is_empty() {
+            self.pending_mods = Some((self.pending_mods.map_or(rise, |(p, _)| p.union(rise)), self.pending_mods.map_or(now, |(_, t)| t)));
+        }
+        if let Some((set, since)) = self.pending_mods {
+            if now - since >= MODIFIER_SETTLE {
+                self.pending_mods = None;
+                if listening {
+                    got.extend(modifier_trigger(set));
+                }
+            }
+        }
         self.note_triggers(&got);
     }
 
@@ -444,14 +620,19 @@ impl PenCheck {
         }
         for t in got {
             self.live.trigger(t);
-            if self.phase == Phase::Run && pen_live::counts_for_keys(t) {
-                self.stats[self.step].keys += 1;
+            if self.phase != Phase::Run {
+                continue;
             }
-        }
-        if self.phase == Phase::Run {
-            let id = STEPS[self.step];
-            if id == Step::Keys && self.stats[self.step].keys >= 1 && !self.done.contains(&id) {
-                self.done.push(id);
+            let id = self.walk.current();
+            if id.is_button() {
+                self.hear(Heard::Other(t));
+                continue;
+            }
+            if pen_live::counts_for_keys(t) {
+                self.stats[self.walk.step].keys += 1;
+                if id == Step::Keys {
+                    self.walk.finish_step(id);
+                }
             }
         }
     }
@@ -463,12 +644,41 @@ impl PenCheck {
             .enumerate()
             .map(|(i, id)| {
                 let s = &self.stats[i];
-                let status = if self.done.contains(id) { "done" } else if self.skipped.contains(id) { "skipped" } else { "not-reached" };
+                let status = if self.walk.done.contains(id) { "done" } else if self.walk.skipped.contains(id) { "skipped" } else { "not-reached" };
                 json!({"id": id.id(), "status": status, "reason": self.reasons.iter().find(|r| r.0 == *id).map(|r| r.1), "pen": s.pen, "hover": s.hover, "contact": s.contact, "pressure": {"min": s.pressure.min, "max": s.pressure.max}, "tiltX": {"min": s.tilt_x.min, "max": s.tilt_x.max}, "tiltY": {"min": s.tilt_y.min, "max": s.tilt_y.max}, "twist": {"min": s.twist.min, "max": s.twist.max}, "eraser": s.eraser, "bit2": s.bit2, "bit4": s.bit4, "keys": s.keys, "readingsPerSecond": rate_of(s)})
             })
             .collect();
         let keys: Vec<Value> = self.live.keys.iter().map(|(k, n)| json!({"key": k, "times": n})).collect();
-        json!({"app": app, "native": true, "savedAt": now, "steps": steps, "buttonsSeen": self.live.buttons_seen, "keys": {"count": self.live.keys_total, "wheelEvents": self.live.wheels, "seen": keys}})
+        // How each button reached Frameling: the pen's own, or the key, mouse button or tablet button the person said it was.
+        let sent = |i: usize| match &self.walk.sent[i] {
+            Some(Sent::Pen(b)) => json!({"as": "pen", "bit": b}),
+            Some(Sent::Other(t)) => json!({"as": "other", "is": t.to_text()}),
+            None => Value::Null,
+        };
+        json!({"app": app, "native": true, "savedAt": now, "steps": steps, "buttonsSeen": self.live.buttons_seen, "buttons": {"first": sent(0), "second": sent(1)}, "keys": {"count": self.live.keys_total, "wheelEvents": self.live.wheels, "seen": keys}})
+    }
+
+    /// The row of dots under Quill: one for each step, filled when done, a dash when skipped, bigger for the one in hand.
+    fn dots(&self, u: &mut egui::Ui, pal: &crate::app::shell::theme::Palette, width: f32) {
+        let (r, _) = u.allocate_exact_size(vec2(width, 18.0), Sense::hover());
+        let n = STEPS.len();
+        let gap = ((width - 24.0) / (n as f32 - 1.0)).min(40.0);
+        let p = u.painter();
+        for (i, s) in STEPS.iter().enumerate() {
+            let c = pos2(r.left() + 12.0 + gap * i as f32, r.center().y);
+            let now = self.phase == Phase::Run && i == self.walk.step;
+            if now {
+                p.circle_filled(c, 8.0, pal.chosen_bg);
+                p.circle_stroke(c, 8.0, Stroke::new(1.0, pal.chosen_fg));
+            } else if self.walk.is_done(*s) {
+                p.circle_filled(c, 5.0, pal.ok);
+            } else if self.walk.is_skipped(*s) {
+                p.circle_stroke(c, 5.0, Stroke::new(1.5, pal.faint));
+                p.line_segment([c - vec2(2.5, 0.0), c + vec2(2.5, 0.0)], Stroke::new(1.5, pal.faint));
+            } else {
+                p.circle_filled(c, 4.0, pal.line);
+            }
+        }
     }
 
     pub fn show(&mut self, ctx: &Context, shell: &mut Shell) {
@@ -507,25 +717,34 @@ impl PenCheck {
                 }
             }
         }
-        let (mut skip, mut skip_eraser, mut next, mut close, mut save, mut go, mut never) = (false, false, false, false, false, false, false);
-        let id = STEPS[self.step];
+        let (mut skip, mut skip_eraser, mut next, mut back, mut close, mut save, mut go, mut never, mut finish) = (false, false, false, false, false, false, false, false, false);
+        let (mut use_it, mut try_again) = (false, false);
+        let mut set_action: Option<(usize, BarrelAction)> = None;
+        let mut set_eraser_end: Option<bool> = None;
+        let id = self.walk.current();
         // The eraser end on X11 often comes as a normal pen: after a while with nothing seen, say so kindly and offer to move on.
-        if self.phase == Phase::Run && id == Step::Eraser && !self.eraser_help && !self.done.contains(&id) && self.stats[self.step].pen > 0 && self.step_began > 0.0 && self.clock - self.step_began > ERASER_HELP_AFTER && eraser_may_hide() {
+        if self.phase == Phase::Run && id == Step::Eraser && !self.eraser_help && !self.walk.is_done(id) && self.stats[self.walk.step].pen > 0 && self.step_began > 0.0 && self.clock - self.step_began > ERASER_HELP_AFTER && eraser_may_hide() {
             self.eraser_help = true;
         }
         let eraser_help = self.eraser_help && id == Step::Eraser;
-        let step_done_now = self.done.contains(&id);
+        let settled = self.walk.can_next();
+        let step_done_now = self.walk.is_done(id);
+        let candidate = self.walk.candidate.clone();
+        let same_again = self.walk.same_again;
+        let hint = wrong_hint(id, &self.stats[self.walk.step]).filter(|_| !step_done_now);
         // Only a mouse or a finger for a while: say so kindly.
-        let no_pen = self.phase == Phase::Run && !self.ever_pen && self.stats[self.step].other > 3 && self.clock - self.step_began > 8.0;
+        let no_pen = self.phase == Phase::Run && !self.ever_pen && self.stats[self.walk.step].other > 3 && self.clock - self.step_began > 8.0;
         let lead = self.lead.map(|l| format!("{} ", line(l, &[]))).unwrap_or_default();
         let says = match self.phase {
             Phase::Offer => line("pen.check.offer", &[]),
             Phase::Run if no_pen => line("pen.check.nopen", &[]),
-            Phase::Run if !self.ever_pen && self.step == 0 && self.lead.is_none() => format!("{} {}", line("pen.check.hello", &[]), line("pen.check.step.hover", &[])),
-            Phase::Run if step_done_now => line("pen.check.got", &[]),
+            Phase::Run if !self.ever_pen && self.walk.step == 0 && self.lead.is_none() => format!("{} {}", line("pen.check.hello", &[]), line("pen.check.step.hover", &[])),
+            Phase::Run if candidate.is_some() => line("pen.check.heard", &[]),
+            Phase::Run if same_again => line("pen.check.same", &[]),
+            Phase::Run if step_done_now => format!("{} {}", line("pen.check.got", &[]), line("pen.check.ready", &[])),
             Phase::Run if eraser_help => line("pen.check.eraser.hidden", &[]),
             Phase::Run => format!("{lead}{}", line(&format!("pen.check.step.{}", id.id()), &[])),
-            Phase::Save => self.problem.map(|p| line(p, &[])).unwrap_or_else(|| line("pen.check.save", &[])),
+            Phase::Summary => self.problem.map(|p| line(p, &[])).unwrap_or_else(|| line("pen.check.summary", &[])),
             Phase::Saved => line("pen.check.saved", &[]),
         };
         let mood = match self.phase {
@@ -533,13 +752,14 @@ impl PenCheck {
             Phase::Run if no_pen => "oops",
             Phase::Run if step_done_now => "cheer",
             Phase::Run => "think",
-            Phase::Save if self.problem.is_some() => "oops",
-            Phase::Save => "cheer",
+            Phase::Summary if self.problem.is_some() => "oops",
+            Phase::Summary => "cheer",
             Phase::Saved => "cheer",
         };
-        let (done, skipped, step, phase, trail) = (self.done.clone(), self.skipped.clone(), self.step, self.phase, self.trail.clone());
+        let (phase, trail) = (self.phase, self.trail.clone());
         let live = self.live.clone();
         let now = ctx.input(|i| i.time);
+        let settings = self.settings.clone();
         // Quill is in the window while he holds the "check" claim and is turned on (`QuillSays surface="check"`).
         let (icons, quill, on) = shell.icons_and_quill(ctx);
         let here = on && {
@@ -549,6 +769,10 @@ impl PenCheck {
         let qx = Qx { on, here, q: quill };
         let mut cx = Cx { pal: &pal, look, icons };
         let width = (ctx.content_rect().width() - 48.0).clamp(420.0, MAX_WIDTH);
+        // The body scrolls on a short screen; the title and the buttons stay where they are.
+        let body_max = (ctx.content_rect().height() - 48.0 - 60.0 - 76.0).max(220.0);
+        let walk = self.walk.clone();
+        let canvas_note = trail.is_empty();
         ui::window(ctx, &mut cx, "pen-check", width, true, |u, cx| {
             let (pal, look) = (cx.pal.clone(), cx.look);
             let m = look.metrics();
@@ -559,58 +783,154 @@ impl PenCheck {
                 ui::words(u, "Pen check with Quill", 800, 17.0, pal.text, look, width - 40.0);
             });
             ui::line(u, &pal, width);
-            egui::Frame::new().inner_margin(egui::Margin { left: 16, right: 16, top: 14, bottom: 16 }).show(u, |u| {
+            egui::ScrollArea::vertical().max_height(body_max).auto_shrink([false, true]).show(u, |u| {
+                egui::Frame::new().inner_margin(egui::Margin { left: 16, right: 16, top: 14, bottom: 12 }).show(u, |u| {
+                    u.set_width(inner);
+                    // Quill, with what he says in a bubble beside him.
+                    if qx.on {
+                        quill::says(u, cx, &qx, inner, &says, &scripts::held_then_idle(mood, 2400.0), 96.0, 400);
+                    } else {
+                        ui::words(u, &says, 400, m.fs, pal.text, look, inner);
+                    }
+                    match phase {
+                        Phase::Run => {
+                            ui::gap(u, 10.0);
+                            self.dots(u, &pal, inner);
+                            ui::gap(u, 8.0);
+                            // The one thing to do now, as big and plain as it can be.
+                            egui::Frame::new().fill(pal.panel_2).corner_radius(cr(m.radius)).inner_margin(egui::Margin { left: 16, right: 16, top: 14, bottom: 14 }).show(u, |u| {
+                                u.set_width(inner - 32.0);
+                                let w = inner - 32.0;
+                                ui::words(u, &format!("Step {} of {}", walk.step + 1, STEPS.len()), 700, m.fs_small, pal.muted, look, w);
+                                ui::gap(u, 4.0);
+                                ui::words(u, id.instruction(), 800, m.fs * 1.55, pal.text, look, w);
+                                ui::gap(u, 4.0);
+                                ui::words(u, id.hint(), 400, m.fs, pal.muted, look, w);
+                                ui::gap(u, 10.0);
+                                // What was heard, and what to do about it.
+                                if let Some(t) = &candidate {
+                                    ui::words(u, &format!("Heard {}. Is that this button?", t.words()), 700, m.fs, pal.text, look, w);
+                                    ui::gap(u, 8.0);
+                                    u.horizontal(|u| {
+                                        u.spacing_mut().item_spacing.x = 8.0;
+                                        use_it = ui::btn(u, cx, Id::unique("pen-useit"), "Use it", ui::Kind::Primary, true);
+                                        try_again = ui::btn(u, cx, Id::unique("pen-tryagain"), "Try again", ui::Kind::Plain, true);
+                                    });
+                                } else if same_again {
+                                    ui::words(u, "That's the same button as the one before. Press the other one.", 700, m.fs, pal.danger, look, w);
+                                } else if step_done_now {
+                                    let what = match id {
+                                        Step::Barrel1 | Step::Barrel2 => match button_slot(id).and_then(|i| walk.sent.get(i).cloned().flatten()) {
+                                            Some(Sent::Other(t)) => format!("Got it: {}. Frameling will treat it as this button. Press Next to carry on.", t.words()),
+                                            _ => "Got it: the pen's own button. Press Next to carry on.".to_string(),
+                                        },
+                                        _ => "Got it! Press Next to carry on.".to_string(),
+                                    };
+                                    ui::words(u, &what, 700, m.fs, pal.ok, look, w);
+                                    if id.is_button() {
+                                        ui::gap(u, 8.0);
+                                        if ui::btn(u, cx, Id::unique("pen-again"), "That's not it, try again", ui::Kind::Quiet, true) {
+                                            try_again = true;
+                                        }
+                                    }
+                                } else if walk.is_skipped(id) {
+                                    ui::words(u, "You skipped this one. Press Next to carry on, or do it now and it will tick.", 700, m.fs, pal.muted, look, w);
+                                } else if let Some(h) = hint {
+                                    ui::words(u, h, 700, m.fs, pal.text, look, w);
+                                } else {
+                                    ui::words(u, if id.is_button() { "Listening for it..." } else { "Waiting for you..." }, 600, m.fs, pal.faint, look, w);
+                                }
+                            });
+                            ui::gap(u, 12.0);
+                            if id.wants_pad() {
+                                // The pad: a grey box with a dashed edge for the pen's marks (`.tb-pad`).
+                                let (pad, _) = u.allocate_exact_size(vec2(inner, 150.0), Sense::hover());
+                                u.painter().rect_filled(pad, cr(m.radius_small), pal.panel_2);
+                                let clip = u.painter().with_clip_rect(pad);
+                                for (p, pr) in &trail {
+                                    if pad.contains(*p) {
+                                        clip.circle_filled(*p, 1.0 + 6.0 * pr, pal.accent);
+                                    }
+                                }
+                                let b = pad.shrink(0.5);
+                                let outline = [b.left_top(), b.right_top(), b.right_bottom(), b.left_bottom(), b.left_top()];
+                                u.painter().extend(egui::Shape::dashed_line(&outline, Stroke::new(1.0, pal.line), 4.0, 3.0));
+                                if canvas_note {
+                                    u.painter().text(pad.center(), egui::Align2::CENTER_CENTER, "Use your pen here", font(look, 600, m.fs), pal.faint);
+                                }
+                                ui::gap(u, 12.0);
+                            }
+                            pen_live::panel(u, &pal, look, inner, &live, now);
+                        }
+                        Phase::Summary | Phase::Saved => {
+                            ui::gap(u, 12.0);
+                            let w = inner - 32.0;
+                            egui::Frame::new().fill(pal.panel_2).corner_radius(cr(m.radius)).inner_margin(egui::Margin { left: 16, right: 16, top: 14, bottom: 14 }).show(u, |u| {
+                                u.set_width(w);
+                                ui::words(u, "What your pen does", 800, m.fs * 1.4, pal.text, look, w);
+                                ui::gap(u, 4.0);
+                                ui::words(u, "Hold a button and press the pen on the page to try it. Change what a button does here, any time, in Preferences, Pen and tablet.", 400, m.fs, pal.muted, look, w);
+                                for (i, (title, what)) in [("Button nearest the tip", settings.pen.barrel1), ("The other button", settings.pen.barrel2)].into_iter().enumerate() {
+                                    ui::gap(u, 12.0);
+                                    ui::line(u, &pal, w);
+                                    ui::gap(u, 10.0);
+                                    ui::words(u, title, 700, m.fs, pal.text, look, w);
+                                    match walk.sent_words(i) {
+                                        Some(sent) => {
+                                            let how = if matches!(walk.sent.get(i), Some(Some(Sent::Other(_)))) { format!("Your tablet sends it as {sent}. Frameling treats it as this button.") } else { "It comes through as the pen's own button.".to_string() };
+                                            ui::words(u, &how, 400, m.fs_small, pal.muted, look, w);
+                                            ui::gap(u, 6.0);
+                                            ui::words(u, "While you hold it:", 600, m.fs_small, pal.muted, look, w);
+                                            ui::gap(u, 4.0);
+                                            u.horizontal_wrapped(|u| {
+                                                u.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                                                for a in BarrelAction::ALL {
+                                                    let kind = if a == what { ui::Kind::Primary } else { ui::Kind::Plain };
+                                                    if ui::btn(u, cx, Id::unique(("pen-act", i, a.id())), a.label(), kind, true) {
+                                                        set_action = Some((i, a));
+                                                    }
+                                                }
+                                            });
+                                        }
+                                        None => {
+                                            let why = if walk.is_skipped(if i == 0 { Step::Barrel1 } else { Step::Barrel2 }) { "Skipped: this pen doesn't have one." } else { "Not checked." };
+                                            ui::words(u, why, 400, m.fs_small, pal.muted, look, w);
+                                        }
+                                    }
+                                }
+                                if walk.is_done(Step::Eraser) {
+                                    ui::gap(u, 12.0);
+                                    ui::line(u, &pal, w);
+                                    ui::gap(u, 10.0);
+                                    ui::words(u, "Eraser end", 700, m.fs, pal.text, look, w);
+                                    ui::gap(u, 6.0);
+                                    u.horizontal(|u| {
+                                        u.spacing_mut().item_spacing.x = 6.0;
+                                        for (label, on) in [("Erases", true), ("Does nothing", false)] {
+                                            let kind = if settings.pen.eraser_end == on { ui::Kind::Primary } else { ui::Kind::Plain };
+                                            if ui::btn(u, cx, Id::unique(("pen-eraser-end", on)), label, kind, true) {
+                                                set_eraser_end = Some(on);
+                                            }
+                                        }
+                                    });
+                                }
+                                if walk.is_done(Step::Keys) {
+                                    ui::gap(u, 12.0);
+                                    ui::line(u, &pal, w);
+                                    ui::gap(u, 10.0);
+                                    ui::words(u, "Your tablet's keys and dials", 700, m.fs, pal.text, look, w);
+                                    ui::words(u, "Choose what each one does in Preferences, Pen and tablet.", 400, m.fs_small, pal.muted, look, w);
+                                }
+                            });
+                        }
+                        Phase::Offer => {}
+                    }
+                });
+            });
+            ui::line(u, &pal, width);
+            // The buttons, side by side (`.tb-check-buttons`): the next thing to do first, then a way out.
+            egui::Frame::new().inner_margin(egui::Margin { left: 16, right: 16, top: 12, bottom: 14 }).show(u, |u| {
                 u.set_width(inner);
-                // Quill, with what he says in a bubble beside him.
-                if qx.on {
-                    quill::says(u, cx, &qx, inner, &says, &scripts::held_then_idle(mood, 2400.0), 96.0, 400);
-                } else {
-                    ui::words(u, &says, 400, m.fs, pal.text, look, inner);
-                }
-                if phase != Phase::Offer {
-                    ui::gap(u, 12.0);
-                    // The nine steps in a grid, the one in hand as a gold pill, ticked off as they are seen (`.tb-check-steps`).
-                    let gap = 12.0;
-                    let cols = (((inner + gap) / (170.0 + gap)).floor() as usize).max(1);
-                    let cw = (inner - gap * (cols as f32 - 1.0)) / cols as f32;
-                    let rows = STEPS.len().div_ceil(cols);
-                    let lh = m.fs_small * 1.4 + 6.0;
-                    let (area, _) = u.allocate_exact_size(vec2(inner, rows as f32 * lh + 4.0 * (rows as f32 - 1.0)), Sense::hover());
-                    for (i, s) in STEPS.iter().enumerate() {
-                        let (rw, cl) = (i / cols, i % cols);
-                        let r = Rect::from_min_size(area.min + vec2(cl as f32 * (cw + gap), rw as f32 * (lh + 4.0)), vec2(cw, lh));
-                        let (status, now) = if done.contains(s) { ("Done", false) } else if skipped.contains(s) { ("Skipped", false) } else if i == step && phase == Phase::Run { ("Now", true) } else { ("", false) };
-                        let (ink, bg) = if now { (pal.chosen_fg, Some(pal.chosen_bg)) } else if status == "Done" { (pal.text, None) } else { (pal.muted, None) };
-                        if let Some(bg) = bg {
-                            u.painter().rect_filled(r, cr(m.radius_small), bg);
-                        }
-                        let f = font(look, 400, m.fs_small);
-                        let g = u.painter().layout_no_wrap(s.label().to_string(), f.clone(), ink);
-                        u.painter().galley(pos2(r.left() + 8.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
-                        let st = u.painter().layout_no_wrap(status.to_string(), font(look, 600, m.fs_small), ink);
-                        u.painter().galley(pos2(r.right() - 8.0 - st.size().x, r.center().y - st.size().y / 2.0), st, Color32::PLACEHOLDER);
-                    }
-                    ui::gap(u, 12.0);
-                    // The pad: a grey box with a dashed edge for the pen's marks (`.tb-pad`).
-                    let (pad, _) = u.allocate_exact_size(vec2(inner, 180.0), Sense::hover());
-                    u.painter().rect_filled(pad, cr(m.radius_small), pal.panel_2);
-                    let clip = u.painter().with_clip_rect(pad);
-                    for (p, pr) in &trail {
-                        if pad.contains(*p) {
-                            clip.circle_filled(*p, 1.0 + 6.0 * pr, pal.accent);
-                        }
-                    }
-                    let b = pad.shrink(0.5);
-                    let outline = [b.left_top(), b.right_top(), b.right_bottom(), b.left_bottom(), b.left_top()];
-                    u.painter().extend(egui::Shape::dashed_line(&outline, Stroke::new(1.0, pal.line), 4.0, 3.0));
-                    if trail.is_empty() {
-                        u.painter().text(pad.center(), egui::Align2::CENTER_CENTER, "Use your pen here", font(look, 600, m.fs), pal.faint);
-                    }
-                    ui::gap(u, 12.0);
-                    pen_live::panel(u, &pal, look, inner, &live, now);
-                    ui::gap(u, 12.0);
-                }
-                // The buttons, side by side (`.tb-check-buttons`): the next thing to do first, then a way out.
                 u.horizontal(|u| {
                     u.spacing_mut().item_spacing.x = 8.0;
                     match phase {
@@ -626,26 +946,32 @@ impl PenCheck {
                             }
                         }
                         Phase::Run => {
-                            if step_done_now {
-                                if ui::btn(u, cx, Id::unique("pen-next"), "Next", ui::Kind::Primary, true) {
-                                    next = true;
-                                }
-                            } else if ui::btn(u, cx, Id::unique("pen-skip"), "Skip this one", ui::Kind::Plain, true) {
+                            if ui::btn(u, cx, Id::unique("pen-back"), "Back", ui::Kind::Plain, walk.step > 0) {
+                                back = true;
+                            }
+                            if !step_done_now && !walk.is_skipped(id) && ui::btn(u, cx, Id::unique("pen-skip"), id.skip_label(), ui::Kind::Plain, true) {
                                 skip = true;
                             }
                             if eraser_help && ui::btn(u, cx, Id::unique("pen-no-eraser"), "My pen's eraser end doesn't show up here", ui::Kind::Plain, true) {
                                 skip_eraser = true;
                             }
-                            if ui::btn(u, cx, Id::unique("pen-close"), "Stop for now", ui::Kind::Plain, true) {
+                            let last = walk.step + 1 == STEPS.len();
+                            if ui::btn(u, cx, Id::unique("pen-next"), if last { "Finish" } else { "Next" }, if settled { ui::Kind::Primary } else { ui::Kind::Plain }, settled) {
+                                next = true;
+                            }
+                            if ui::btn(u, cx, Id::unique("pen-close"), "Stop for now", ui::Kind::Quiet, true) {
                                 close = true;
                             }
                         }
-                        Phase::Save => {
-                            if ui::btn(u, cx, Id::unique("pen-save"), "Save the report", ui::Kind::Primary, true) {
-                                save = true;
+                        Phase::Summary => {
+                            if ui::btn(u, cx, Id::unique("pen-sum-back"), "Back", ui::Kind::Plain, true) {
+                                back = true;
                             }
-                            if ui::btn(u, cx, Id::unique("pen-close2"), "Not yet", ui::Kind::Plain, true) {
-                                close = true;
+                            if ui::btn(u, cx, Id::unique("pen-finish"), "Finish", ui::Kind::Primary, true) {
+                                finish = true;
+                            }
+                            if ui::btn(u, cx, Id::unique("pen-save"), "Save the report", ui::Kind::Plain, true) {
+                                save = true;
                             }
                         }
                         Phase::Saved => {
@@ -670,17 +996,54 @@ impl PenCheck {
             shell.asks.toast(&line("pen.check.never", &[]), ToastOpts::default());
             self.open.set(false);
         }
+        if use_it {
+            self.walk.use_candidate();
+        }
+        if try_again {
+            self.walk.try_again();
+        }
         if next {
-            self.advance();
+            let m = self.walk.next();
+            self.moved(m);
+        }
+        if back {
+            if self.phase == Phase::Summary {
+                self.phase = Phase::Run;
+            } else {
+                let m = self.walk.back();
+                self.moved(m);
+            }
         }
         if skip || skip_eraser {
-            let step = STEPS[self.step];
-            self.skipped.push(step);
+            let step = self.walk.current();
             if skip_eraser {
                 self.reasons.push((step, "no-eraser-end"));
             }
-            self.advance();
+            let m = self.walk.skip();
+            self.moved(m);
             self.lead = Some(if skip_eraser { "pen.check.eraser.noted" } else { "pen.check.skipped" });
+        }
+        if let Some((i, a)) = set_action {
+            if i == 0 {
+                self.settings.pen.barrel1 = a;
+            } else {
+                self.settings.pen.barrel2 = a;
+            }
+            self.touched = true;
+            self.changed = Some(self.settings.clone());
+        }
+        if let Some(on) = set_eraser_end {
+            self.settings.pen.eraser_end = on;
+            self.touched = true;
+            self.changed = Some(self.settings.clone());
+        }
+        if finish {
+            if !self.memory.done {
+                self.memory.done = true;
+                self.memory.save();
+            }
+            shell.asks.toast("Your pen is set up. You can change it any time in Preferences, Pen and tablet.", ToastOpts { kind: Some(Kind::Success), ..Default::default() });
+            self.open.set(false);
         }
         if save && self.saving.is_none() {
             let now = jiff::Zoned::now();
@@ -799,8 +1162,8 @@ mod tests {
     #[test]
     fn the_report_names_every_step_and_the_file_has_a_date() {
         let mut c = PenCheck::new();
-        c.done.push(Step::Hover);
-        c.skipped.push(Step::Pressure);
+        c.walk.done.push(Step::Hover);
+        c.walk.skipped.push(Step::Pressure);
         c.live.trigger(&Trigger::Key("Ctrl+B".into()));
         let r = c.report("0.1.0", "2026-12-02T00:00:00.000Z");
         assert_eq!(r["keys"]["seen"][0]["key"], "Ctrl+B");
@@ -822,34 +1185,20 @@ mod tests {
         let mut c = open_check();
         let mouse = RawPen { source: crate::app::pen::sample::Source::Mouse, ..RawPen::default() };
         c.feed(&vec![mouse; 40], 1.0);
-        assert!(c.done.is_empty(), "forty mouse moves are not a pen hovering");
+        assert!(c.walk.done.is_empty(), "forty mouse moves are not a pen hovering");
         assert_eq!(c.stats[0].other, 40);
         c.feed(&vec![pen(false, 0.0); 6], 2.0);
-        assert_eq!(c.done, [Step::Hover]);
-    }
-
-    #[test]
-    fn a_fresh_press_moves_on_and_counts_for_the_next_step() {
-        let mut c = open_check();
-        c.feed(&vec![pen(false, 0.0); 6], 1.0);
-        assert_eq!((c.step, c.done.len()), (0, 1), "done, and waiting for Next");
-        // Pressing again: the next step begins with this very press.
-        c.feed(&[pen(true, 0.2)], 1.1);
-        assert_eq!(c.step, 1);
-        assert_eq!(c.stats[1].contact, 1);
-        // Still pressing is the same stroke: nothing moves under the hand.
-        c.feed(&vec![pen(true, 0.9); 10], 1.2);
-        assert_eq!(c.step, 1);
+        assert_eq!(c.walk.done, [Step::Hover]);
     }
 
     #[test]
     fn keys_dials_and_tablet_buttons_tick_the_last_step_and_are_listed() {
         let mut c = open_check();
-        c.step = STEPS.len() - 1;
+        c.walk.step = STEPS.len() - 1;
         c.note_triggers(&[Trigger::Key("Enter".into())]);
-        assert!(c.done.is_empty(), "a key that moves round the window is not an express key");
+        assert!(c.walk.done.is_empty(), "a key that moves round the window is not an express key");
         c.note_triggers(&[Trigger::Pad(2), Trigger::Key("Ctrl+Shift+B".into())]);
-        assert_eq!(c.done, [Step::Keys]);
+        assert_eq!(c.walk.done, [Step::Keys]);
         assert_eq!(c.live.keys.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["Enter", "Tablet button 2", "Ctrl+Shift+B"]);
         // Closed, it listens to nothing.
         let mut closed = PenCheck::new();
@@ -903,11 +1252,140 @@ mod tests {
     #[test]
     fn a_skip_with_a_reason_is_in_the_report() {
         let mut c = PenCheck::new();
-        c.skipped.push(Step::Eraser);
+        c.walk.skipped.push(Step::Eraser);
         c.reasons.push((Step::Eraser, "no-eraser-end"));
         let r = c.report("0.1.0", "2026-12-03T00:00:00.000Z");
         let eraser = r["steps"].as_array().unwrap().iter().find(|s| s["id"] == "eraser").unwrap();
         assert_eq!((eraser["status"].as_str(), eraser["reason"].as_str()), (Some("skipped"), Some("no-eraser-end")));
         assert!(r["steps"][0]["reason"].is_null());
+    }
+
+    fn at_step(step: Step) -> PenCheck {
+        let mut c = open_check();
+        c.walk.step = STEPS.iter().position(|s| *s == step).unwrap();
+        c
+    }
+
+    fn key_press(key: egui::Key, m: Modifiers) -> egui::Event {
+        egui::Event::Key { key, physical_key: Some(key), pressed: true, repeat: false, modifiers: m }
+    }
+
+    #[test]
+    fn a_step_waits_for_next_even_when_the_pen_presses_again() {
+        let mut c = open_check();
+        c.feed(&vec![pen(false, 0.0); 6], 1.0);
+        assert_eq!((c.walk.step, c.walk.done.len()), (0, 1), "done, and waiting for Next");
+        // A fresh press of the tip is not "Next": nothing moves under the hand, and nothing is skipped.
+        c.feed(&[pen(false, 0.0), pen(true, 0.2), pen(true, 0.9)], 1.1);
+        assert_eq!(c.walk.step, 0);
+        assert!(c.walk.can_next());
+        assert_eq!(c.walk.next(), Moved::On);
+        assert_eq!(c.walk.current(), Step::Pressure);
+    }
+
+    #[test]
+    fn the_button_steps_take_the_pens_own_button_and_ask_about_a_key() {
+        let mut c = at_step(Step::Barrel1);
+        let mut p = pen(false, 0.0);
+        p.buttons = bits::BARREL1;
+        c.feed(&[pen(false, 0.0), p], 1.0);
+        assert!(c.walk.is_done(Step::Barrel1), "the pen's own button is taken as it is");
+        c.walk.next();
+        // The second button comes as a key: it is asked about, and not ticked until the person says so.
+        c.note_triggers(&[Trigger::Key("Ctrl+Alt+Z".into())]);
+        assert_eq!(c.walk.candidate, Some(Trigger::Key("Ctrl+Alt+Z".into())));
+        assert!(!c.walk.is_done(Step::Barrel2));
+        assert!(c.walk.use_candidate());
+        c.walk.next();
+        c.finish_walk();
+        let s = c.changed.clone().expect("the settings go out");
+        assert_eq!((s.learned.button1.as_deref(), s.learned.button2.as_deref()), (None, Some("key:Ctrl+Alt+Z")));
+    }
+
+    #[test]
+    fn a_button_held_down_is_one_press_not_many() {
+        let mut c = at_step(Step::Barrel2);
+        c.walk.sent[0] = Some(Sent::Pen(bits::BARREL1));
+        let mut held = pen(false, 0.0);
+        held.buttons = bits::BARREL1;
+        // The first button held through several readings is the first button, not the second.
+        c.feed(&[held, held, held], 1.0);
+        assert!(!c.walk.is_done(Step::Barrel2) && c.walk.same_again);
+        let mut other = pen(false, 0.0);
+        other.buttons = bits::BARREL2;
+        c.feed(&[pen(false, 0.0), other], 2.0);
+        assert!(c.walk.is_done(Step::Barrel2) && !c.walk.same_again);
+    }
+
+    #[test]
+    fn a_key_with_its_modifiers_is_heard_as_the_combination_and_taken_out_of_the_frame() {
+        let mut c = at_step(Step::Barrel1);
+        let mut ev = vec![egui::Event::ModifiersChanged(Modifiers::CTRL), key_press(egui::Key::Z, Modifiers::CTRL)];
+        c.note_events(&mut ev, &[], 1.0);
+        assert_eq!(c.walk.candidate, Some(Trigger::Key("Ctrl+Z".into())));
+        assert!(!ev.iter().any(|e| matches!(e, egui::Event::Key { .. })), "a key can't press one of the window's own buttons while it is listened to");
+        c.note_events(&mut Vec::new(), &[], 2.0);
+        assert_eq!(c.walk.candidate, Some(Trigger::Key("Ctrl+Z".into())), "Ctrl on its own does not replace it");
+    }
+
+    #[test]
+    fn a_modifier_pressed_on_its_own_is_heard_once_it_settles() {
+        let mut c = at_step(Step::Barrel1);
+        let alt = Modifiers { alt: true, ..Default::default() };
+        c.note_events(&mut vec![egui::Event::ModifiersChanged(alt)], &[], 1.0);
+        assert!(c.walk.candidate.is_none(), "it might be the start of Alt+something");
+        c.note_events(&mut Vec::new(), &[], 1.1);
+        assert!(c.walk.candidate.is_none());
+        c.note_events(&mut Vec::new(), &[], 1.3);
+        assert_eq!(c.walk.candidate, Some(Trigger::Key("Alt".into())));
+        // Ctrl and Alt together make one chord.
+        let mut c = at_step(Step::Barrel1);
+        let both = Modifiers { alt: true, ctrl: true, command: true, ..Default::default() };
+        c.note_events(&mut vec![egui::Event::ModifiersChanged(Modifiers::CTRL)], &[], 1.0);
+        c.note_events(&mut vec![egui::Event::ModifiersChanged(both)], &[], 1.1);
+        c.note_events(&mut Vec::new(), &[], 1.4);
+        assert_eq!(c.walk.candidate, Some(Trigger::Key("Ctrl+Alt".into())));
+    }
+
+    #[test]
+    fn a_modifier_on_its_own_is_not_an_express_key() {
+        let mut c = at_step(Step::Keys);
+        let alt = Modifiers { alt: true, ..Default::default() };
+        c.note_events(&mut vec![egui::Event::ModifiersChanged(alt)], &[], 1.0);
+        c.note_events(&mut Vec::new(), &[], 2.0);
+        assert!(c.walk.done.is_empty());
+    }
+
+    #[test]
+    fn a_step_hears_what_was_wrong_in_plain_words() {
+        let mut s = Stats::default();
+        for _ in 0..3 {
+            s.take(&pen(true, 0.5), 0.0);
+        }
+        assert!(wrong_hint(Step::Hover, &s).is_some(), "the tip touching is not a hover");
+        let mut air = Stats::default();
+        for _ in 0..40 {
+            air.take(&pen(false, 0.0), 0.0);
+        }
+        assert!(wrong_hint(Step::Pressure, &air).is_some(), "hovering is not pressing");
+        assert!(wrong_hint(Step::Hover, &air).is_none());
+        assert!(wrong_hint(Step::Barrel1, &air).is_none());
+    }
+
+    #[test]
+    fn the_summary_lets_a_button_be_changed_and_keeps_what_was_learned() {
+        let mut c = at_step(Step::Keys);
+        c.walk.sent[1] = Some(Sent::Other(Trigger::Mouse(crate::app::tablet::trigger::MouseKey::Right)));
+        c.walk.finish_step(Step::Barrel2);
+        c.walk.finish_step(Step::Keys);
+        assert_eq!(c.walk.next(), Moved::Finished);
+        c.finish_walk();
+        assert_eq!(c.phase, Phase::Summary);
+        assert_eq!(c.changed.as_ref().unwrap().learned.button2.as_deref(), Some("mouse:right"));
+        // The app's own copy of the settings is not read over what the check has set.
+        let mut theirs = PenSettings::default();
+        theirs.pen.barrel2 = BarrelAction::Eraser;
+        c.sync_settings(&theirs);
+        assert_eq!(c.settings.learned.button2.as_deref(), Some("mouse:right"));
     }
 }
