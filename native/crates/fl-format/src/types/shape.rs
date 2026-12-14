@@ -260,6 +260,9 @@ pub struct BrushTip {
     /// Nib: its angle in degrees.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nib_angle: Option<f64>,
+    /// Nib: a flat (rectangle) end instead of an oval one. Square when `roundness` is 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flat: Option<bool>,
     /// Along the stroke: stretch or repeat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fit: Option<TipFit>,

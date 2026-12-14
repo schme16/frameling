@@ -496,9 +496,9 @@ impl ToolOptionsPanel {
     }
 
     fn pencil(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, w: f64, h: f64, color: &str) {
-        let (size, clean) = {
+        let (size, clean, tip) = {
             let st = self.state.borrow();
-            (st.settings.pencil_size, st.settings.pencil_clean)
+            (st.settings.pencil_size, st.settings.pencil_clean, st.settings.pencil_tip)
         };
         let range = t::brush_range(w, h, 1.0);
         let pick = controls::choice(ui, s, "tool-pencil-line", "Line", &["Hand-drawn", "Clean line"], usize::from(clean), true);
@@ -508,7 +508,7 @@ impl ToolOptionsPanel {
         ui.add_space(GAP);
         if !clean {
             let sheet = self.library.as_ref().map_or(fl_dab::paper::PaperKind::Fine, |l| l.sheet_paper());
-            preview::show(ui, s, &crate::app::draw::pencil_brush(size), color, &mut self.previews, sheet);
+            preview::show(ui, s, &crate::app::draw::pencil_brush_tipped(size, tip), color, &mut self.previews, sheet);
             ui.add_space(GAP);
         }
         let spec = SliderSpec::new(range.min, range.max).curved(range.typed_max).step(0.5);
@@ -517,6 +517,14 @@ impl ToolOptionsPanel {
             let v = t::typed_size(v, false);
             self.state.borrow_mut().set_settings(|t| t.pencil_size = v);
         }
+        ui.add_space(GAP);
+        let labels: Vec<&str> = t::PencilTip::ALL.iter().map(|k| k.label()).collect();
+        let at = t::PencilTip::ALL.iter().position(|k| *k == tip).unwrap_or(0);
+        if let Some(i) = controls::choice(ui, s, "tool-pencil-tip", "Tip", &labels, at, true) {
+            self.state.borrow_mut().set_settings(|x| x.pencil_tip = t::PencilTip::ALL[i]);
+        }
+        ui.add_space(4.0);
+        controls::tip(ui, s, "The shape of the pencil's point. Round is the usual line, Square leaves square ends and corners, and Chisel is a flat edge held at an angle: thick one way, thin the other. Chisel always draws by hand, so it ignores Clean line.");
         ui.add_space(GAP);
         controls::tip(ui, s, "The pencil keeps an even, thin line. For lines that swell with pressure, use the brush.");
         ui.add_space(GAP);

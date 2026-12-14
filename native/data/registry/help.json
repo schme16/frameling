@@ -1887,7 +1887,12 @@
    "line",
    "draw",
    "pixel pencil",
-   "pixel perfect"
+   "pixel perfect",
+   "tip",
+   "square",
+   "round",
+   "chisel",
+   "nib"
   ],
   "media": "tool-pencil.mp4",
   "order": 2

@@ -102,6 +102,15 @@ impl ToolOptionsPanel {
                     self.state.borrow_mut().set_pixel(|p| p.perfect = !perfect);
                 }
             }
+            PxTip => {
+                use crate::app::controls::inline::TipGlyph;
+                use fl_pixel::px::BrushShape;
+                let at = usize::from(self.state.borrow().pixel.brush_shape == BrushShape::Round);
+                let words = ["Square: a full block of pixels", "Round: a bigger size loses its corners"];
+                if let Some(i) = inline::glyph_choice(ui, s, "bar-px-tip", "Tip", &[TipGlyph::Square, TipGlyph::Round], &words, at, "The shape of the pencil's point.") {
+                    self.state.borrow_mut().set_pixel(|p| p.brush_shape = if i == 1 { BrushShape::Round } else { BrushShape::Square });
+                }
+            }
             PxTextFont | PxTextSize | PxTextBold | PxTextSpacing | PxTextLineGap | PxTextAlign => {
                 use crate::app::draw::pixel_text::{set_style, style};
                 use fl_text::pixel::{PixelAlign, PixelFont, MAX_LINE_GAP, MAX_SCALE, MAX_SPACING, MIN_LINE_GAP, MIN_SCALE, PIXEL_FONTS};

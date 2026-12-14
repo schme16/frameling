@@ -1306,6 +1306,59 @@ fn the_pencil_can_draw_a_clean_line() {
     assert_eq!(labels(&undo).last().map(String::as_str), Some("Draw clean line"));
 }
 
+/// The pencil's tip on a vector layer: round is the plain line, square and chisel are a flat pen nib swept along the drag, and a clean
+/// line with a square tip has square ends.
+#[test]
+fn the_pencil_draws_with_the_tip_that_was_picked() {
+    use fl_doc::tool_options::PencilTip;
+    let drag = |tip: PencilTip, clean: bool| {
+        let mut run = Run::new(&blank_doc());
+        run.draw.settings.pencil_tip = tip;
+        run.draw.settings.pencil_clean = clean;
+        run.draw.settings.pencil_size = 10.0;
+        run.store.set_ui_with(|u| u.tool = "pencil".into());
+        {
+            let (mut cx, draw) = run.cx(1.0);
+            draw.down(Tool::Pencil, &mouse(40.0, 100.0), &mut cx);
+            for i in 1..=10 {
+                draw.move_to(&mouse(40.0 + i as f64 * 10.0, 100.0), &mut cx);
+            }
+            draw.up(&mouse(140.0, 100.0), &mut cx);
+        }
+        active_shapes(run.store_ref())
+    };
+    let round = drag(PencilTip::Round, false);
+    assert_eq!(round.len(), 1);
+    assert!(round[0]["brush"].get("tip").is_none(), "round is today's plain line");
+    for (tip, thin) in [(PencilTip::Square, 1.0), (PencilTip::Chisel, 0.25)] {
+        let s = drag(tip, false);
+        assert_eq!(s.len(), 1, "{tip:?}");
+        let t = &s[0]["brush"]["tip"];
+        assert_eq!((t["kind"].as_str(), t["flat"].as_bool(), t["roundness"].as_f64()), (Some("nib"), Some(true), Some(thin)), "{tip:?}");
+    }
+    let square_clean = drag(PencilTip::Square, true);
+    assert_eq!((square_clean[0]["type"].as_str(), square_clean[0]["stroke"]["cap"].as_str(), square_clean[0]["stroke"]["join"].as_str()), (Some("path"), Some("square"), Some("miter")));
+    let chisel_clean = drag(PencilTip::Chisel, true);
+    assert_eq!(chisel_clean[0]["type"], "stroke", "the chisel draws by hand even with Clean line on");
+}
+
+/// The ring over the canvas shows the tip's own shape: no corners for round, a square, and a thin tilted box for the chisel.
+#[test]
+fn the_tip_ring_has_the_tips_shape() {
+    use fl_doc::tool_options::PencilTip;
+    assert!(pencil_tip_corners(PencilTip::Round, 0.0, 0.0, 10.0).is_none());
+    let sq = pencil_tip_corners(PencilTip::Square, 50.0, 50.0, 10.0).unwrap();
+    assert_eq!(sq.len(), 4);
+    for (p, e) in sq.iter().zip([[40.0, 40.0], [60.0, 40.0], [60.0, 60.0], [40.0, 60.0]]) {
+        assert!((p[0] - e[0]).abs() < 1e-9 && (p[1] - e[1]).abs() < 1e-9, "{p:?} vs {e:?}");
+    }
+    let ch = pencil_tip_corners(PencilTip::Chisel, 0.0, 0.0, 10.0).unwrap();
+    let long = ((ch[1][0] - ch[0][0]).powi(2) + (ch[1][1] - ch[0][1]).powi(2)).sqrt();
+    let short = ((ch[2][0] - ch[1][0]).powi(2) + (ch[2][1] - ch[1][1]).powi(2)).sqrt();
+    assert!((long - 20.0).abs() < 1e-9 && (short - 5.0).abs() < 1e-9, "{long} by {short}");
+    assert!(ch[1][1] < ch[0][1], "the long edge rises to the right, held at an angle");
+}
+
 /// Shapes on a perspective plane: with a vanishing point showing, a box dragged below the horizon lies on the floor (its far edges run to the
 /// point); with "Flat" chosen, with the guides hidden, or with Ctrl held it stays a plain box.
 #[test]

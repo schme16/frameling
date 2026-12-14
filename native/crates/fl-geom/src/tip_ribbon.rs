@@ -107,6 +107,13 @@ fn oval(x: f64, y: f64, a: f64, b: f64, ang: f64, n: usize) -> Vec<V> {
         .collect()
 }
 
+/// A rectangle at a point: `a` the half of its long way, `b` the half of its short way, turned by `ang`. The corners, clockwise.
+pub fn flat_rect(x: f64, y: f64, a: f64, b: f64, ang: f64) -> Vec<V> {
+    let c = cos(ang);
+    let s = sin(ang);
+    [[-a, -b], [a, -b], [a, b], [-a, b]].iter().map(|p| [x + p[0] * c - p[1] * s, y + p[0] * s + p[1] * c]).collect()
+}
+
 /// The nib's angle at a site: fixed on the page (counting up from flat, anticlockwise), or measured from the way the line runs.
 pub fn nib_rotation(t: &ResolvedTip, line_angle: f64) -> f64 {
     if t.angle.as_str() == "upright" { -rad(t.nib_angle) } else { line_angle + rad(t.nib_angle) }
@@ -129,7 +136,8 @@ pub fn nib_shapes(s: &StrokeShape, t: &ResolvedTip) -> Option<Vec<Shape>> {
         if dd < 0.3 {
             continue;
         }
-        ovals.push(oval(q.x, q.y, dd / 2.0, max(0.15, (dd / 2.0) * t.roundness), nib_rotation(t, q.ang), 14));
+        let (half, thin, turn) = (dd / 2.0, max(0.15, (dd / 2.0) * t.roundness), nib_rotation(t, q.ang));
+        ovals.push(if t.flat { flat_rect(q.x, q.y, half, thin, turn) } else { oval(q.x, q.y, half, thin, turn, 14) });
     }
     if ovals.is_empty() {
         return None;

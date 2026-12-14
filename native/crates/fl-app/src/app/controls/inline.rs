@@ -75,6 +75,75 @@ pub fn choice(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, 
     picked
 }
 
+/// The little pictures of a pencil's tip: a round dot, a square, and a flat chisel held at an angle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TipGlyph {
+    Round,
+    Square,
+    Chisel,
+}
+
+/// The corners of a glyph's shape inside a cell, as offsets from its centre (`r` is half the cell's picture). None for the round one.
+pub fn glyph_corners(g: TipGlyph, r: f32) -> Option<Vec<egui::Vec2>> {
+    match g {
+        TipGlyph::Round => None,
+        TipGlyph::Square => Some(vec![vec2(-r, -r), vec2(r, -r), vec2(r, r), vec2(-r, r)]),
+        TipGlyph::Chisel => {
+            // A long thin box turned 45 degrees, rising to the right (the same tilt the chisel draws with).
+            let (a, b, c, s) = (r * 1.15, r * 0.3, std::f32::consts::FRAC_1_SQRT_2, -std::f32::consts::FRAC_1_SQRT_2);
+            Some([(-a, -b), (a, -b), (a, b), (-a, b)].iter().map(|(x, y)| vec2(x * c - y * s, x * s + y * c)).collect())
+        }
+    }
+}
+
+/// A label and a row of little pictures, one picked: for a choice that is easier to see than to read, in a small space. Each one says its
+/// word when the pointer rests on it. Says which was clicked.
+#[allow(clippy::too_many_arguments)]
+pub fn glyph_choice(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, label: &str, glyphs: &[TipGlyph], words: &[&str], selected: usize, tip: &str) -> Option<usize> {
+    let id = Id::unique(id);
+    let g = label_galley(ui, s, label);
+    const CELL: f32 = 34.0;
+    let total = g.size().x + LABEL_GAP + CELL * glyphs.len() as f32 + 4.0;
+    let (r, _) = ui.allocate_exact_size(vec2(total, ROW_H), Sense::hover());
+    let lr = Rect::from_min_size(pos2(r.left(), r.center().y - g.size().y / 2.0), g.size());
+    ui.painter().galley(lr.min, g, Color32::PLACEHOLDER);
+    let row = Rect::from_min_size(pos2(lr.right() + LABEL_GAP, r.top()), vec2(CELL * glyphs.len() as f32 + 4.0, ROW_H));
+    let p = ui.painter().clone();
+    let rad = s.radius();
+    p.rect_filled(row, rad, s.pal.panel_2);
+    p.rect_stroke(row, rad, egui::Stroke::new(1.0, s.pal.line_soft), egui::StrokeKind::Inside);
+    let small = egui::CornerRadius::same((s.look.metrics().radius_small - 2.0).round() as u8);
+    let mut picked = None;
+    for (i, glyph) in glyphs.iter().enumerate() {
+        let b = Rect::from_min_size(pos2(row.left() + 2.0 + CELL * i as f32, row.top() + 2.0), vec2(CELL, ROW_H - 4.0));
+        let resp = ui.interact(b, id.with(i), Sense::click());
+        crate::app::shell::pointer::hand(&resp);
+        let on = i == selected;
+        if on {
+            p.rect_filled(b, small, s.pal.chosen_bg);
+        } else if resp.hovered() {
+            p.rect_filled(b, small, s.pal.hover_bg);
+        }
+        let ink = if on { s.pal.chosen_fg } else { s.pal.text };
+        match glyph_corners(*glyph, 6.0) {
+            None => {
+                p.circle_filled(b.center(), 6.5, ink);
+            }
+            Some(c) => {
+                p.add(egui::Shape::convex_polygon(c.iter().map(|v| b.center() + *v).collect(), ink, egui::Stroke::NONE));
+            }
+        }
+        resp.clone().tip(words.get(i).copied().unwrap_or(""));
+        if resp.clicked() {
+            picked = Some(i);
+        }
+    }
+    if !tip.is_empty() {
+        ui.interact(lr.expand(2.0), Id::unique(("bar-tip", label)), Sense::hover()).tip(tip);
+    }
+    picked
+}
+
 /// A button on the bar's line: its words, as wide as they need. Says true when it was clicked. Greyed and quiet when `enabled` is false.
 pub fn button(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, label: &str, enabled: bool, tip: &str) -> bool {
     let w = layout(ui.painter(), label, font(s.look, 600, s.look.metrics().fs), s.pal.text).size().x + 22.0;
@@ -113,4 +182,23 @@ pub fn more_button(ui: &mut Ui, s: Skin, open: bool) -> egui::Response {
     p.line_segment([pos2(c.x - 3.5, c.y - 2.0), pos2(c.x, c.y + 2.0)], stroke);
     p.line_segment([pos2(c.x, c.y + 2.0), pos2(c.x + 3.5, c.y - 2.0)], stroke);
     resp.tip("More options for this tool")
+}
+
+#[cfg(test)]
+mod glyph_tests {
+    use super::*;
+
+    #[test]
+    fn the_round_glyph_is_a_circle_the_square_has_four_even_corners_and_the_chisel_is_long_and_tilted() {
+        assert!(glyph_corners(TipGlyph::Round, 6.0).is_none());
+        let sq = glyph_corners(TipGlyph::Square, 6.0).unwrap();
+        assert_eq!(sq.len(), 4);
+        assert!(sq.iter().all(|c| c.x.abs() == 6.0 && c.y.abs() == 6.0));
+        let ch = glyph_corners(TipGlyph::Chisel, 6.0).unwrap();
+        let long = (ch[1] - ch[0]).length();
+        let short = (ch[2] - ch[1]).length();
+        assert!(long > 3.0 * short, "{long} by {short}");
+        assert!(ch[1].y < ch[0].y, "it rises to the right");
+        assert!(ch.iter().all(|c| c.length() < 9.5), "it stays inside its cell");
+    }
 }

@@ -74,8 +74,18 @@ pub fn fit_clean_line(input: &[V], tol: f64) -> Option<SubPath> {
     (points.len() >= 2).then(|| sub_path(points, false))
 }
 
+/// How a clean line's ends are capped: round, or square for the pencil's square tip.
+pub fn cap_word(square: bool) -> &'static str {
+    if square { "square" } else { "round" }
+}
+
+/// How a clean line's corners are joined: round, or sharp for the pencil's square tip.
+pub fn join_word(square: bool) -> &'static str {
+    if square { "miter" } else { "round" }
+}
+
 /// A clean line as a shape with a new id (`cleanLineShape`).
-pub fn clean_line_shape(input: &[V], color: &str, width: f64) -> Option<Value> {
+pub fn clean_line_shape(input: &[V], color: &str, width: f64, square: bool) -> Option<Value> {
     // A lone click is a dot: a tiny line with round ends.
     let pts: Vec<V> = if input.len() == 1 { vec![input[0], V { x: input[0].x + 0.01, y: input[0].y }] } else { input.to_vec() };
     let sp = fit_clean_line(&pts, 0.5f64.max(width * 0.35))?;
@@ -85,13 +95,13 @@ pub fn clean_line_shape(input: &[V], color: &str, width: f64) -> Option<Value> {
         ("type", json!("path")),
         ("paths", Value::Array(vec![path])),
         ("fill", Value::Null),
-        ("stroke", obj(vec![("color", json!(color)), ("width", num(width)), ("join", json!("round")), ("cap", json!("round"))])),
+        ("stroke", obj(vec![("color", json!(color)), ("width", num(width)), ("join", json!(join_word(square))), ("cap", json!(cap_word(square)))])),
         ("opacity", json!(1)),
     ]))
 }
 
 /// The preview: the straight polyline the hand made (cheap), fitted once on release.
-pub fn preview_shape(points: &[V], color: &str, width: f64) -> Option<Value> {
+pub fn preview_shape(points: &[V], color: &str, width: f64, square: bool) -> Option<Value> {
     if points.is_empty() {
         return None;
     }
@@ -105,7 +115,7 @@ pub fn preview_shape(points: &[V], color: &str, width: f64) -> Option<Value> {
         ("type", json!("path")),
         ("paths", Value::Array(vec![path])),
         ("fill", Value::Null),
-        ("stroke", obj(vec![("color", json!(color)), ("width", num(width)), ("join", json!("round")), ("cap", json!("round"))])),
+        ("stroke", obj(vec![("color", json!(color)), ("width", num(width)), ("join", json!(join_word(square))), ("cap", json!(cap_word(square)))])),
         ("opacity", json!(1)),
     ]))
 }
@@ -139,8 +149,17 @@ mod tests {
 
     #[test]
     fn a_click_is_a_dot_and_a_line_has_its_width_and_round_ends() {
-        let dot = clean_line_shape(&[V { x: 10.0, y: 10.0 }], "#000000", 4.0).unwrap();
+        let dot = clean_line_shape(&[V { x: 10.0, y: 10.0 }], "#000000", 4.0, false).unwrap();
         assert_eq!((dot["type"].as_str(), dot["stroke"]["cap"].as_str(), dot["stroke"]["width"].as_f64()), (Some("path"), Some("round"), Some(4.0)));
-        assert!(clean_line_shape(&[], "#000", 2.0).is_none());
+        assert!(clean_line_shape(&[], "#000", 2.0, false).is_none());
+    }
+
+    #[test]
+    fn a_square_tip_gives_a_clean_line_square_ends_and_sharp_corners() {
+        let line = [V { x: 0.0, y: 0.0 }, V { x: 40.0, y: 0.0 }];
+        let sq = clean_line_shape(&line, "#000000", 4.0, true).unwrap();
+        assert_eq!((sq["stroke"]["cap"].as_str(), sq["stroke"]["join"].as_str()), (Some("square"), Some("miter")));
+        let dot = preview_shape(&[V { x: 3.0, y: 3.0 }], "#000000", 4.0, true).unwrap();
+        assert_eq!((dot["stroke"]["cap"].as_str(), dot["stroke"]["join"].as_str()), (Some("square"), Some("miter")));
     }
 }

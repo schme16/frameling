@@ -2382,6 +2382,7 @@ impl App {
             self.draw.settings.record_path = st.settings.record_keep == "path";
             self.draw.settings.record_face = st.settings.record_face;
             self.draw.settings.pencil_clean = st.settings.pencil_clean;
+            self.draw.settings.pencil_tip = st.settings.pencil_tip;
             self.draw.shape.plane = fl_geom::perspective_plane::PlaneChoice::from_word(&st.settings.perspective_plane);
             self.draw.shape.stroke = st.settings.shape_stroke;
             self.draw.shape.corner_radius = st.settings.corner_radius;

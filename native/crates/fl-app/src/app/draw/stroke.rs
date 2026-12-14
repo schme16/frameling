@@ -99,6 +99,8 @@ pub struct VectorStroke {
     pub hold: Option<super::quick::QuickHold>,
     /// The pencil's Clean line: the line's width, when the hand's path is to become a few smooth curves of an even width (`clean_line.rs`).
     pub clean: Option<f64>,
+    /// A clean line with a square tip: square ends and sharp corners instead of round ones.
+    pub clean_square: bool,
     /// The line's outline as far as it is settled, so showing it as it grows does not start over each time (`live_line`).
     grown: std::cell::RefCell<fl_geom::outline::LiveOutline>,
     /// The line last made for the canvas, with what it was made from (how many points, the pulled tip, the mirror).
@@ -144,7 +146,7 @@ pub fn norm(v: Value) -> Value {
 impl VectorStroke {
     /// `brush` is the brush with the dynamics' thinning already in it (what `vectorDynamics` hands back as `.brush`).
     pub fn new(brush: BrushSettings, color: &str, dynamics: VectorDynamics, sc: &SnapCx) -> VectorStroke {
-        VectorStroke { points: Vec::new(), strengths: Vec::new(), from_pen: false, brush, color: color.to_string(), dynamics, snap: EndSnap::new(sc), tooth_seed: (rand_seed() % 1000) as u32, line_seed: 1.0 + (rand_seed() % (1 << 30)) as f64, sheet_paper: fl_dab::paper::PaperKind::Medium, even: false, hold: None, clean: None, grown: Default::default(), copies: Default::default(), last_line: Default::default(), held: Default::default(), flat: Default::default(), stamps: Default::default(), stamp_flat: Default::default(), bristles: Default::default(), bristle_flat: Default::default() }
+        VectorStroke { points: Vec::new(), strengths: Vec::new(), from_pen: false, brush, color: color.to_string(), dynamics, snap: EndSnap::new(sc), tooth_seed: (rand_seed() % 1000) as u32, line_seed: 1.0 + (rand_seed() % (1 << 30)) as f64, sheet_paper: fl_dab::paper::PaperKind::Medium, even: false, hold: None, clean: None, clean_square: false, grown: Default::default(), copies: Default::default(), last_line: Default::default(), held: Default::default(), flat: Default::default(), stamps: Default::default(), stamp_flat: Default::default(), bristles: Default::default(), bristle_flat: Default::default() }
     }
 
     fn point(&mut self, e: &ToolPointer) -> Point {
@@ -365,7 +367,7 @@ impl VectorStroke {
     /// The line as the preview shows it: the clean shape once the pen has held, else the line as drawn.
     pub fn live_shape(&self) -> Option<Value> {
         if let Some(w) = self.clean {
-            return super::clean_line::preview_shape(&self.clean_points(), &self.color, w);
+            return super::clean_line::preview_shape(&self.clean_points(), &self.color, w, self.clean_square);
         }
         if let Some(q) = self.hold.as_ref().and_then(|h| h.shape.as_ref()) {
             // The tidied shape only changes when the shape does or the line has grown: the line's points are not made into a shape
@@ -386,7 +388,7 @@ impl VectorStroke {
     /// The finished stroke, with its id (made now: the preview never takes one).
     pub fn commit_shape(&self) -> Option<Value> {
         if let Some(w) = self.clean {
-            return super::clean_line::clean_line_shape(&self.clean_points(), &self.color, w);
+            return super::clean_line::clean_line_shape(&self.clean_points(), &self.color, w, self.clean_square);
         }
         self.shape_with_new_id()
     }

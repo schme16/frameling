@@ -263,8 +263,16 @@ pub fn paint(painter: &egui::Painter, rect: egui::Rect, to_win: &dyn Fn((f64, f6
                 let r = (r * zoom).max(1.5) as f32;
                 // Mirror drawing puts a ring at each reflection too.
                 let spots = draw.mirror.active(store).map_or_else(|| vec![at], |m| m.spots(at.0, at.1));
+                // The pencil's square and chisel tips show their own shape in place of the circle.
+                let corners = |c: egui::Pos2| (tool == "pencil").then(|| super::pencil_tip_corners(draw.settings.pencil_tip, c.x as f64, c.y as f64, r as f64)).flatten();
                 for at in spots {
                     let c = to_win(at);
+                    if let Some(pts) = corners(c) {
+                        let pts: Vec<egui::Pos2> = pts.iter().map(|p| egui::pos2(p[0] as f32, p[1] as f32)).collect();
+                        painter.add(egui::Shape::closed_line(pts.clone(), Stroke::new(3.0 * px, white(0.75))));
+                        painter.add(egui::Shape::closed_line(pts, Stroke::new(px, Color32::from_black_alpha(204))));
+                        continue;
+                    }
                     painter.circle_stroke(c, r, Stroke::new(3.0 * px, white(0.75)));
                     painter.circle_stroke(c, r, Stroke::new(px, Color32::from_black_alpha(204)));
                 }

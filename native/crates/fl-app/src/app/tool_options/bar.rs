@@ -50,6 +50,8 @@ pub enum Item {
     Stabilizer(&'static str),
     PencilLine,
     PencilSize,
+    /// The shape of the pencil's tip on a vector layer (round, square or chisel).
+    PencilTip,
     EraserWay,
     EraserSize,
     ShapeStroke,
@@ -94,6 +96,8 @@ pub enum Item {
     /// The pixel tools' own settings (`bar_more.rs`).
     PxSize,
     PxPerfect,
+    /// The shape of the pixel pencil's tip (round or square).
+    PxTip,
     PxEraserSize,
     PxSpraySize,
     PxDitherSize,
@@ -200,6 +204,8 @@ pub(super) fn need(item: Item) -> f32 {
         BrushPicker => 270.0,
         FillGap => 330.0,
         TextAlign | PencilLine | EraserWay | Picks => 230.0,
+        PencilTip => 140.0,
+        PxTip => 110.0,
         FillTop | FillAll | PickLayer | Merge => 190.0,
         TextFont => 190.0,
         ColourA => 100.0,
@@ -414,6 +420,15 @@ impl ToolOptionsPanel {
                 if let Some(v) = slider(ui, "bar-pencil-size", "Size", settings.pencil_size, &spec, format!("{}px", fmt(settings.pencil_size)), "How thick the pencil line is.") {
                     let v = t::typed_size(v, false);
                     self.state.borrow_mut().set_settings(|t| t.pencil_size = v);
+                }
+            }
+            Item::PencilTip => {
+                use crate::app::controls::inline::TipGlyph;
+                use fl_doc::tool_options::PencilTip;
+                let at = PencilTip::ALL.iter().position(|t| *t == settings.pencil_tip).unwrap_or(0);
+                let words = ["Round: the usual line", "Square: square ends and corners", "Chisel: a flat edge at an angle, thick one way and thin the other"];
+                if let Some(i) = inline::glyph_choice(ui, s, "bar-pencil-tip", "Tip", &[TipGlyph::Round, TipGlyph::Square, TipGlyph::Chisel], &words, at, "The shape of the pencil's point.") {
+                    self.state.borrow_mut().set_settings(|t| t.pencil_tip = PencilTip::ALL[i]);
                 }
             }
             Item::EraserWay => {

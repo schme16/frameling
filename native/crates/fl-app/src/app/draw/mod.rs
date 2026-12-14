@@ -98,6 +98,8 @@ pub struct DrawSettings {
     pub hold_ms: f64,
     /// Pencil on vector layers: false draws the hand-drawn outline, true a clean even line.
     pub pencil_clean: bool,
+    /// Pencil on vector layers: the shape of its tip.
+    pub pencil_tip: fl_doc::tool_options::PencilTip,
     /// Record a move: how closely the keys follow the hand, whether the move is kept as one path, and whether a path turns to face along it.
     pub record_detail: f64,
     pub record_path: bool,
@@ -109,7 +111,7 @@ pub struct DrawSettings {
 
 impl Default for DrawSettings {
     fn default() -> Self {
-        DrawSettings { pencil_size: 2.0, eraser_size: 16.0, pick_active_layer_only: false, hold_ms: quick::HOLD_MS_DEFAULT, pencil_clean: false, record_detail: 0.5, record_path: false, record_face: false, mouse_thins: false }
+        DrawSettings { pencil_size: 2.0, eraser_size: 16.0, pick_active_layer_only: false, hold_ms: quick::HOLD_MS_DEFAULT, pencil_clean: false, pencil_tip: fl_doc::tool_options::PencilTip::Round, record_detail: 0.5, record_path: false, record_face: false, mouse_thins: false }
     }
 }
 
@@ -830,7 +832,7 @@ impl Draw {
         };
         let mut brush = match t {
             Tool::Brush => ui.brush.clone(),
-            _ => pencil_brush(size),
+            _ => pencil_brush_tipped(size, self.settings.pencil_tip),
         };
         brush.size = size;
         let tp = cx.pen.tool(tool_id).copied().unwrap_or_else(fl_pen::settings::ToolPen::plain);
@@ -847,9 +849,10 @@ impl Draw {
         stroke.even = !self.settings.mouse_thins;
         // Hold to tidy: watched only where it can work (not on a merge layer, not with mirror drawing).
         let possible = !is_merge(cx.store) && self.mirror.active(cx.store).is_none();
-        if t == Tool::Pencil && self.settings.pencil_clean {
-            // Clean line: the hand's path is fitted with a few curves when the pen lifts.
+        if t == Tool::Pencil && self.settings.pencil_clean && self.settings.pencil_tip != fl_doc::tool_options::PencilTip::Chisel {
+            // Clean line: the hand's path is fitted with a few curves when the pen lifts. A square tip gives it square ends and sharp corners.
             stroke.clean = Some(size);
+            stroke.clean_square = self.settings.pencil_tip == fl_doc::tool_options::PencilTip::Square;
         } else if let Some(mode) = quick::mode_for(possible, cx.choices.remembered_choice(quick::TIDY_CHOICE).as_deref()) {
             stroke.hold = Some(quick::QuickHold::new(mode, cx.zoom, self.settings.hold_ms));
         }
@@ -1401,8 +1404,37 @@ pub fn pencil_brush(size: f64) -> fl_format::types::BrushSettings {
     serde_json::from_value(serde_json::json!({"size": size, "thinning": 0.1, "smoothing": 0.4, "streamline": 0.4, "taperStart": 0, "taperEnd": 0, "capStart": true, "capEnd": true})).expect("the pencil's brush reads")
 }
 
+/// How thin the chisel is next to its length, and the angle it is held at (degrees, counting up from flat).
+const CHISEL_THIN: f64 = 0.25;
+const CHISEL_ANGLE: f64 = 45.0;
+
+/// The pencil's brush with the tip the user picked: round is the plain line, the others are a flat pen nib (`tip.flat`) swept along the
+/// line, upright on the page: a square one, or a thin chisel at 45 degrees.
+pub fn pencil_brush_tipped(size: f64, tip: fl_doc::tool_options::PencilTip) -> fl_format::types::BrushSettings {
+    use fl_doc::tool_options::PencilTip;
+    let mut b = pencil_brush(size);
+    let nib = match tip {
+        PencilTip::Round => return b,
+        PencilTip::Square => serde_json::json!({"kind": "nib", "flat": true, "roundness": 1, "nibAngle": 0, "angle": "upright"}),
+        PencilTip::Chisel => serde_json::json!({"kind": "nib", "flat": true, "roundness": CHISEL_THIN, "nibAngle": CHISEL_ANGLE, "angle": "upright"}),
+    };
+    b.tip = Some(serde_json::from_value(nib).expect("the pencil's tip reads"));
+    b
+}
+
+/// The corners of the pencil's tip around a point, `r` out from the middle, for the ring that shows where the line would land. None for
+/// the round tip (a circle is drawn for that).
+pub fn pencil_tip_corners(tip: fl_doc::tool_options::PencilTip, x: f64, y: f64, r: f64) -> Option<Vec<[f64; 2]>> {
+    use fl_doc::tool_options::PencilTip;
+    match tip {
+        PencilTip::Round => None,
+        PencilTip::Square => Some(fl_geom::tip_ribbon::flat_rect(x, y, r, r, 0.0)),
+        PencilTip::Chisel => Some(fl_geom::tip_ribbon::flat_rect(x, y, r, r * CHISEL_THIN, -CHISEL_ANGLE.to_radians())),
+    }
+}
+
 /// The active layer is a pixel layer, so the Brush paints dabs on it.
-pub(super) fn on_pixel_layer(store: &Store) -> bool {
+pub(crate) fn on_pixel_layer(store: &Store) -> bool {
     active_layer(store.doc(), store.ui().active_layer_id.as_deref()).0.is_some_and(|i| s(&list(store.doc(), "layers")[i], "kind") == Some("pixel"))
 }
 
