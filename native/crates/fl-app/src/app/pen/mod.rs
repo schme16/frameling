@@ -95,6 +95,10 @@ impl Gate {
 pub struct PenInput {
     /// Set each frame by whoever draws: presses outside it are left to the rest of the window (the strokes that began inside carry on).
     pub gate: Option<Gate>,
+    /// When a pen was last in range (frame time, seconds): see `pen_near`.
+    pen_seen_at: Option<f64>,
+    /// The frame time of the last samples taken.
+    pen_now: f64,
     /// The tool wheel is up (or only just away): presses are not the page's, and the ones that began are dropped to their end.
     pub suppress: bool,
     press_refused: bool,
@@ -137,6 +141,8 @@ impl PenInput {
         win.set_ppp(ctx.pixels_per_point());
         PenInput {
             gate: None,
+            pen_seen_at: None,
+            pen_now: 0.0,
             suppress: false,
             press_refused: false,
             queue,
@@ -288,6 +294,12 @@ impl PenInput {
         }
     }
 
+    /// A pen is at the tablet (in range, or seen a moment ago): its buttons are the pen's (Preferences, Pen), and the mouse button
+    /// the system also reports for them (a pen's lower button often comes as the middle button) is only a copy, not a second press.
+    pub fn pen_near(&self) -> bool {
+        pen_near_at(self.pen_seen_at, self.pen_now)
+    }
+
     /// End of the frame: how long its work took counts against the 20 ms a frame is allowed under a pen.
     pub fn end_frame(&mut self) {
         let secs = clock() - self.frame_began;
@@ -300,6 +312,12 @@ impl PenInput {
         let path = egui_in::pointer_path(events);
         let status = self.status.get();
         let pen_in_play = status.active || pen.iter().any(|s| s.source.is_pen() && s.in_range);
+        self.pen_now = now;
+        if pen_in_play {
+            self.pen_seen_at = Some(now);
+        } else if pen.iter().any(|s| s.source.is_pen() && !s.in_range) {
+            self.pen_seen_at = None;
+        }
         for s in &pen {
             let ms = s.arrived * 1000.0;
             if s.in_range {
@@ -420,3 +438,8 @@ pub fn pointer_event(e: &ScreenEvent, x: f64, y: f64, m: egui::Modifiers) -> Poi
 
 #[cfg(test)]
 mod tests;
+
+/// A pen seen at `seen` is still near at `now`: within half a second, so the hover samples between frames keep it so.
+pub fn pen_near_at(seen: Option<f64>, now: f64) -> bool {
+    seen.is_some_and(|t| now - t <= 0.5)
+}

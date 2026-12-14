@@ -1733,6 +1733,7 @@ impl App {
         // Read before the tool finishes its lasso: that same Enter must not also play the animation.
         self.canvas.enter_held = self.draw.holds_enter();
         self.canvas.typing_at_start = ctx.egui_wants_keyboard_input();
+        self.canvas.pen_near = self.pen.pen_near();
         self.shell.env.tool_holds_enter = self.canvas.enter_held;
         // The canvas as the last frame left it (a pan a frame ago does not matter to a pen).
         let Some(rect) = self.dock.st.canvas else { return };

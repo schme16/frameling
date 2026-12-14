@@ -178,3 +178,14 @@ fn what_the_numbers_say_about_a_burst_of_samples() {
     assert!(p.meter.queue().median >= 0.002 && p.meter.queue().max < 0.5, "{:?}", p.meter.queue());
     assert!(p.meter.line(clock()).contains("samples/s"));
 }
+
+/// The report: a pen whose button the tablet sends as the middle mouse button picked a colour and panned at once. While a pen is near,
+/// the middle button is the pen's (its button setting acts on it) and the canvas leaves it alone.
+#[test]
+fn a_pen_counts_as_near_for_half_a_second_after_it_was_seen() {
+    use super::pen_near_at;
+    assert!(!pen_near_at(None, 5.0), "no pen yet: the middle button pans");
+    assert!(pen_near_at(Some(5.0), 5.0));
+    assert!(pen_near_at(Some(5.0), 5.4), "between hover samples");
+    assert!(!pen_near_at(Some(5.0), 6.0), "put down a second ago: the mouse's middle button pans again");
+}

@@ -131,6 +131,9 @@ pub struct CanvasView {
     /// A text box had the keyboard when the frame began: a key it finishes with (Enter in a search box) is still the box's, even though
     /// the box has let go by the time the canvas looks. Set by the host at the start of each frame.
     pub typing_at_start: bool,
+    /// A pen is at the tablet: a middle-button press is its button's copy, which the pen's own settings already act on, so it doesn't
+    /// pan as well (it panned and picked a colour at once).
+    pub pen_near: bool,
     /// The person's own shortcuts, over the defaults.
     pub overrides: fl_doc::keys::Overrides,
     pub stats: Stats,
@@ -236,6 +239,7 @@ impl CanvasView {
             space_tap_plays: true,
             enter_held: false,
             typing_at_start: false,
+            pen_near: false,
             overrides: Default::default(),
             stats: Stats::default(),
             wants_open: false,
@@ -703,7 +707,7 @@ impl CanvasView {
         } else if button == egui::PointerButton::Primary && m.alt && !m.shift && !m.ctrl && !m.mac_cmd && wheel::ALT_TURN_TOOLS.contains(&store.ui().tool.as_str()) {
             // Alt on a free tool: a click is the tool's own, a drag turns.
             Some(Gesture::AltWait { start: pos })
-        } else if button == egui::PointerButton::Middle || (button == egui::PointerButton::Primary && (self.space_down || self.hand_tool)) {
+        } else if (button == egui::PointerButton::Middle && !self.pen_near) || (button == egui::PointerButton::Primary && (self.space_down || self.hand_tool)) {
             Some(pan)
         } else {
             None
