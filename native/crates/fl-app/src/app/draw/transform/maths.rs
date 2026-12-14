@@ -348,10 +348,12 @@ pub fn stretch_box(f0: &Frame, handle: Handle, p: Pt, shift: bool, alt: bool) ->
     multiply(&f0.m, &scale_about(sx, sy, ax, ay))
 }
 
-/// Dragging an edge to `p` as a skew: the edge slides along itself and the opposite edge stays put (the pivot, with `alt`). The angle is worked
-/// out and built by `slant_box_by`, the same as the Slant number. `snap` rounds it to steps.
-pub fn skew_box(f0: &Frame, handle: Handle, p: Pt, alt: bool, snap: bool) -> Matrix {
-    let Some(q) = local_of(f0, p) else { return f0.m };
+/// Dragging an edge from `start` (where the pointer went down) to `p` as a skew: the edge slides along itself by how far the pointer has moved
+/// since the press, and the opposite edge stays put (the pivot, with `alt`). The press can land anywhere on the edge, not only on its middle
+/// square, so the slide is the pointer's travel and never its distance from the handle. The angle is worked out and built by `slant_box_by`,
+/// the same as the Slant number. `snap` rounds it to steps.
+pub fn skew_box(f0: &Frame, handle: Handle, start: Pt, p: Pt, alt: bool, snap: bool) -> Matrix {
+    let (Some(q), Some(q0)) = (local_of(f0, p), local_of(f0, start)) else { return f0.m };
     let l = local_points(&f0.r0);
     let h = l.of(handle);
     let across = matches!(handle, Handle::N | Handle::S);
@@ -360,7 +362,7 @@ pub fn skew_box(f0: &Frame, handle: Handle, p: Pt, alt: bool, snap: bool) -> Mat
     if run.abs() < EPS {
         return f0.m;
     }
-    let slide = if across { q.0 - h.0 } else { q.1 - h.1 };
+    let slide = if across { q.0 - q0.0 } else { q.1 - q0.1 };
     let mut deg = (slide / run).atan().to_degrees();
     if snap {
         deg = js_round(deg / SNAP_DEGREES) * SNAP_DEGREES;
