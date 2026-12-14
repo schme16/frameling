@@ -1935,19 +1935,22 @@ impl App {
             let st = self.store.borrow();
             (st.ui().color.clone(), st.ui().fill_color.clone())
         };
-        let chip = |hex: &str, on: bool, partner: Option<egui::Color32>| colours::colour32(hex).map(|col| paint::Chip { label: colours::label(hex), tip: "Make it colour A".into(), icon: String::new(), hue: paint::Hue::Rose, on, tool: true, swatch: Some(col), partner });
-        let chips = self.colour_ring.iter().map(|c| c.as_deref().and_then(|c| chip(c, colours::same(c, &a), None))).collect();
+        let chip = |hex: &str, on: bool, partner: Option<egui::Color32>, mark: Option<char>| {
+            let tip = if mark == Some('B') { "Colour B. Pick it to make it colour A" } else { "Make it colour A" };
+            colours::colour32(hex).map(|col| paint::Chip { label: colours::label(hex), tip: tip.into(), icon: String::new(), hue: paint::Hue::Rose, on, tool: true, swatch: Some(col), partner, mark })
+        };
+        let chips = self.colour_ring.iter().enumerate().map(|(i, c)| c.as_deref().and_then(|c| chip(c, colours::same(c, &a), None, self.colour_pins.locked(i)))).collect();
         let partner = b.as_deref().and_then(colours::colour32);
-        (chips, chip(&a, true, partner))
+        (chips, chip(&a, true, partner, None))
     }
 
     /// Works out which colours are on the colour wheel: the pinned ones, then the recent and the drawing's own.
     fn colour_ring_refresh(&mut self) {
-        let doc = {
+        let (doc, a, b) = {
             let st = self.store.borrow();
-            crate::app::wheel::colours::document_colours(st.doc(), crate::app::draw::on_pixel_layer(&st))
+            (crate::app::wheel::colours::document_colours(st.doc(), crate::app::draw::on_pixel_layer(&st)), st.ui().color.clone(), fl_doc::colour::colour_b(st.ui()))
         };
-        self.colour_ring = crate::app::wheel::colours::layout(&self.colour_pins, self.recent.borrow().list(), &doc);
+        self.colour_ring = crate::app::wheel::colours::layout(&self.colour_pins, self.recent.borrow().list(), &doc, &a, b.as_deref());
     }
 
     /// The colour wheel, once a frame, like the tool wheel: Shift and the backtick key or a pen button, a flick, and a let-go that makes
@@ -1978,7 +1981,9 @@ impl App {
         if let (true, Some(c), Some(p)) = (self.colour_wheel.ring.active(), self.colour_wheel.ring.centre(), egui_pointer) {
             if ctx.input(|i| i.pointer.secondary_clicked()) {
                 if let Some(slot) = edit::slot_under(c, p) {
-                    if self.colour_pins.unpin(slot) {
+                    if let Some(m) = self.colour_pins.locked(slot) {
+                        self.shell.say(format!("That place always shows colour {m}. You can move it in Preferences > Pen and tablet."));
+                    } else if self.colour_pins.unpin(slot) {
                         colours::save(&self.colour_pins);
                         self.shell.say("Unpinned. That place fills in by itself again.".into());
                     } else {
@@ -2060,6 +2065,19 @@ impl App {
                 }
                 self.wheel.ring.stay_open();
             }
+            edit::Payload::Colour(hex) if self.colour_pins.locked(slot).is_some() => {
+                // Dropped on colour A's or colour B's place: it becomes that colour.
+                if self.colour_pins.locked(slot) == Some('B') {
+                    self.store.borrow_mut().set_ui_with(|u| u.fill_color = Some(hex.clone()));
+                    self.recent.borrow_mut().note(&hex);
+                    self.shell.say(format!("{} is colour B now.", colours::label(&hex)));
+                } else {
+                    self.colour_pick(&hex);
+                    self.shell.say(format!("{} is colour A now.", colours::label(&hex)));
+                }
+                self.colour_ring_refresh();
+                self.colour_wheel.ring.stay_open();
+            }
             edit::Payload::Colour(hex) => {
                 if self.colour_pins.put(slot, &hex) {
                     colours::save(&self.colour_pins);
@@ -2075,7 +2093,7 @@ impl App {
     /// What a place says on the ring: its name, what it does, and whether it is what is in hand. `None` for something that is no longer there.
     fn wheel_chip(&self, id: &str, tool: &str, kind: crate::app::wheel::places::Kind) -> Option<crate::app::wheel::paint::Chip> {
         use crate::app::wheel::places;
-        let chip = |label: &str, tip: &str, icon: &str, on: bool, tool: bool| Some(crate::app::wheel::paint::Chip { label: places::chip_label(label).into(), tip: tip.into(), icon: icon.into(), hue: places::hue_of(id), on, tool, swatch: None, partner: None });
+        let chip = |label: &str, tip: &str, icon: &str, on: bool, tool: bool| Some(crate::app::wheel::paint::Chip { label: places::chip_label(label).into(), tip: tip.into(), icon: icon.into(), hue: places::hue_of(id), on, tool, swatch: None, partner: None, mark: None });
         if let Some(p) = places::extras(kind).into_iter().find(|p| p.id == id) {
             return chip(&p.label, &p.tip, places::icon_of(id), false, false);
         }
@@ -2139,6 +2157,7 @@ impl App {
             let tools = self.shell.registry.all_tools();
             let w = &mut self.shell.pen_link.wheel;
             w.prefs = self.wheel.prefs.clone();
+            w.colour_ab = (self.colour_pins.a_at, self.colour_pins.b_at);
             if w.vector.is_empty() {
                 w.vector = places::candidates(&tools, places::Kind::Vector);
                 w.pixel = places::candidates(&tools, places::Kind::Pixel);
@@ -2147,6 +2166,10 @@ impl App {
         if let Some(p) = self.shell.pen_link.wheel.changed.take() {
             self.wheel.prefs = p;
             places::save(&self.wheel.prefs);
+        }
+        if let Some((b, at)) = self.shell.pen_link.wheel.colour_ab_changed.take() {
+            self.colour_pins.set_at(b, at);
+            crate::app::wheel::colours::save(&self.colour_pins);
         }
     }
 

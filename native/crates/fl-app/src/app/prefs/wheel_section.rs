@@ -18,6 +18,21 @@ pub struct WheelLink {
     pub vector: Vec<Place>,
     pub pixel: Vec<Place>,
     pub editing: Option<Kind>,
+    /// Where the colour wheel shows colour A and colour B (`None`: not on it), and a change to one of them: (B?, the new place).
+    pub colour_ab: (Option<usize>, Option<usize>),
+    pub colour_ab_changed: Option<(bool, Option<usize>)>,
+}
+
+/// The choices for where colour A or colour B sits on the colour wheel: each of the twelve places, or not on it.
+pub fn ab_options() -> Vec<Opt> {
+    let mut v: Vec<Opt> = (0..SLOTS).map(|s| Opt::new(&s.to_string(), place_name(s))).collect();
+    v.push(Opt::new(NONE, "Not on the wheel"));
+    v
+}
+
+/// The place picked in an `ab_options` list.
+pub fn ab_place(v: &str) -> Option<usize> {
+    v.parse::<usize>().ok().filter(|n| *n < SLOTS)
 }
 
 /// Where place `s` is, in words.
@@ -65,7 +80,22 @@ pub fn show(pc: &mut PageCx, link: &mut PenLink) {
         w.changed = Some(next);
     }
     pc.group("Colour wheel");
-    super::pen_page::note(pc, "Hold Shift and the ` key and a ring of colours opens round your pointer: the ones you used lately first, then your drawing's own. Flick toward one and let go to make it colour A. Tap to leave the ring open, then click one. To use a pen button instead, set one of the pen buttons above to Open the colour wheel.");
+    super::pen_page::note(pc, "Hold Shift and the ` key and a ring of colours opens round your pointer: colour A at the top, colour B at the bottom, then the ones you used lately and your drawing's own. Flick toward one and let go to make it colour A. Tap to leave the ring open, then click one. To use a pen button instead, set one of the pen buttons above to Open the colour wheel.");
+    let w = &mut link.wheel;
+    for (b, key, label, tip) in [(false, "colourWheel.aAt", "Colour A's place", "The place on the colour wheel that always shows colour A, marked A."), (true, "colourWheel.bAt", "Colour B's place", "The place on the colour wheel that always shows colour B, marked B. Picking it makes it colour A.")] {
+        let now = if b { w.colour_ab.1 } else { w.colour_ab.0 };
+        let ctl = Control::Select { options: ab_options(), value: now.map_or_else(|| NONE.to_string(), |n| n.to_string()), max: 220.0, min: 0.0 };
+        if let Some(Change::Select(v)) = pc.row(key, label, Some(tip), Some(ctl), None) {
+            let at = ab_place(&v);
+            if at != now {
+                w.colour_ab_changed = Some((b, at));
+                // Shown at once, ahead of the app taking it next frame (and swapped when it lands on the other's place).
+                let other = if b { w.colour_ab.0 } else { w.colour_ab.1 };
+                let other = if at.is_some() && at == other { now } else { other };
+                w.colour_ab = if b { (other, at) } else { (at, other) };
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -84,6 +114,13 @@ mod tests {
         let o = options_for(&c, Some("plugin.thing"));
         assert_eq!(o.last().map(|x| x.id.as_str()), Some("plugin.thing"));
         assert_eq!(options_for(&c, None).len(), 3);
+    }
+
+    #[test]
+    fn colour_a_and_b_can_go_on_any_place_or_none() {
+        let o = ab_options();
+        assert_eq!(o.len(), SLOTS + 1);
+        assert_eq!((ab_place(&o[0].id), ab_place(&o[6].id), ab_place(NONE), ab_place("40")), (Some(0), Some(6), None, None));
     }
 
     #[test]

@@ -48,6 +48,8 @@ pub struct Chip {
     pub swatch: Option<Color32>,
     /// For the middle one on the colour wheel: colour B, a small dot beside colour A.
     pub partner: Option<Color32>,
+    /// A letter on the place, for the colour wheel's places that always show colour A or colour B.
+    pub mark: Option<char>,
 }
 
 /// How to draw this frame.
@@ -333,6 +335,12 @@ pub fn paint(ctx: &Context, sc: &Scene, chips: &[Option<Chip>], in_hand: Option<
             wiggle::rim(p, buf, Stroke::new(width, fade(edge, alpha)));
         } else {
             p.circle(at, rad, fade(fill, alpha), Stroke::new(width, fade(edge, alpha)));
+        }
+        if let (Some(m), Some(_)) = (chip.mark, chip.swatch) {
+            // A small tag on its upper right says which of the two it is.
+            let tag = at + Vec2::new(0.68, -0.68) * rad;
+            p.circle(tag, 8.5 * scale, fade(pal.raised, alpha), Stroke::new(1.5, fade(pal.line, alpha)));
+            p.text(tag, Align2::CENTER_CENTER, m.to_string(), tiny.clone(), fade(pal.text, alpha));
         }
         if chip.swatch.is_some() {
             return;

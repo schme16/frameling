@@ -64,14 +64,22 @@ pub fn document_colours(doc: &Value, pixel: bool) -> Vec<String> {
 
 /// The colours you have set on places yourself, from the top, clockwise (`colour-wheel.json`). A pinned colour keeps its place however
 /// the recent colours change; every other place is filled in by `choose`.
+/// Where colour A sits unless you move it: the top.
+pub const A_AT: usize = 0;
+/// Where colour B sits unless you move it: the bottom.
+pub const B_AT: usize = SLOTS / 2;
+
 #[derive(Clone, PartialEq, Debug)]
 pub struct Pins {
     pub slots: Vec<Option<String>>,
+    /// The place that always shows colour A, and the one that always shows colour B (`None`: not on the ring). Set in Preferences.
+    pub a_at: Option<usize>,
+    pub b_at: Option<usize>,
 }
 
 impl Default for Pins {
     fn default() -> Pins {
-        Pins { slots: vec![None; SLOTS] }
+        Pins { slots: vec![None; SLOTS], a_at: Some(A_AT), b_at: Some(B_AT) }
     }
 }
 
@@ -81,11 +89,44 @@ impl Pins {
     pub fn from_json(v: &Value) -> Pins {
         let mut slots: Vec<Option<String>> = v.get("pins").and_then(Value::as_array).map(|a| a.iter().take(SLOTS).map(|x| x.as_str().filter(|c| bytes(c).is_some()).map(str::to_owned)).collect()).unwrap_or_default();
         slots.resize(SLOTS, None);
-        Pins { slots }
+        // Missing means where they start out; null means off the ring.
+        let at = |k: &str, d: usize| match v.get(k) {
+            None => Some(d),
+            Some(Value::Null) => None,
+            Some(x) => x.as_u64().map(|n| n as usize).filter(|n| *n < SLOTS).or(Some(d)),
+        };
+        let mut p = Pins { slots, a_at: at("aAt", A_AT), b_at: at("bAt", B_AT) };
+        if p.a_at.is_some() && p.a_at == p.b_at {
+            p.b_at = None;
+        }
+        p
     }
 
     pub fn to_json(&self) -> Value {
-        serde_json::json!({ "pins": self.slots })
+        serde_json::json!({ "pins": self.slots, "aAt": self.a_at, "bAt": self.b_at })
+    }
+
+    /// Moves colour A's place (`b` false) or colour B's. Onto the other one's place, the two swap.
+    pub fn set_at(&mut self, b: bool, at: Option<usize>) {
+        let at = at.filter(|n| *n < SLOTS);
+        let (mine, other) = if b { (self.b_at, self.a_at) } else { (self.a_at, self.b_at) };
+        let other = if at.is_some() && at == other { mine } else { other };
+        if b {
+            (self.b_at, self.a_at) = (at, other);
+        } else {
+            (self.a_at, self.b_at) = (at, other);
+        }
+    }
+
+    /// 'A' or 'B' for a place that always shows that colour.
+    pub fn locked(&self, slot: usize) -> Option<char> {
+        if self.a_at == Some(slot) {
+            Some('A')
+        } else if self.b_at == Some(slot) {
+            Some('B')
+        } else {
+            None
+        }
     }
 
     /// Pins `colour` on place `slot`. A colour is pinned once: one already pinned elsewhere moves. `false` when there is no such place or
@@ -128,11 +169,20 @@ pub fn save(p: &Pins) {
 
 /// The twelve places as they are drawn: the pinned colours where they were pinned, and the rest filled in, from the top, with `choose`'s
 /// colours that are not pinned already.
-pub fn layout(pins: &Pins, recent: &[String], document: &[String]) -> Vec<Option<String>> {
-    let pinned = |c: &String| pins.slots.iter().flatten().any(|p| same(p, c));
-    let (recent, document): (Vec<String>, Vec<String>) = (recent.iter().filter(|c| !pinned(c)).cloned().collect(), document.iter().filter(|c| !pinned(c)).cloned().collect());
+/// Colour A's and colour B's places show them (B's is empty when B is none), and neither turns up again elsewhere.
+pub fn layout(pins: &Pins, recent: &[String], document: &[String], a: &str, b: Option<&str>) -> Vec<Option<String>> {
+    let pin_of = |s: usize| if pins.locked(s).is_some() { None } else { pins.slots.get(s).cloned().flatten() };
+    let shown_ab = |c: &String| (pins.a_at.is_some() && same(c, a)) || (pins.b_at.is_some() && b.is_some_and(|b| same(c, b)));
+    let taken = |c: &String| (0..SLOTS).filter_map(pin_of).any(|p| same(&p, c)) || shown_ab(c);
+    let (recent, document): (Vec<String>, Vec<String>) = (recent.iter().filter(|c| !taken(c)).cloned().collect(), document.iter().filter(|c| !taken(c)).cloned().collect());
     let mut free = choose(&recent, &document).into_iter();
-    pins.slots.iter().map(|p| p.clone().or_else(|| free.next())).collect()
+    (0..SLOTS)
+        .map(|s| match pins.locked(s) {
+            Some('A') => Some(a.to_string()).filter(|c| bytes(c).is_some()),
+            Some(_) => b.map(str::to_string).filter(|c| bytes(c).is_some()),
+            None => pin_of(s).or_else(|| free.next()),
+        })
+        .collect()
 }
 
 /// The place that holds colour `current`, if it is on the ring: it starts out chosen, so a let-go that never moved keeps it.
@@ -178,10 +228,10 @@ mod tests {
 
     #[test]
     fn pinned_colours_keep_their_places_and_the_rest_fill_in_round_them() {
-        let mut pins = Pins::default();
+        let mut pins = Pins { a_at: None, b_at: None, ..Pins::default() };
         assert!(pins.put(2, "#FF0000"));
         assert!(pins.put(5, "#0000ff"));
-        let got = layout(&pins, &v(&["#111111", "#ff0000", "#222222"]), &v(&["#333333"]));
+        let got = layout(&pins, &v(&["#111111", "#ff0000", "#222222"]), &v(&["#333333"]), "#000000", None);
         assert_eq!(got.len(), SLOTS);
         assert_eq!(got[2].as_deref(), Some("#ff0000"));
         assert_eq!(got[5].as_deref(), Some("#0000ff"));
@@ -193,8 +243,42 @@ mod tests {
     #[test]
     fn with_nothing_pinned_the_layout_is_what_choose_gives() {
         let (recent, doc) = (v(&["#111111", "#222222"]), v(&["#333333"]));
-        let got: Vec<String> = layout(&Pins::default(), &recent, &doc).into_iter().flatten().collect();
+        let off = Pins { a_at: None, b_at: None, ..Pins::default() };
+        let got: Vec<String> = layout(&off, &recent, &doc, "#000000", None).into_iter().flatten().collect();
         assert_eq!(got, choose(&recent, &doc));
+    }
+
+    /// Colour A sits at the top and colour B at the bottom, whatever is recent or pinned, and neither shows twice.
+    #[test]
+    fn colour_a_is_on_top_and_colour_b_at_the_bottom() {
+        let mut pins = Pins::default();
+        assert!(pins.put(0, "#abcdef"), "a pin can sit under A's place");
+        let got = layout(&pins, &v(&["#111111", "#ff0000", "#00ff00"]), &v(&["#222222"]), "#FF0000", Some("#00ff00"));
+        assert_eq!((got[A_AT].as_deref(), got[B_AT].as_deref()), (Some("#FF0000"), Some("#00ff00")));
+        assert_eq!(got.iter().flatten().filter(|c| same(c, "#ff0000")).count(), 1, "A shows once");
+        assert_eq!(got.iter().flatten().filter(|c| same(c, "#00ff00")).count(), 1, "B shows once");
+        assert_eq!(got[1].as_deref(), Some("#111111"), "the rest fill in round them");
+        assert_eq!((pins.locked(A_AT), pins.locked(B_AT), pins.locked(3)), (Some('A'), Some('B'), None));
+        // B set to none: its place is empty.
+        assert_eq!(layout(&pins, &[], &[], "#ff0000", None)[B_AT], None);
+    }
+
+    /// The two places can be moved; onto each other they swap, and either can be taken off the ring. They are kept with the pins.
+    #[test]
+    fn the_a_and_b_places_move_swap_and_are_kept() {
+        let mut pins = Pins::default();
+        pins.set_at(false, Some(3));
+        assert_eq!((pins.a_at, pins.b_at), (Some(3), Some(B_AT)));
+        pins.set_at(true, Some(3));
+        assert_eq!((pins.a_at, pins.b_at), (Some(B_AT), Some(3)), "onto A's place, they swap");
+        pins.set_at(false, None);
+        assert_eq!((pins.a_at, pins.locked(B_AT)), (None, None));
+        let back = Pins::from_json(&pins.to_json());
+        assert_eq!(back, pins);
+        let old = Pins::from_json(&serde_json::json!({"pins": []}));
+        assert_eq!((old.a_at, old.b_at), (Some(A_AT), Some(B_AT)), "a file from before has them where they start");
+        let clash = Pins::from_json(&serde_json::json!({"aAt": 2, "bAt": 2}));
+        assert_eq!((clash.a_at, clash.b_at), (Some(2), None));
     }
 
     #[test]
