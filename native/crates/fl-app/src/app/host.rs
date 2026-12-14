@@ -1796,7 +1796,7 @@ impl App {
         let now = ctx.input(|i| i.time);
         let kind = places::Kind::of_layer(crate::app::draw::on_pixel_layer(&self.store.borrow()));
         let (key, escape, egui_pointer) = ctx.input(|i| (i.key_down(egui::Key::Backtick) && !i.modifiers.ctrl && !i.modifiers.alt && !i.modifiers.mac_cmd, i.key_pressed(egui::Key::Escape), i.pointer.latest_pos()));
-        let key = key && !ctx.egui_wants_keyboard_input();
+        let key = key && !crate::app::shell::text_box_has_keyboard(ctx);
         // The pen's button that is set to open it, as the bit its samples carry.
         let pen = &self.pen.settings.pen;
         let (first, second) = if pen.swap_buttons { (crate::app::pen::sample::bits::BARREL2, crate::app::pen::sample::bits::BARREL1) } else { (crate::app::pen::sample::bits::BARREL1, crate::app::pen::sample::bits::BARREL2) };

@@ -607,11 +607,17 @@ impl Shell {
 
     /// egui's key events into commands (`dispatchKey`).
     fn read_keys(&mut self, ctx: &Context) {
+        self.read_keys_with(ctx, text_box_has_keyboard(ctx), ctx.memory(|m| m.focused()).is_some());
+    }
+
+    /// `typing`: a text box has the keyboard, and keeps every key. `focused`: some control has it (a slider, a button, a switch), which
+    /// keeps only the keys it moves or presses with; Ctrl+Z and every other shortcut still work, where egui's own "wants the keyboard"
+    /// is true for any of them and held every shortcut back.
+    fn read_keys_with(&mut self, ctx: &Context, typing: bool, focused: bool) {
         // While a shortcut is being recorded in Preferences every key is the recorder's.
         if self.prefs_win.recording() {
             return;
         }
-        let typing = ctx.egui_wants_keyboard_input();
         let cx = KeyCx {
             typing,
             overlay: self.overlay_up(),
@@ -639,6 +645,7 @@ impl Shell {
                     self.space_held = false;
                     None
                 }
+                Event::Key { key, pressed: true, .. } if focused && !typing && control_key(*key) => None,
                 Event::Key { key, physical_key, pressed: true, modifiers, .. } => Some(keyboard::key_event(*key, *physical_key, *modifiers)),
                 // Ctrl+C, X and V arrive as clipboard events, not as keys: outside a text box they are the Copy, Cut and Paste commands.
                 Event::Copy | Event::Cut | Event::Paste(_) if !typing && self.routed(e).is_some() => {
@@ -1267,4 +1274,45 @@ fn load_logo(ctx: &Context) -> Option<TextureHandle> {
 /// The registry's command for an id (for callers outside the shell).
 pub fn command(shell: &Shell, id: &str) -> Option<Rc<Command>> {
     shell.registry.get_command(id)
+}
+
+/// A text box has the keyboard (not just any control): what it types must not also run shortcuts.
+pub fn text_box_has_keyboard(ctx: &Context) -> bool {
+    ctx.memory(|m| m.focused()).is_some_and(|id| egui::text_edit::TextEditState::load(ctx, id).is_some())
+}
+
+/// The keys a focused control works with itself: a slider's arrows, a button's Space and Enter, Tab to move on.
+pub fn control_key(key: Key) -> bool {
+    matches!(key, Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown | Key::Space | Key::Enter | Key::Tab | Key::Home | Key::End | Key::PageUp | Key::PageDown)
+}
+
+#[cfg(test)]
+mod focus_key_tests {
+    use super::{control_key, text_box_has_keyboard};
+    use egui::{Context, Key, RawInput};
+
+    /// The report: Ctrl+Z did nothing once a slider or button had been clicked. Only a text box takes every key; a focused control
+    /// takes just the keys it works with, and Z is not one of them.
+    #[test]
+    fn only_a_text_box_holds_back_the_shortcuts() {
+        let ctx = Context::default();
+        let mut text = String::from("abc");
+        let mut v = 3.0f32;
+        let mut frame = |focus_text: bool| {
+            let mut got = false;
+            for _ in 0..2 {
+                let mut out = ctx.run_ui(RawInput::default(), |ui| {
+                    let t = ui.text_edit_singleline(&mut text);
+                    let s = ui.add(egui::Slider::new(&mut v, 0.0..=10.0));
+                    if focus_text { t.request_focus() } else { s.request_focus() }
+                });
+                out.textures_delta.clear();
+                got = text_box_has_keyboard(&ctx);
+            }
+            got
+        };
+        assert!(!frame(false), "a slider has the keyboard: shortcuts still work");
+        assert!(frame(true), "a text box has it: they don't");
+        assert!(!control_key(Key::Z) && control_key(Key::ArrowLeft) && control_key(Key::Space));
+    }
 }
