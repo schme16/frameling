@@ -40,6 +40,9 @@ pub trait PoseEnv {
 pub type BoundsFn = Box<dyn Fn(&Value) -> ShapeBox>;
 /// A new shape moved about by the matrix `[a, b, c, d, e, f]`.
 pub type TransformFn = Box<dyn Fn(&Value, &Mat) -> Value>;
+/// Its own box and the matrix that turns that box onto the page: for a shape that sits by a transform of its own (text, particles),
+/// so the box round it can lie at the shape's own angle. None when it has no such box.
+pub type OwnBoxFn = Box<dyn Fn(&Value) -> Option<(ShapeBox, Mat)>>;
 /// True when it changes from frame to frame by itself (animated text, particles).
 pub type MovingFn = Box<dyn Fn(&Value) -> bool>;
 /// The shape as it looks `local` frames after its key began: `(doc, shape, local, env)`. Called for every shape of the kind.
@@ -51,6 +54,8 @@ pub struct ShapeKind {
     pub type_name: String,
     pub bounds: BoundsFn,
     pub transform: TransformFn,
+    /// The box it covers before its own transform, and that transform (for a turned selection box). None for a kind that has none.
+    pub own_box: Option<OwnBoxFn>,
     pub moving: Option<MovingFn>,
     pub pose: Option<PoseFn>,
 }
