@@ -62,6 +62,8 @@ pub struct Input {
     /// Where it may open: the pointer over the canvas with no stroke going, or None.
     pub may_open: Option<Pos2>,
     pub view: Rect,
+    /// The place the tool in hand sits on, if it is on the ring: it starts out as the one aimed at (and picked on a let-go that never moved).
+    pub in_hand: Option<usize>,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -85,6 +87,8 @@ struct Open {
     chose: bool,
     /// The tip went down after it opened: lifting it is a pick.
     touched: bool,
+    /// The place of the tool in hand when it opened: aimed at until the pointer has gone anywhere.
+    pre: Option<usize>,
 }
 
 #[derive(Default, Debug)]
@@ -128,11 +132,12 @@ impl Ring {
         self.open.is_some_and(|o| o.sticky)
     }
 
-    /// The place the pointer points at now, while it is up.
+    /// The place the pointer points at now, while it is up. Until the pointer has gone anywhere, it is the place of the tool in hand
+    /// (if that is on the ring): that one starts out chosen.
     pub fn pointing(&self, pointer: Option<Pos2>) -> Option<usize> {
         let o = self.open.as_ref()?;
         let from = if o.sticky { o.centre } else { o.origin };
-        slot_of(pointer? - from)
+        pointer.and_then(|p| slot_of(p - from)).or(if o.chose { None } else { o.pre })
     }
 
     /// The ring's line from the middle toward where the pointer points, for drawing: (start, unit direction).
@@ -152,10 +157,10 @@ impl Ring {
 
         let Some(o) = self.open.as_mut() else {
             if let (true, Some(by), Some(at)) = (rising, opener, i.may_open) {
-                self.open = Some(Open { origin: at, centre: centre_for(at, i.view), by, sticky: false, since: i.now, chose: false, touched: false });
+                self.open = Some(Open { origin: at, centre: centre_for(at, i.view), by, sticky: false, since: i.now, chose: false, touched: false, pre: i.in_hand.filter(|s| *s < SLOTS) });
             } else if i.ask {
                 let at = i.pointer.filter(|p| i.view.contains(*p)).unwrap_or(i.view.center());
-                self.open = Some(Open { origin: at, centre: centre_for(at, i.view), by: By::Asked, sticky: true, since: i.now, chose: false, touched: false });
+                self.open = Some(Open { origin: at, centre: centre_for(at, i.view), by: By::Asked, sticky: true, since: i.now, chose: false, touched: false, pre: i.in_hand.filter(|s| *s < SLOTS) });
             }
             return Done::Nothing;
         };
@@ -165,7 +170,9 @@ impl Ring {
         }
         let from = if o.sticky { o.centre } else { o.origin };
         let slot = i.pointer.and_then(|p| slot_of(p - from));
-        o.chose |= slot.is_some();
+        // Nothing aimed at yet: the tool in hand is the choice, so a let-go that never moved keeps it.
+        let slot = slot.or(if o.chose { None } else { o.pre });
+        o.chose |= i.pointer.is_some_and(|p| slot_of(p - from).is_some());
         o.touched |= i.tip_pressed;
         let (sticky, touched, chose, since, by) = (o.sticky, o.touched, o.chose, o.since, o.by);
         let held = match by {
@@ -204,7 +211,7 @@ mod tests {
         Pos2::new(500.0, 350.0)
     }
     fn input(now: f64) -> Input {
-        Input { key: false, barrel: false, ask: false, pointer: Some(at()), tip_pressed: false, tip_released: false, escape: false, now, may_open: Some(at()), view: view() }
+        Input { key: false, barrel: false, ask: false, pointer: Some(at()), tip_pressed: false, tip_released: false, escape: false, now, may_open: Some(at()), view: view(), in_hand: None }
     }
 
     #[test]
@@ -394,5 +401,66 @@ mod tests {
         assert_eq!(r.pointing(Some(at() + Vec2::new(3.0, 3.0))), None);
         assert!(r.aim(Some(at() + Vec2::new(0.0, 40.0))).is_some());
         assert!(r.aim(Some(at())).is_none());
+    }
+
+    #[test]
+    fn the_tool_in_hand_is_aimed_at_until_the_pointer_goes_elsewhere() {
+        let mut r = Ring::default();
+        let mut i = input(1.0);
+        i.key = true;
+        i.in_hand = Some(4);
+        r.update(&i);
+        assert_eq!(r.pointing(Some(at())), Some(4), "chosen from the start, with no movement");
+        assert_eq!(r.pointing(None), Some(4));
+        // Aiming at another place wins.
+        assert_eq!(r.pointing(Some(at() + Vec2::new(0.0, 40.0))), Some(6));
+        // Having gone out and come back to the middle, nothing is chosen.
+        i.pointer = Some(at() + Vec2::new(0.0, 40.0));
+        i.now = 1.2;
+        r.update(&i);
+        assert_eq!(r.pointing(Some(at())), None);
+        i.pointer = Some(at());
+        i.key = false;
+        i.now = 1.5;
+        assert_eq!(r.update(&i), Done::Closed);
+    }
+
+    #[test]
+    fn letting_go_without_moving_picks_the_tool_in_hand_but_a_tap_still_stays_open() {
+        let mut r = Ring::default();
+        let mut i = input(1.0);
+        i.key = true;
+        i.in_hand = Some(4);
+        r.update(&i);
+        i.key = false;
+        i.now = 1.1;
+        assert_eq!(r.update(&i), Done::Nothing, "a quick tap leaves it open");
+        assert!(r.sticky());
+        // A click then keeps what is in hand.
+        i.tip_pressed = true;
+        i.now = 2.0;
+        r.update(&i);
+        i.tip_pressed = false;
+        i.tip_released = true;
+        assert_eq!(r.update(&i), Done::Picked(4));
+        // Held long and let go without moving.
+        let mut r = Ring::default();
+        let mut i = input(5.0);
+        i.key = true;
+        i.in_hand = Some(4);
+        r.update(&i);
+        i.key = false;
+        i.now = 6.0;
+        assert_eq!(r.update(&i), Done::Picked(4));
+    }
+
+    #[test]
+    fn a_place_that_is_not_on_the_ring_is_not_chosen() {
+        let mut r = Ring::default();
+        let mut i = input(1.0);
+        i.key = true;
+        i.in_hand = Some(SLOTS);
+        r.update(&i);
+        assert_eq!(r.pointing(Some(at())), None);
     }
 }

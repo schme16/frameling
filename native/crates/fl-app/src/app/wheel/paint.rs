@@ -193,7 +193,7 @@ pub fn paint(ctx: &Context, sc: &Scene, chips: &[Option<Chip>], in_hand: Option<
 
     // Where each place is in its wiggle and its fade, moved on by the time since the last frame.
     let key = Id::NULL.with("tool wheel anims");
-    let mut an = ctx.data_mut(|d| d.get_temp::<Anims>(key)).filter(|a| a.since == sc.since).unwrap_or_else(|| Anims { since: sc.since, t: lk.now, hover: [0.0; SLOTS], on: std::array::from_fn(|s| chips.get(s).and_then(Option::as_ref).is_some_and(|c| c.on) as u8 as f32) });
+    let mut an = ctx.data_mut(|d| d.get_temp::<Anims>(key)).filter(|a| a.since == sc.since).unwrap_or_else(|| Anims { since: sc.since, t: lk.now, hover: std::array::from_fn(|s| (slot == Some(s)) as u8 as f32), on: std::array::from_fn(|s| chips.get(s).and_then(Option::as_ref).is_some_and(|c| c.on) as u8 as f32) });
     let dt = ((lk.now - an.t).clamp(0.0, 0.1) / slow) as f32;
     an.t = lk.now;
     let dur = |d: f32| if lk.calm { 0.0 } else { d };
@@ -352,6 +352,7 @@ pub fn paint(ctx: &Context, sc: &Scene, chips: &[Option<Chip>], in_hand: Option<
     let under = centre + Vec2::new(0.0, reach + CHIP.y / 2.0 + 34.0);
     let chosen = slot.and_then(|s| chips.get(s)).and_then(Option::as_ref);
     let (words, ink) = match chosen {
+        Some(ch) if ch.on && ch.tool => (format!("{}: in hand now, let go to keep it", ch.label), pal.text),
         Some(ch) => (format!("{}: {}", ch.label, ch.tip), pal.text),
         None if sc.sticky => ("Click one, or press Esc to put it away".to_string(), pal.muted),
         None => ("Flick the way of one and let go".to_string(), pal.muted),
