@@ -1,10 +1,10 @@
 // Builds the native Frameling (the Rust one in native/) and installs it as
-// /mnt/109313D2109313D2/applications/frameling-native/frameling, with the help pictures beside it, its icon and a launcher
+// /mnt/109313D2109313D2/applications/frameling/frameling, with the help pictures beside it, its icon and a launcher
 // (override the folder with FRAMELING_NATIVE_INSTALL_DIR). Nothing is touched outside that folder but the launcher in
 // ~/.local/share/applications.
 //
 // If FRAMELING_INGEST_KEY is in the environment it also builds the beta copy, the same program with that key compiled in so it can send
-// reports, as frameling-beta next to it, with a launcher and a settings folder of its own. --no-beta skips that. The ordinary copy is
+// reports, as frameling-beta next to it, with a settings folder of its own (no launcher: start it by hand). --no-beta skips that. The ordinary copy is
 // always built without the key (and without the updater), and is checked for the key before it is installed. --no-build installs the
 // last build. The program is put in with a rename, so a copy that is running keeps running.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { betaNativeEnv, betaSkipReason, carries, desktopEntry, ingestKey, nativePaths, ordinaryNativeEnv } from './install-plan-native.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const dir = process.env.FRAMELING_NATIVE_INSTALL_DIR ?? '/mnt/109313D2109313D2/applications/frameling-native';
+const dir = process.env.FRAMELING_NATIVE_INSTALL_DIR ?? '/mnt/109313D2109313D2/applications/frameling';
 const where = nativePaths(dir);
 const skipBuild = process.argv.includes('--no-build');
 const wantBeta = !process.argv.includes('--no-beta');
@@ -85,7 +85,15 @@ const launch = (copy, beta) => {
   console.log(`Launcher: ${copy.launcher}`);
 };
 launch(where.ordinary, false);
-if (betaInstalled) launch(where.beta, true);
+// One launcher only: the beta copy is started by hand. Launchers older installs left (the native ones, the beta ones, the Electron
+// beta) are taken away so the menu holds just Frameling.
+for (const old of ['frameling-native.desktop', 'frameling-native-beta.desktop', 'frameling-beta.desktop']) {
+  const p = path.join(path.dirname(where.ordinary.launcher), old);
+  if (existsSync(p)) {
+    rmSync(p);
+    console.log(`Removed the old launcher ${p}`);
+  }
+}
 try {
   execFileSync('update-desktop-database', [path.dirname(where.ordinary.launcher)], { stdio: 'ignore' });
 } catch {
@@ -94,5 +102,5 @@ try {
 
 console.log('');
 console.log('frameling       the ordinary copy; it carries no key, has no updater and sends nothing');
-if (betaInstalled) console.log(`frameling-beta  the beta copy; it carries the key and can send reports, with its own settings (${where.beta.config})`);
+if (betaInstalled) console.log(`frameling-beta  the beta copy; it carries the key and can send reports, with its own settings (${where.beta.config}); start it by hand, it has no launcher`);
 else console.log(`frameling-beta  not installed this time${existsSync(where.beta.program) ? ' (the one already there is left as it was)' : ''}. ${skipReason ?? ''}`.trim());

@@ -31,7 +31,7 @@ export function nativePaths(dir, home = os.homedir(), dataHome = process.env.XDG
   const apps = path.join(dataHome, 'applications');
   const configHome = process.env.XDG_CONFIG_HOME || path.join(home, '.config');
   return {
-    ordinary: { program: path.join(dir, 'frameling'), icon: path.join(dir, 'frameling.png'), launcher: path.join(apps, 'frameling-native.desktop') },
+    ordinary: { program: path.join(dir, 'frameling'), icon: path.join(dir, 'frameling.png'), launcher: path.join(apps, 'frameling.desktop') },
     beta: { program: path.join(dir, 'frameling-beta'), icon: path.join(dir, 'frameling-beta.png'), launcher: path.join(apps, 'frameling-native-beta.desktop'), config: path.join(configHome, 'frameling-beta') },
     help: path.join(dir, 'help'),
   };
@@ -42,8 +42,8 @@ export function desktopEntry({ program, icon, beta = false, config = '' }) {
   return [
     '[Desktop Entry]',
     'Type=Application',
-    beta ? 'Name=Frameling Native Beta' : 'Name=Frameling Native',
-    beta ? 'Comment=Draw and animate 2D art (the native beta copy, which can send reports)' : 'Comment=Draw and animate 2D art (the native app)',
+    beta ? 'Name=Frameling Beta' : 'Name=Frameling',
+    beta ? 'Comment=Draw and animate 2D art (the beta copy, which can send reports)' : 'Comment=Draw and animate 2D art, vector and pixel alike',
     beta ? `Exec=env FRAMELING_CONFIG_DIR="${config}" "${program}" %U` : `Exec="${program}" %U`,
     `Icon=${icon}`,
     'Terminal=false',

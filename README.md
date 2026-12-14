@@ -87,7 +87,7 @@ npm run install-local                 # build the release and install it
 npm run install-local -- --no-build   # install the last build without rebuilding
 ```
 
-This puts the program, its help pictures, an icon and a launcher in `/mnt/109313D2109313D2/applications/frameling-native/`.
+This puts the program, its help pictures, an icon and a launcher in `/mnt/109313D2109313D2/applications/frameling/`.
 Set `FRAMELING_INSTALL_DIR` to install somewhere else.
 
 If `FRAMELING_INGEST_KEY` is set in your environment, it builds a second copy as well, **Frameling Beta**: the same app with
