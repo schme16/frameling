@@ -30,7 +30,7 @@ fn key_of(l: &Live) -> Key {
         Live::Erased { .. } => Key::Erased,
         Live::Moved { serial, .. } => Key::Moved(*serial),
         Live::Dab(s) => Key::Pixels(std::rc::Rc::as_ptr(s) as usize),
-        Live::Cells { .. } => Key::Cells,
+        Live::Cells { .. } | Live::TextOut { .. } => Key::Cells,
     }
 }
 
@@ -137,7 +137,8 @@ impl InkOut {
             }
             Live::Dab(sess) => self.pixels(host, &mut sess.borrow_mut(), f),
             // The others see a tile map once the stroke lands.
-            Live::Cells { .. } => {}
+            // Pixel text being typed shows on the page when it is kept, not while it is typed.
+            Live::Cells { .. } | Live::TextOut { .. } => {}
         }
         None
     }

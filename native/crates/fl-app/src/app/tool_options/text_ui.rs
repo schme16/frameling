@@ -81,23 +81,49 @@ pub(super) fn align_index(a: &str) -> usize {
 impl super::ToolOptionsPanel {
     /// The Text tool's options on a pixel layer (`PixelTextOptions.tsx`): the font, the size in whole pixels, bold, spacing and line up.
     pub(super) fn pixel_text(&mut self, ui: &mut Ui, sk: Skin) {
-        use crate::app::draw::pixel_text::{set_style, style};
-        use fl_text::pixel::{PixelAlign, PixelFont, MAX_LINE_GAP, MAX_SCALE, MAX_SPACING, MIN_LINE_GAP, MIN_SCALE, PIXEL_FONTS};
+        use crate::app::draw::pixel_text::{font_choices, font_index, set_style, style};
+        use fl_text::pixel::{PixelAlign, MAX_LINE_GAP, MAX_SCALE, MAX_SIZE, MAX_SPACING, MIN_LINE_GAP, MIN_SCALE, MIN_SIZE};
         let t = style();
         controls::tip(ui, sk, "Click on the picture and type. Press Esc when you're done.");
         ui.add_space(GAP);
-        let names: Vec<&str> = PIXEL_FONTS.iter().map(|f| f.name).collect();
-        if let Some(i) = controls::choice(ui, sk, "pxt-font", "Font", &names, t.font as usize, true) {
-            set_style(|s| s.font = if i == 1 { PixelFont::Tiny } else { PixelFont::Classic });
+        let fonts = font_choices(&t.font);
+        let names: Vec<&str> = fonts.iter().map(|(_, n)| n.as_str()).collect();
+        let at = font_index(&fonts, &t.font);
+        controls::head(ui, sk, "Font", None);
+        ui.add_space(4.0);
+        let mut pick = None;
+        egui::ComboBox::from_id_salt("pxt-font").width(ui.available_width()).selected_text(names.get(at).copied().unwrap_or("")).show_ui(ui, |ui| {
+            for (i, n) in names.iter().enumerate() {
+                if ui.selectable_label(i == at, *n).clicked() {
+                    pick = Some(i);
+                }
+            }
+        });
+        if let Some(i) = pick {
+            let f = fonts[i].0.clone();
+            set_style(|s| s.font = f);
         }
         ui.add_space(GAP);
-        let shown = if t.scale == 1 { "Normal".to_string() } else { format!("{} times bigger", t.scale) };
-        if let Some(v) = slider(ui, sk, "pxt-size", "Size", t.scale as f64, &SliderSpec::new(MIN_SCALE as f64, MAX_SCALE as f64).step(1.0), &shown, true).value {
-            set_style(|s| s.scale = v.round() as i64);
+        if t.font.is_builtin() {
+            let shown = if t.scale == 1 { "Normal".to_string() } else { format!("{} times bigger", t.scale) };
+            if let Some(v) = slider(ui, sk, "pxt-size", "Size", t.scale as f64, &SliderSpec::new(MIN_SCALE as f64, MAX_SCALE as f64).step(1.0), &shown, true).value {
+                set_style(|s| s.scale = v.round() as i64);
+            }
+        } else {
+            let shown = format!("{} pixels tall", t.size);
+            if let Some(v) = slider(ui, sk, "pxt-px", "Size", t.size as f64, &SliderSpec::new(MIN_SIZE as f64, MAX_SIZE as f64).step(1.0), &shown, true).value {
+                set_style(|s| s.size = v.round() as i64);
+            }
         }
         ui.add_space(GAP);
         if controls::toggle(ui, sk, "pxt-bold", "Bold", t.bold, true) {
             set_style(|s| s.bold = !t.bold);
+        }
+        if !t.font.is_builtin() {
+            ui.add_space(GAP);
+            if controls::toggle(ui, sk, "pxt-italic", "Italic", t.italic, true) {
+                set_style(|s| s.italic = !t.italic);
+            }
         }
         ui.add_space(GAP);
         let shown = format!("{} pixel{} extra", t.spacing, if t.spacing == 1 { "" } else { "s" });
@@ -124,7 +150,7 @@ impl super::ToolOptionsPanel {
             set_style(|s| s.align = [PixelAlign::Left, PixelAlign::Center, PixelAlign::Right][i]);
         }
         ui.add_space(4.0);
-        controls::tip(ui, sk, "Alt and the arrow keys nudge the words one pixel.");
+        controls::tip(ui, sk, "Alt and the arrow keys nudge the words one pixel. Click finished words to type into them again.");
     }
 
     /// The Text tool's options, and the picked text's.

@@ -6533,7 +6533,7 @@
  {
   "id": "pixel-text",
   "title": "Pixel text: crisp letters on a pixel layer",
-  "summary": "Pick the Text tool (T) on a pixel layer, click and type. The letters are a real pixel font, land on the grid and use your palette, with no smoothing.",
+  "summary": "Pick the Text tool (T) on a pixel layer, click and type, in a built-in pixel font or any font. The letters land on the grid with no smoothing, and stay words you can click and change.",
   "section": "Drawing",
   "keywords": [
    "pixel text",
@@ -6547,7 +6547,13 @@
    "label",
    "pixel art text",
    "letters",
-   "words"
+   "words",
+   "any font",
+   "ttf font",
+   "rasterize text",
+   "edit pixel text",
+   "change pixel text",
+   "turn text into pixels"
   ],
   "media": "pixel-text.png"
  },

@@ -252,6 +252,8 @@ pub struct End {
 
 /// What is being made right now, for the canvas to show on top of the picture.
 pub enum Live {
+    /// Kept pixel text being typed into: the page is drawn without it, as the Text tool draws it while it is typed.
+    TextOut { drawing_id: String, text_id: String },
     /// The line (or shape) so far, as the shape it would be committed as, and its reflections when mirror drawing is on.
     Stroke(Vec<Value>),
     /// A plain brush line as its outline, for a long line that grows by a point at a time: the canvas lays it down as it is, with no
@@ -1355,6 +1357,9 @@ impl Draw {
             return Some(Live::Dab(d));
         }
         if let Some(l) = self.tile_live(store) {
+            return Some(l);
+        }
+        if let Some(l) = self.pixel_text_live() {
             return Some(l);
         }
         if let Some(l) = self.gest_live(store, self.camera_now) {

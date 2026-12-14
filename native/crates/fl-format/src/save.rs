@@ -1254,6 +1254,22 @@ mod tests {
     }
 
     #[test]
+    fn pixel_text_kept_as_words_is_saved_and_opened_again() {
+        let good = json!({"id": "t1", "text": "Hi", "x": 2, "y": -3, "color": "#ff8800", "style": {"font": "Inter", "size": 12, "bold": true}});
+        let texts = json!([good, {"id": "t1", "text": "same id", "x": 0, "y": 0, "color": "#000"}, {"id": "t2", "text": "no colour"}, {"id": "t3", "text": "x", "color": "#000", "x": 1e9, "style": {"align": "sideways", "size": "big"}}]);
+        let doc = doc_with(json!({"p1": {"id": "p1", "kind": "pixel", "width": 4, "height": 4, "pixels": {"$blob": "drawing:p1"}, "texts": texts}, "p2": {"id": "p2", "kind": "pixel", "width": 0, "height": 0, "pixels": {"$blob": "drawing:p2"}, "texts": [good]}}), json!({}));
+        let blobs = Blobs::from([("drawing:p1".to_string(), one_dot()), ("drawing:p2".to_string(), Vec::new())]);
+        let files = files_to_save(&doc, &blobs, "t", WHEN, &SaveOptions::default()).unwrap();
+        let back = load_file(&zip_entries(&files, WHEN).unwrap()).unwrap();
+        let kept = back.doc["drawings"]["p1"]["texts"].as_array().unwrap();
+        assert_eq!(kept.len(), 2, "a repeated id and one with no colour are left out");
+        assert_eq!(kept[0], json!({"id": "t1", "text": "Hi", "x": 2, "y": -3, "color": "#ff8800", "style": {"font": "Inter", "size": 12, "bold": true}}));
+        assert_eq!(kept[1], json!({"id": "t3", "text": "x", "x": 1048576, "y": 0, "color": "#000", "style": {}}));
+        assert_eq!(back.doc["drawings"]["p2"]["texts"][0]["text"], "Hi", "a drawing with nothing painted keeps its words too");
+        assert!(back.warnings.iter().any(|w| w.contains("pixel text")));
+    }
+
+    #[test]
     fn a_tile_frame_that_holds_only_its_painted_part_is_saved_whole() {
         // A tile open on the canvas holds the painted part of its picture: it is laid on a clear tile, so the file's tile is the whole tile.
         let doc = doc_with(

@@ -80,6 +80,8 @@ pub enum ToolCmd {
     CancelPress,
     /// Undo while pasted or moved pixels float: they go back, and the drawing is left as it was.
     PutBackPixels,
+    /// Turn the pixel text kept as words on this layer's drawing into pixels (`text.pixelBake`).
+    BakePixelText,
     /// What the Select tool on a tilemap layer has besides the shared commands (`tile/select.rs`).
     Tiles(super::tile::select::TileCmd),
 }
@@ -272,6 +274,7 @@ impl Draw {
             ToolCmd::Style(req) => self.style_selected(cx, &req),
             ToolCmd::Edit(c) => self.run_edit(c, cx),
             ToolCmd::TypeInto(id) => self.type_into(cx, &id),
+            ToolCmd::BakePixelText => self.pixel_text_bake(cx),
             ToolCmd::Clone(c) => self.clone_cmd(c, cx),
             ToolCmd::Flatten => self.flatten_brush(cx),
             ToolCmd::Gest(a) => self.gest_act(a, cx),

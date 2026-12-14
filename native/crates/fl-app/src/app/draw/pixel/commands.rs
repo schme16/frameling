@@ -117,6 +117,11 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, tools: &Rc
         let (q, c, st) = (cmds.clone(), cmd, store.clone());
         table.register(id, Handler::new(move || q.borrow_mut().push(c.clone())).enabled(move || st.try_borrow().map(|s| on_pixel_layer(&s)).unwrap_or(true)));
     }
+    // Pixel text kept as words, painted into the pixels for good.
+    {
+        let (q, st) = (cmds.clone(), store.clone());
+        table.register("text.pixelBake", Handler::new(move || q.borrow_mut().push(super::super::clip::ToolCmd::BakePixelText)).enabled(move || st.try_borrow().map(|s| on_pixel_layer(&s)).unwrap_or(true)));
+    }
     // Turning the drawing by a quarter, half or any angle (the angle has a window of its own: `pixel.rotate`), and outlines.
     {
         use super::super::clip::{PixelOp, ToolCmd};

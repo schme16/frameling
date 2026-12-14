@@ -1,16 +1,20 @@
 //! Pixel text (`src/text/pixel/`): the Text tool on a pixel layer. Click, type, and the words float over the picture as pixels on the grid
-//! in colour A, with no smoothing; Esc (or Ctrl+Enter, or clicking away) paints them into the layer as one undo step, and from then
-//! on they are plain pixels. The letters come from two little built-in pixel fonts (`fl_text::pixel`), so there is nothing to load.
+//! in colour A, with no smoothing; Esc (or Ctrl+Enter, or clicking away) keeps them on the drawing as words, as one undo step. They are
+//! turned into pixels each time the picture is drawn (`fl_render::pixels::pixel_texts_cached`), so a click on them later opens them for
+//! typing again, in any font. Turn into pixels (`text.pixelBake`) paints them in for good, to paint or erase over.
+//!
+//! The letters come from the two little built-in pixel fonts or any other font (`fl_text::pixel`, `fl_text::pixel_outline`).
 
 use super::pixel::edit::PixelEdit;
-use super::{Cx, Draw};
+use super::edit::EditOpts;
+use super::{Cx, Draw, Then};
 use fl_doc::colour::parse_hex;
 use fl_doc::jv::{f_or, list, s};
 use fl_doc::store::UiPatch;
 use fl_pen::stream::ToolPointer;
 use fl_pixel::ink::Ink;
 use fl_pixel::px::doc_to_pixel;
-use fl_text::pixel::{caret_rect, index_at, inside_text, layout_pixel_text, selection_rects, PixelLayout, PixelTextStyle, DEFAULT_PIXEL_TEXT, MAX_SCALE, MIN_SCALE};
+use fl_text::pixel::{caret_rect, index_at, inside_text, kept_text_at, kept_texts, layout_pixel_text, selection_rects, KeptText, PixelLayout, PixelTextStyle, DEFAULT_PIXEL_TEXT};
 use serde_json::Value;
 use std::cell::RefCell;
 
@@ -29,6 +33,12 @@ pub struct Session {
     pub preedit: String,
     /// When the caret last moved, so it shows solid while you type.
     pub moved: std::time::Instant,
+    /// The kept text being typed into again (its id, and the drawing it is on), or None for new words.
+    pub editing: Option<(String, String)>,
+    /// The kept text's own colour, used until colour A is changed while typing.
+    pub colour: Option<String>,
+    /// Colour A when the typing began.
+    pub colour_a: String,
 }
 
 fn file() -> Option<std::path::PathBuf> {
@@ -42,14 +52,14 @@ thread_local! {
 /// How new pixel text looks (`getPixelText`), remembered between runs.
 pub fn style() -> PixelTextStyle {
     STYLE.with(|d| {
-        *d.borrow_mut().get_or_insert_with(|| file().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok()).map(|v| PixelTextStyle::from_json(&v)).unwrap_or(DEFAULT_PIXEL_TEXT))
+        d.borrow_mut().get_or_insert_with(|| file().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok()).map(|v| PixelTextStyle::from_json(&v)).unwrap_or(DEFAULT_PIXEL_TEXT)).clone()
     })
 }
 
 /// `setPixelText`.
 pub fn set_style(f: impl FnOnce(&mut PixelTextStyle)) {
     let before = style();
-    let mut now = before;
+    let mut now = before.clone();
     f(&mut now);
     let now = now.clean();
     if now == before {
@@ -61,8 +71,44 @@ pub fn set_style(f: impl FnOnce(&mut PixelTextStyle)) {
     STYLE.with(|c| *c.borrow_mut() = Some(now));
 }
 
+/// Bigger or smaller by one step (the scale of a built-in font, the size of any other).
 pub fn bigger(by: i64) {
-    set_style(|s| s.scale = (s.scale + by).clamp(MIN_SCALE, MAX_SCALE));
+    set_style(|s| s.bigger(by));
+}
+
+/// The fonts pixel text offers, with the words the picker shows: the two built-in pixel fonts, then the fonts Frameling ships and the ones on
+/// this computer. A font in use that this computer lacks is listed too, so the picker can show it.
+pub fn font_choices(current: &fl_text::pixel::PixelFont) -> Vec<(fl_text::pixel::PixelFont, String)> {
+    use fl_text::pixel::PixelFont;
+    let mut out = vec![(PixelFont::Classic, "Classic (pixel font)".to_string()), (PixelFont::Tiny, "Tiny (pixel font)".to_string())];
+    let (shipped, system) = fl_text::fonts::replacement_fonts(&[]);
+    for f in shipped.into_iter().chain(system) {
+        out.push((PixelFont::Outline(f.clone()), f));
+    }
+    if !out.iter().any(|(f, _)| f.id().eq_ignore_ascii_case(current.id())) {
+        let name = current.name().to_string();
+        let shown = if fl_text::fonts::font_is_here(&name) { name.clone() } else { format!("{name} (not on this computer)") };
+        out.push((current.clone(), shown));
+    }
+    out
+}
+
+/// Where a font sits in `font_choices`.
+pub fn font_index(choices: &[(fl_text::pixel::PixelFont, String)], f: &fl_text::pixel::PixelFont) -> usize {
+    choices.iter().position(|(c, _)| c.id().eq_ignore_ascii_case(f.id())).unwrap_or(0)
+}
+
+/// The colour the words are drawn in: a kept text's own, until colour A is changed while it is typed into.
+fn colour_of(ses: &Session, ui_colour: &str) -> String {
+    match &ses.colour {
+        Some(c) if ui_colour == ses.colour_a => c.clone(),
+        _ => ui_colour.to_string(),
+    }
+}
+
+/// The drawing showing on a layer at a frame.
+fn drawing_at<'a>(doc: &'a Value, layer_id: &str, frame: f64) -> Option<&'a Value> {
+    super::edit::active_drawing_plain(doc, Some(layer_id), frame)
 }
 
 fn chars(t: &str) -> usize {
@@ -143,6 +189,7 @@ impl Draw {
     pub(super) fn pixel_text_down(&mut self, layer: &Value, e: &ToolPointer, cx: &mut Cx) {
         let ps = f_or(layer, "pixelSize", 1.0).max(1.0);
         let cell = doc_to_pixel(e.x, e.y, ps);
+        let layer_id = s(layer, "id").unwrap_or("").to_string();
         if let Some(ses) = self.text.pixel.as_mut() {
             let l = layout_pixel_text(&ses.text, &style());
             let (x, y) = (cell.x - ses.at.0, cell.y - ses.at.1);
@@ -157,17 +204,44 @@ impl Draw {
             // landed. (Today's choice is silent: it is changed in Preferences, under Behaviour, and never asked.)
             let again = cx.choices.current_choice("text.pixelClickAway").as_deref() == Some("new");
             self.pixel_text_stop(cx);
-            if !again {
+            // Words already kept there open for typing whatever the choice says.
+            if !again && !self.pixel_text_open(&layer_id, cell.x, cell.y, cx) {
                 return;
             }
+            if self.text.pixel.is_some() {
+                return;
+            }
+        } else if self.pixel_text_open(&layer_id, cell.x, cell.y, cx) {
+            return;
         }
         let (_, problem) = super::edit::active_layer(cx.store.doc(), cx.store.ui().active_layer_id.as_deref());
         if let Some(p) = problem {
             return self.say(p);
         }
         self.text.pdrag = None;
-        self.text.pixel = Some(Session { layer_id: s(layer, "id").unwrap_or("").to_string(), frame: cx.store.ui().frame, at: (cell.x, cell.y), text: String::new(), start: 0, end: 0, preedit: String::new(), moved: std::time::Instant::now() });
+        self.text.pixel = Some(Session { layer_id, frame: cx.store.ui().frame, at: (cell.x, cell.y), text: String::new(), start: 0, end: 0, preedit: String::new(), moved: std::time::Instant::now(), editing: None, colour: None, colour_a: cx.store.ui().color.clone() });
         self.live_changed = true;
+    }
+
+    /// Opens the kept text under a cell of a layer for typing, with the caret where the click was: its look becomes the tool's. False when
+    /// there are no kept words there.
+    fn pixel_text_open(&mut self, layer_id: &str, x: i64, y: i64, cx: &mut Cx) -> bool {
+        let frame = cx.store.ui().frame;
+        let Some(d) = drawing_at(cx.store.doc(), layer_id, frame) else { return false };
+        let Some(k) = kept_text_at(d, x, y) else { return false };
+        let drawing_id = s(d, "id").unwrap_or("").to_string();
+        let i = index_at(&k.layout(), x - k.x, y - k.y);
+        set_style(|st| *st = k.style.clone());
+        self.text.pdrag = Some(i);
+        self.text.pixel = Some(Session { layer_id: layer_id.to_string(), frame, at: (k.x, k.y), text: k.text, start: i, end: i, preedit: String::new(), moved: std::time::Instant::now(), editing: Some((k.id, drawing_id)), colour: Some(k.color), colour_a: cx.store.ui().color.clone() });
+        self.live_changed = true;
+        true
+    }
+
+    /// While kept words are typed into, the page is drawn without them (the tool draws them as they are being typed).
+    pub(super) fn pixel_text_live(&self) -> Option<super::Live> {
+        let (text_id, drawing_id) = self.text.pixel.as_ref()?.editing.clone()?;
+        Some(super::Live::TextOut { drawing_id, text_id })
     }
 
     /// Dragging over the words selects them.
@@ -185,49 +259,111 @@ impl Draw {
         }
     }
 
-    /// Finishes the typing: the pixels are painted into the layer (and frame) the typing began on, as one undo step. Words that are only
-    /// spaces paint nothing.
+    /// Finishes the typing: the words are kept on the drawing of the layer (and frame) the typing began on, as one undo step. New words
+    /// that are only spaces keep nothing; kept words typed down to nothing are taken off.
     pub fn pixel_text_stop(&mut self, cx: &mut Cx) {
         self.text.pdrag = None;
         let Some(ses) = self.text.pixel.take() else { return };
         self.live_changed = true;
-        if ses.text.trim().is_empty() {
+        let gone = ses.text.trim().is_empty();
+        if gone && ses.editing.is_none() {
             return;
         }
         let layer = list(cx.store.doc(), "layers").iter().find(|l| s(l, "id") == Some(ses.layer_id.as_str())).cloned();
         let Some(layer) = layer.filter(|l| s(l, "kind") == Some("pixel")) else { return };
         if layer.get("locked").and_then(Value::as_bool) == Some(true) {
-            return self.hints.push("That layer is locked, so the words weren't painted. Unlock it in the timeline and try again.".into());
+            return self.hints.push("That layer is locked, so the words weren't kept. Unlock it in the timeline and try again.".into());
         }
         if layer.get("visible").and_then(Value::as_bool) == Some(false) {
-            return self.hints.push("That layer is hidden, so the words weren't painted. Show it in the timeline and try again.".into());
+            return self.hints.push("That layer is hidden, so the words weren't kept. Show it in the timeline and try again.".into());
         }
-        let Some(colour) = parse_hex(&cx.store.ui().color) else { return };
-        // The edit goes to the layer and frame the typing started on, even if you clicked another one to finish.
-        let was = (cx.store.ui().active_layer_id.clone(), cx.store.ui().frame);
-        let moved = was.0.as_deref() != Some(ses.layer_id.as_str()) || was.1 != ses.frame;
-        if moved {
-            cx.store.set_ui(UiPatch { active_layer_id: Some(Some(ses.layer_id.clone())), frame: Some(ses.frame), ..Default::default() });
-        }
-        let o = self.px.opts.clone();
-        let mut edit = PixelEdit::new(cx.store, &layer, &o, self.px.selection().as_ref(), true);
-        let mut ink = edit.lock(Ink::solid(colour));
-        let l = layout_pixel_text(&ses.text, &style());
-        for r in &l.rects {
-            for y in 0..r.h {
-                for x in 0..r.w {
-                    edit.paint(ses.at.0 + r.x + x, ses.at.1 + r.y + y, &mut ink);
+        let colour = colour_of(&ses, &cx.store.ui().color);
+        let Some(rgba) = parse_hex(&colour) else { return };
+        let colour = on_palette(cx.store.doc(), &layer, rgba);
+        let id = ses.editing.as_ref().map(|e| e.0.clone()).unwrap_or_else(|| fl_doc::doc::uid("pt"));
+        let kept = KeptText { id: id.clone(), text: ses.text.clone(), x: ses.at.0, y: ses.at.1, color: colour, style: style() };
+        let label = if gone { "Delete pixel text" } else if ses.editing.is_some() { "Change pixel text" } else { "Type pixel text" };
+        self.on_layer_frame(cx, &ses.layer_id, ses.frame, |me, cx| {
+            me.edit(cx, label, EditOpts { adds: !gone, pixel: true, ..Default::default() }, Then::Nothing, move |d, t| {
+                if let Some(Value::Object(o)) = d.at(&fl_doc::path!["drawings", &t.drawing_id]) {
+                    let mut texts: Vec<Value> = o.get("texts").and_then(Value::as_array).cloned().unwrap_or_default();
+                    let at = texts.iter().position(|v| s(v, "id") == Some(id.as_str()));
+                    match (gone, at) {
+                        (true, Some(i)) => {
+                            texts.remove(i);
+                        }
+                        (false, Some(i)) => texts[i] = kept.to_json(),
+                        (false, None) => texts.push(kept.to_json()),
+                        (true, None) => {}
+                    }
+                    if texts.is_empty() {
+                        o.shift_remove("texts");
+                    } else {
+                        o.insert("texts".into(), Value::Array(texts));
+                    }
                 }
-            }
+            });
+        });
+    }
+
+    /// Runs `f` with a layer and frame made the active ones, then puts back the ones that were: an edit goes to the layer and frame the
+    /// typing started on, even if you clicked another one to finish.
+    fn on_layer_frame(&mut self, cx: &mut Cx, layer_id: &str, frame: f64, f: impl FnOnce(&mut Draw, &mut Cx)) {
+        let was = (cx.store.ui().active_layer_id.clone(), cx.store.ui().frame);
+        let moved = was.0.as_deref() != Some(layer_id) || was.1 != frame;
+        if moved {
+            cx.store.set_ui(UiPatch { active_layer_id: Some(Some(layer_id.to_string())), frame: Some(frame), ..Default::default() });
         }
-        if edit.changed() {
-            let from = edit.from.clone();
-            let placed = edit.finish();
-            self.commit_block(cx, "Type pixel text", placed, true, from);
-        }
+        f(self, cx);
         if moved {
             cx.store.set_ui(UiPatch { active_layer_id: Some(was.0), frame: Some(was.1), ..Default::default() });
         }
+    }
+
+    /// Turn into pixels (`text.pixelBake`): the kept words on the drawing showing on the active layer (the ones being typed, if any) are
+    /// painted into its pixels and stop being words, as one undo step: then they can be painted and erased over like any pixels.
+    pub fn pixel_text_bake(&mut self, cx: &mut Cx) {
+        if let Some(ses) = &self.text.pixel {
+            let (layer_id, frame) = (ses.layer_id.clone(), ses.frame);
+            self.pixel_text_stop(cx);
+            return self.on_layer_frame(cx, &layer_id, frame, |me, cx| me.bake_active(cx));
+        }
+        self.bake_active(cx);
+    }
+
+    fn bake_active(&mut self, cx: &mut Cx) {
+        let ui = cx.store.ui();
+        let (li, problem) = super::edit::active_layer(cx.store.doc(), ui.active_layer_id.as_deref());
+        if let Some(p) = problem {
+            return self.say(p);
+        }
+        let Some(layer) = li.map(|i| list(cx.store.doc(), "layers")[i].clone()) else { return };
+        if s(&layer, "kind") != Some("pixel") {
+            return self.hints.push("Pixel text lives on pixel layers. Pick the pixel layer with the words in the timeline.".into());
+        }
+        let texts = super::edit::active_drawing_plain(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame).map(kept_texts).unwrap_or_default();
+        if texts.is_empty() {
+            return self.hints.push("There are no words to turn into pixels on this layer at this frame. Words typed with the Text tool on a pixel layer stay words until you do.".into());
+        }
+        let o = self.px.opts.clone();
+        let mut edit = PixelEdit::new(cx.store, &layer, &o, None, true);
+        for k in &texts {
+            let Some(c) = parse_hex(&k.color) else { continue };
+            let mut ink = Ink::solid(c);
+            for r in &k.layout().rects {
+                for y in 0..r.h {
+                    for x in 0..r.w {
+                        edit.paint(k.x + r.x + x, k.y + r.y + y, &mut ink);
+                    }
+                }
+            }
+        }
+        let from = edit.from.clone();
+        let placed = edit.finish();
+        self.commit_block_then(cx, "Turn pixel text into pixels", placed, true, from, |o| {
+            o.shift_remove("texts");
+        });
+        self.live_changed = true;
     }
 
     /// The typing and keys of a frame, while pixel text is being typed.
@@ -304,6 +440,22 @@ impl Draw {
     }
 }
 
+/// A colour as the layer takes it: its nearest palette colour when the layer's palette lock is on.
+fn on_palette(doc: &Value, layer: &Value, c: [u8; 4]) -> String {
+    let hex = |c: [u8; 4]| if c[3] == 255 { format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]) } else { format!("#{:02x}{:02x}{:02x}{:02x}", c[0], c[1], c[2], c[3]) };
+    if !fl_doc::jv::has(layer, "paletteLock") {
+        return hex(c);
+    }
+    let p = super::pixel::edit::doc_palette(doc);
+    let (rgb, alpha) = (p.rgb(), p.alpha());
+    let i = fl_pixel::palette::nearest_index(&rgb, c[0], c[1], c[2]);
+    if i < 0 {
+        return hex(c);
+    }
+    let i = i as usize;
+    hex([rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2], alpha.get(i).copied().unwrap_or(255)])
+}
+
 fn ses_pixel_size(cx: &Cx, layer_id: &str) -> f64 {
     list(cx.store.doc(), "layers").iter().find(|l| s(l, "id") == Some(layer_id)).map(|l| f_or(l, "pixelSize", 1.0).max(1.0)).unwrap_or(1.0)
 }
@@ -321,7 +473,7 @@ pub fn paint(painter: &egui::Painter, to_win: &dyn Fn((f64, f64)) -> egui::Pos2,
         let b = to_win(((ses.at.0 + x + w) as f64 * ps, (ses.at.1 + y + h) as f64 * ps));
         Rect::from_two_pos(a, b)
     };
-    if let Some(c) = parse_hex(&store.ui().color) {
+    if let Some(c) = parse_hex(&colour_of(ses, &store.ui().color)) {
         let fill = Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3]);
         for r in &l.rects {
             painter.rect_filled(rect(r.x, r.y, r.w, r.h), 0.0, fill);

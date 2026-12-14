@@ -401,6 +401,14 @@ impl Builder<'_> {
                 if let Some(p) = pixels::pixel_drawing_cached(d, self.blobs, ps, m, (self.w, self.h), Some((self.cache, &mut self.fresh))) {
                     self.image(p);
                 }
+                // Pixel text kept as words, over the drawing's own pixels (less a text being typed into, as a move leaves shapes out).
+                if d.get("texts").is_some() {
+                    let leave = self.leave.filter(|l| s(d, "id") == Some(l.drawing)).map(|l| l.shapes);
+                    let placed = pixels::pixel_texts_cached(d, ps, m, (self.w, self.h), Some((self.cache, &mut self.fresh)), &|id| leave.is_some_and(|h| h.contains(id)));
+                    for p in placed {
+                        self.image(p);
+                    }
+                }
             }
             Some("tilemap") => {
                 let placed = pixels::tilemap_cached(self.doc, self.blobs, d, frame, ps, m, (self.w, self.h), Some((self.cache, &mut self.fresh)));

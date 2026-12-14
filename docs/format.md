@@ -326,6 +326,13 @@ the same there, just without the names. Copying or pasting keys does not carry a
   gridH)` and writes a grid-sized result with `drawing_from_grid` (`fl-doc/src/tl/pixels.rs`), which trims it. The block is
   trimmed after every edit, when a file is opened (older files too) and when one is saved; tile frames are never
   trimmed. Variation changes (`DiffRect`) stay in grid coordinates and are worked out over both drawings' blocks.
+  Optional `texts` (15 Dec 2026): pixel text kept as words, drawn over the block in order, later ones on top. Each is
+  `{id, text, x, y, color, style}`: `x` and `y` are the anchor in the layer's art pixels (not from the block, which moves as
+  it is trimmed), `color` is hex, `style` is `{font, scale, size, bold, italic, spacing, lineGap, align}` where `font` is
+  `classic`, `tiny` or any font's name. They are turned into pixels when the picture is drawn (`fl_text::pixel::KeptText`,
+  `fl-render/src/pixels.rs`), never stored as pixels. On opening, an entry with no id, a repeated id, no words or a colour
+  that isn't one is left out with a warning, and `x`, `y` are clamped to plus or minus 1048576. Older versions keep the
+  field but don't draw it.
 - `TilemapDrawing` (`cd7bd81`): `{id, kind: 'tilemap', columns, rows, cells: Uint32Array}`. Row by row; 0 is empty,
   otherwise a tile key in the low 28 bits (`TILE_KEY_MASK`) plus `TILE_FLIP_X`, `TILE_FLIP_Y`, `TILE_FLIP_D` (the
   same bits Tiled uses). Edits replace the array.

@@ -57,6 +57,25 @@ impl<'a> Ctx<'a> {
         self.warnings.push(s.to_string());
     }
 
+    /// A pixel drawing's text kept as words (`texts`): each needs an id of its own, its words, a colour and a place; its look is kept
+    /// as plain settings, each checked again where it is used. Ones that are not well formed are left out, with a warning.
+    pub fn read_pixel_texts(&mut self, raw: Option<&Value>) -> Option<Value> {
+        let list = arr(raw)?;
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
+        let mut lost = false;
+        for t in list.iter().take(MAX_PIXEL_TEXTS) {
+            match read_pixel_text(t) {
+                Some(v) if seen.insert(v["id"].as_str().unwrap_or("").to_string()) => out.push(v),
+                _ => lost = true,
+            }
+        }
+        if lost || list.len() > MAX_PIXEL_TEXTS {
+            self.warn("Some pixel text could not be read and was left out.");
+        }
+        (!out.is_empty()).then_some(Value::Array(out))
+    }
+
     // ------------------------------------------------------------ audio and pictures
 
     pub fn unpack_audio(&mut self, raw: Option<&Value>) -> Option<Vec<Value>> {
@@ -388,6 +407,9 @@ impl<'a> Ctx<'a> {
                     // A drawing with nothing painted has no picture.
                     self.blobs.insert(key.clone(), Vec::new());
                     let mut out = make(vec![("id", Value::String(did)), ("kind", "pixel".into()), ("width", n(0.0)), ("height", n(0.0)), ("pixels", blob(&key))]);
+                    if let Some(t) = self.read_pixel_texts(d.get("texts")) {
+                        out.insert("texts".into(), t);
+                    }
                     if let Some(e) = read_ext(d.get("ext"), &mut self.warnings) {
                         out.insert("ext".into(), e);
                     }
@@ -415,6 +437,9 @@ impl<'a> Ctx<'a> {
                 out.insert("height".into(), n(img.height as f64));
                 out.insert("pixels".into(), blob(&key));
                 self.blobs.insert(key, img.pixels);
+                if let Some(t) = self.read_pixel_texts(d.get("texts")) {
+                    out.insert("texts".into(), t);
+                }
                 if let Some(e) = read_ext(d.get("ext"), &mut self.warnings) {
                     out.insert("ext".into(), e);
                 }
@@ -840,6 +865,43 @@ impl<'a> Ctx<'a> {
         }
         Ok(doc)
     }
+}
+
+/// The most texts one pixel drawing keeps as words.
+const MAX_PIXEL_TEXTS: usize = 2_000;
+
+fn hex_colour_ok(c: &str) -> bool {
+    let t = c.strip_prefix('#').unwrap_or(c);
+    matches!(t.len(), 3 | 4 | 6 | 8) && t.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// One kept pixel text: `{ id, text, x, y, color, style }`.
+fn read_pixel_text(v: &Value) -> Option<Value> {
+    let o = obj(Some(v))?;
+    let id = string(o.get("id")).filter(|s| !s.is_empty() && s.len() <= 200)?;
+    let text: String = string(o.get("text"))?.chars().take(10_000).collect();
+    let color = string(o.get("color")).filter(|c| hex_colour_ok(c))?;
+    let place = |k: &str| 1_048_576f64.min((-1_048_576f64).max(round(num(o.get(k), 0.0))));
+    let mut style = Obj::new();
+    if let Some(st) = obj(o.get("style")) {
+        if let Some(f) = string(st.get("font")) {
+            style.insert("font".into(), Value::String(f.chars().take(200).collect()));
+        }
+        for k in ["scale", "size", "spacing", "lineGap"] {
+            if let Some(x) = st.get(k).and_then(Value::as_f64).filter(|x| x.is_finite()) {
+                style.insert(k.into(), n(round(x)));
+            }
+        }
+        for k in ["bold", "italic"] {
+            if let Some(b) = st.get(k).and_then(Value::as_bool) {
+                style.insert(k.into(), Value::Bool(b));
+            }
+        }
+        if let Some(a) = string(st.get("align")).filter(|a| matches!(*a, "left" | "center" | "right")) {
+            style.insert("align".into(), Value::String(a.into()));
+        }
+    }
+    Some(Value::Object(make(vec![("id", Value::String(id.into())), ("text", Value::String(text)), ("x", n(place("x"))), ("y", n(place("y"))), ("color", Value::String(color.into())), ("style", Value::Object(style))])))
 }
 
 fn num_is(v: Option<&Value>, want: f64) -> bool {

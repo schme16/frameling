@@ -22,6 +22,7 @@ pub mod on_path;
 pub mod outline;
 pub mod pixel;
 pub mod pixel_font;
+pub mod pixel_outline;
 pub mod shape;
 pub mod sprites;
 pub mod style;

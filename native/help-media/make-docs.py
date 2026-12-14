@@ -51,6 +51,20 @@ subprocess.check_call([sys.executable, os.path.join(root, "native/scripts/tile-s
 subprocess.check_call([sys.executable, os.path.join(root, "native/scripts/tile-slots-doc.py"), os.path.join(out, "tile-neighbours-plain.frameling"), "--plain"])
 
 
+# Pixel text kept as words, in a built-in pixel font and in other fonts, for the pixel text topic.
+_texts = [
+    {"id": "t1", "text": "Classic, the built-in\npixel font", "x": 12, "y": 10, "color": "#2b2d42", "style": {"font": "classic", "scale": 1}},
+    {"id": "t2", "text": "Inter at 16 pixels", "x": 12, "y": 40, "color": "#d62828", "style": {"font": "Inter", "size": 16}},
+    {"id": "t3", "text": "Nunito, bold", "x": 12, "y": 66, "color": "#1d7874", "style": {"font": "Nunito", "size": 18, "bold": True}},
+    {"id": "t4", "text": "TINY LABEL", "x": 12, "y": 100, "color": "#7b2cbf", "style": {"font": "tiny", "scale": 2}},
+    {"id": "t5", "text": "BIG", "x": 196, "y": 86, "color": "#f77f00", "style": {"font": "Inter", "size": 48, "bold": True}},
+]
+write("pixel-text", {"format": "frameling", "version": 5, "id": "dpixeltext", "name": "Pixel text", "width": 640, "height": 280, "fps": 12, "length": 1,
+                     "background": "#fdf6e3", "layers": [{"id": "lpx", "name": "Words", "kind": "pixel", "pixelSize": 2, "visible": True, "locked": False,
+                                                          "opacity": 1, "cels": [{"id": "c1", "start": 0, "drawingId": "p1", "length": 1}]}],
+                     "drawings": {"p1": {"id": "p1", "kind": "pixel", "width": 0, "height": 0, "pixels": "", "texts": _texts}}}, {})
+
+
 # Sample files for the import topics: an SVG with named groups and a layered OpenRaster picture.
 open(os.path.join(out, "scene.svg"), "w").write("""<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500">
   <rect width="800" height="500" fill="#bfe3ff"/>

@@ -353,6 +353,23 @@ impl CanvasView {
                     }
                 }
             }
+            // Kept pixel text being typed into: the page without it, made again only when the document changes.
+            Some(Live::TextOut { drawing_id, text_id }) => {
+                let key = {
+                    use std::hash::{Hash, Hasher};
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    (store.doc_version, drawing_id, text_id).hash(&mut h);
+                    h.finish()
+                };
+                if self.moved_gen != Some(key) || self.erased_doc.is_none() {
+                    let mut doc = store.doc().clone();
+                    if let Some(serde_json::Value::Array(texts)) = fl_format::packed::drawing_mut(&mut doc, drawing_id.as_str()).and_then(|d| d.get_mut("texts")) {
+                        texts.retain(|t| t.get("id").and_then(serde_json::Value::as_str) != Some(text_id.as_str()));
+                    }
+                    self.erased_doc = Some(doc);
+                    self.moved_gen = Some(key);
+                }
+            }
             // A tile map being painted: the page with the map's cells as the tool has them so far.
             Some(Live::Cells { layer_id, drawing_id, frame, columns, rows, cells }) => {
                 if version != self.live_ver || self.erased_doc.is_none() {

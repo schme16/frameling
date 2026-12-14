@@ -112,14 +112,22 @@ impl ToolOptionsPanel {
                 }
             }
             PxTextFont | PxTextSize | PxTextBold | PxTextSpacing | PxTextLineGap | PxTextAlign => {
-                use crate::app::draw::pixel_text::{set_style, style};
-                use fl_text::pixel::{PixelAlign, PixelFont, MAX_LINE_GAP, MAX_SCALE, MAX_SPACING, MIN_LINE_GAP, MIN_SCALE, PIXEL_FONTS};
+                use crate::app::draw::pixel_text::{font_choices, font_index, set_style, style};
+                use fl_text::pixel::{PixelAlign, MAX_LINE_GAP, MAX_SCALE, MAX_SIZE, MAX_SPACING, MIN_LINE_GAP, MIN_SCALE, MIN_SIZE};
                 let t = style();
                 match item {
                     PxTextFont => {
-                        let names: Vec<&str> = PIXEL_FONTS.iter().map(|f| f.name).collect();
-                        if let Some(i) = inline::choice(ui, s, "bar-pxt-font", "Font", &names, t.font as usize, "The pixel font the words are drawn in.") {
-                            set_style(|s| s.font = if i == 1 { PixelFont::Tiny } else { PixelFont::Classic });
+                        let fonts = font_choices(&t.font);
+                        let names: Vec<&str> = fonts.iter().map(|(_, n)| n.as_str()).collect();
+                        if let Some(i) = pick_list(ui, "bar-pxt-font", 200.0, &names, font_index(&fonts, &t.font)) {
+                            let f = fonts[i].0.clone();
+                            set_style(|s| s.font = f);
+                        }
+                    }
+                    PxTextSize if !t.font.is_builtin() => {
+                        let shown = format!("{} px", t.size);
+                        if let Some(v) = slider(ui, s, "bar-pxt-px", "Size", t.size as f64, &SliderSpec::new(MIN_SIZE as f64, MAX_SIZE as f64).step(1.0), shown, "How tall the font is, in pixels (its font size). A pixel font looks its crispest at the size it was drawn for.") {
+                            set_style(|s| s.size = v.round() as i64);
                         }
                     }
                     PxTextSize => {

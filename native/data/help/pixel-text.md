@@ -1,29 +1,32 @@
-Pixel text is writing for pixel art: a real pixel font, every letter lined up on your pixel grid, in your colour A, with no smoothing. So it never goes blurry, and on a palette-locked layer it only ever uses your palette.
+Pixel text is writing for pixel art: every letter on your pixel grid, in colour A, with no smoothing, so it never goes blurry. The words stay words, so you can click them later and type into them again.
 
 ## Type something
 
 1. Click a **pixel layer** in the timeline.
 2. Pick the **Text** tool (**T**) and click where the words should start. The little bar is your caret.
 3. Type. **Enter** starts a new line.
-4. Press **Esc** (or **Ctrl+Enter**) to finish. The letters are painted into the layer as one undo step.
+4. Press **Esc** (or **Ctrl+Enter**) to finish. The words are kept on the layer as one undo step.
 
-Until you finish, the words float and you can still fix them: use the arrow keys, select with the mouse or **Shift** and the arrows, and click inside the words to move the caret. Hold **Alt** and press the arrow keys to nudge them one pixel.
+While you type, the arrow keys, the mouse and **Shift** move the caret and select. **Alt** and the arrows nudge the words one pixel.
+
+## Change them later
+
+Click finished words with the **Text** tool and they open for typing again, with their font and look on the tool bar. Change anything, then press **Esc**. Delete every letter and the words are taken off.
 
 ## Fonts and looks
 
-The Text tool's options change what the next words look like.
+- **Font**: **Classic** (5 pixels wide, 7 tall) and **Tiny** (3 by 5, capitals only) are little built-in pixel fonts. Below them are the fonts on your computer, turned into hard-edged pixels (**rasterized** with no anti-aliasing). A pixel font is crispest at the size it was drawn for.
+- **Size**: whole steps for the built-in fonts (each font pixel a bigger block), pixels tall for any other. **Ctrl+Up** and **Ctrl+Down** change it while you type.
+- **Bold**, **Italic** (any other font), **letter spacing**, **line spacing** and **line up**.
 
-- **Font**: **Classic** is 5 pixels wide and 7 tall with capitals and small letters. **Tiny** is 3 by 5, capitals only, for the smallest labels.
-- **Size**: whole numbers only (1 to 8 times bigger), so each font pixel stays one square block. **Ctrl+Up** and **Ctrl+Down** change it while you type.
-- **Bold**, **letter spacing** (tracking), **line spacing** (leading) and **line up** (left, middle, right of the pixel you clicked).
+## Turn them into pixels
 
-Colour is colour A, and it can change while you type. Accented letters are drawn without their accent (é as e), and letters the font doesn't have show as a question mark.
+Painting and erasing go on the layer's pixels, under the words. To paint over the words themselves, use **Turn pixel text into pixels** (in the command palette, or **Draw > Brush and tool options**): every word on the layer at this frame is painted in for good, as one undo step.
 
 ## Good to know
 
-- Once finished, the words are plain pixels. They can't be retyped, but you can undo, erase, select and move them like any pixels. To change them, undo and type again.
-- Words that run off the edge of the picture are cut off at the edge.
-- Mirror drawing is ignored for text, so it never comes out doubled.
+- In the built-in fonts, accented letters lose their accent (é as e) and letters they lack show as a question mark. Any other font draws them all.
+- Moving a pixel selection moves pixels, not words.
 - What a click away from the words does (just finish, or finish and start new words there) is in **Preferences > Behaviour**, under **Clicking away from pixel text**.
 
-Text on a vector layer is different: it stays editable, see [Text](help:text). For colours and the palette lock, see [the palette](help:palette).
+Text on a vector layer is smooth, see [Text](help:text). For colours and the palette lock, see [the palette](help:palette).

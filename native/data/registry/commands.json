@@ -14857,7 +14857,7 @@
   "id": "text.pixelBold",
   "label": "Pixel text: bold",
   "category": "Pixel",
-  "description": "Turns bold on or off for new pixel text: every pixel gets one more beside it.",
+  "description": "Turns bold on or off for new pixel text: in a built-in pixel font every pixel gets one more beside it, any other font uses its bold.",
   "help": "pixel-text",
   "keywords": [
    "pixel text",
@@ -14873,7 +14873,7 @@
   "id": "text.pixelBigger",
   "label": "Pixel text: bigger",
   "category": "Pixel",
-  "description": "Makes new pixel text one whole step bigger (each font pixel becomes a bigger block).",
+  "description": "Makes new pixel text one step bigger: a built-in pixel font's pixels become bigger blocks, any other font grows a pixel or more.",
   "help": "pixel-text",
   "keywords": [
    "pixel text",
@@ -14891,13 +14891,33 @@
   "id": "text.pixelSmaller",
   "label": "Pixel text: smaller",
   "category": "Pixel",
-  "description": "Makes new pixel text one whole step smaller.",
+  "description": "Makes new pixel text one step smaller.",
   "help": "pixel-text",
   "keywords": [
    "pixel text",
    "smaller",
    "size",
    "scale"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "text.pixelBake",
+  "label": "Turn pixel text into pixels",
+  "category": "Pixel",
+  "description": "Paints the words on this pixel layer into its pixels for good, as one undo step. Until then they stay words you can click and type into; after, you can paint and erase over them like any pixels.",
+  "help": "pixel-text",
+  "keywords": [
+   "pixel text",
+   "rasterize text",
+   "rasterise",
+   "flatten text",
+   "bake text",
+   "merge text",
+   "text to pixels",
+   "stamp text"
   ],
   "hasEnabled": true,
   "hasReason": false,

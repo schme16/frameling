@@ -434,7 +434,7 @@ fn first_pixel_scene() -> Value {
 }
 
 #[test]
-fn typing_on_a_pixel_layer_floats_the_words_then_paints_them_in_one_step() {
+fn pixel_text_is_kept_as_words_typed_into_again_then_turned_into_pixels() {
     use crate::app::draw::pixel_text;
     use fl_text::pixel::{layout_pixel_text, DEFAULT_PIXEL_TEXT};
     let sc = first_pixel_scene();
@@ -462,6 +462,37 @@ fn typing_on_a_pixel_layer_floats_the_words_then_paints_them_in_one_step() {
     feed(&mut run, vec![egui::Event::Key { key: egui::Key::Escape, physical_key: Some(egui::Key::Escape), pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }]);
     assert!(run.draw.text.pixel.is_none());
     assert_eq!(run.store.undo_label(), Some("Type pixel text"));
+    let lid = layer["id"].as_str().unwrap().to_string();
+    let kept = |run: &Run| {
+        let ui = run.store.ui();
+        crate::app::draw::edit::active_drawing_plain(run.store.doc(), Some(lid.as_str()), ui.frame).map(fl_text::pixel::kept_texts).unwrap_or_default()
+    };
+    let k = kept(&run);
+    assert_eq!(k.len(), 1, "the words are kept on the drawing as words");
+    assert_eq!((k[0].text.as_str(), k[0].x, k[0].y, k[0].color.as_str()), ("Hi", 3, 4, "#ff0000"));
+    // A click on them opens them for typing again, with the caret where the click was.
+    {
+        let mut cx = Cx { store: &mut run.store, choices: &run.choices, pen: &run.pen, zoom: 1.0, camera: false };
+        run.draw.down(Tool::Text, &at(5.0, 6.0), &mut cx);
+        run.draw.up(&at(5.0, 6.0), &mut cx);
+    }
+    assert!(run.draw.text.pixel.as_ref().is_some_and(|s| s.editing.is_some() && s.text == "Hi"), "a click on kept words opens them");
+    assert!(matches!(run.draw.live_with(&run.store, &|_| true), Some(crate::app::draw::Live::TextOut { .. })), "the page is drawn without them while they are typed");
+    feed(&mut run, vec![egui::Event::Key { key: egui::Key::End, physical_key: Some(egui::Key::End), pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }, egui::Event::Text("!".into())]);
+    feed(&mut run, vec![egui::Event::Key { key: egui::Key::Escape, physical_key: Some(egui::Key::Escape), pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }]);
+    assert_eq!(run.store.undo_label(), Some("Change pixel text"));
+    assert_eq!(kept(&run).iter().map(|k| k.text.clone()).collect::<Vec<_>>(), vec!["Hi!".to_string()], "the same words, changed, not a second copy");
+    run.store.undo();
+    run.settle();
+    assert_eq!(kept(&run)[0].text, "Hi", "one undo takes the change back");
+    // Turn into pixels paints them in and they stop being words.
+    {
+        let mut cx = Cx { store: &mut run.store, choices: &run.choices, pen: &run.pen, zoom: 1.0, camera: false };
+        run.draw.pixel_text_bake(&mut cx);
+    }
+    run.settle();
+    assert_eq!(run.store.undo_label(), Some("Turn pixel text into pixels"));
+    assert!(kept(&run).is_empty());
     // Every pixel of H and i the font draws is red in the layer, at the cell clicked.
     let cels = run.cels();
     let grid = b64::decode(cels.as_array().unwrap().iter().rev().find_map(|c| c["grid"].as_str()).expect("a grid")).unwrap();
