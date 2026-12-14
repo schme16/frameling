@@ -1435,6 +1435,13 @@
     ],
     "where": "The same dazed Quill, in a build that has no way to send reports. He only says what happened, with OK under it."
   },
+  "crash.off": {
+    "text": [
+      "Ow... oh! Hello. Frameling fell over last time, and I'm still a bit dizzy.",
+      "Sending reports is switched off, so nothing has gone anywhere and the notes stay right here. I'm sorry it happened!"
+    ],
+    "where": "The same dazed Quill, in a build that can send reports but with Let me send reports to the makers switched off in Preferences. He only says what happened, with OK under it."
+  },
   "save.ask": {
     "text": "Hold on! Some of this isn't saved yet.",
     "where": "Quill thinking it over in the Save changes? dialog: closing the window, Quit, New, Open or Close drawing while the drawing has unsaved changes. The question and Save, Don't save and Cancel sit under him."
