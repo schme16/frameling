@@ -508,7 +508,7 @@ impl ToolOptionsPanel {
             ui.add_space(GAP);
         }
         let spec = SliderSpec::new(range.min, range.max).curved(range.typed_max).step(0.5);
-        let o = slider(ui, s, "tool-pencil-size", "Thickness", size, &spec, &format!("{}px", fmt(size)), true);
+        let o = slider(ui, s, "tool-pencil-size", "Size", size, &spec, &format!("{}px", fmt(size)), true);
         if let Some(v) = o.value {
             let v = t::typed_size(v, false);
             self.state.borrow_mut().set_settings(|t| t.pencil_size = v);

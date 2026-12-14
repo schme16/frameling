@@ -394,7 +394,7 @@ impl ToolOptionsPanel {
             }
             Item::PencilSize => {
                 let spec = SliderSpec::new(range.min, range.max).curved(range.typed_max).step(0.5);
-                if let Some(v) = slider(ui, "bar-pencil-size", "Thickness", settings.pencil_size, &spec, format!("{}px", fmt(settings.pencil_size)), "How thick the pencil line is.") {
+                if let Some(v) = slider(ui, "bar-pencil-size", "Size", settings.pencil_size, &spec, format!("{}px", fmt(settings.pencil_size)), "How thick the pencil line is.") {
                     let v = t::typed_size(v, false);
                     self.state.borrow_mut().set_settings(|t| t.pencil_size = v);
                 }

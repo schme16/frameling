@@ -2187,3 +2187,4 @@ fn a_mouse_line_is_as_wide_as_its_size_with_the_brush_and_the_pencil() {
     }
     assert!(width("brush", 4.0, true) < 3.0, "with the preference on, a quick mouse line thins as before");
 }
+

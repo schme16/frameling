@@ -117,6 +117,8 @@ pub struct SizeLink {
     /// The vector brush and the pixel brush, but for their size, last frame: when one of these changes with its size, a whole brush
     /// was picked (a preset), and its size stays its own.
     rest: Option<(fl_format::types::BrushSettings, serde_json::Value)>,
+    /// The link was on last frame (turning it on matches every size up, as starting does).
+    was_on: bool,
 }
 
 fn same(a: f64, b: f64) -> bool {
@@ -132,6 +134,13 @@ impl SizeLink {
 
     /// `step`, where the places in `picked` had a whole brush picked this frame (a preset): their size is noted and not passed on.
     pub fn step_with(&mut self, now: &[f64], limits: &[Limit], active: Option<usize>, on: bool, picked: &[usize]) -> Vec<(usize, f64)> {
+        // Starting, or the link just turned on: sizes saved apart (from before the link, or while it was off) are matched to the tool in
+        // hand, else the first, so the tools agree from the start and not only after one is changed.
+        let starting = on && (self.last.is_none() || !self.was_on);
+        self.was_on = on;
+        if starting && !now.is_empty() {
+            return self.spread(now, limits, active.filter(|a| *a < now.len()).unwrap_or(0));
+        }
         let moved: Vec<usize> = match (&self.last, on) {
             (Some(last), true) if last.len() == now.len() => (0..now.len()).filter(|&i| !same(last[i], now[i]) && !picked.contains(&i)).collect(),
             _ => Vec::new(),
@@ -141,6 +150,11 @@ impl SizeLink {
             return Vec::new();
         };
         let src = active.filter(|a| moved.contains(a)).unwrap_or(first);
+        self.spread(now, limits, src)
+    }
+
+    /// Every size but `src`'s takes `src`'s, each held to its own range: the ones that change.
+    fn spread(&mut self, now: &[f64], limits: &[Limit], src: usize) -> Vec<(usize, f64)> {
         let size = now[src];
         let mut out = Vec::new();
         let mut after = now.to_vec();
@@ -268,10 +282,15 @@ mod tests {
     }
 
     #[test]
-    fn the_first_frame_only_takes_note() {
+    fn sizes_saved_apart_are_matched_to_the_tool_in_hand_at_the_start() {
+        // The report: the brushes at 6 and the pencils still at their old sizes, until one was changed.
         let mut l = SizeLink::default();
-        assert!(l.step(&[5.0, 9.0, 40.0], &lim(), Some(0), true).is_empty());
-        assert!(l.step(&[5.0, 9.0, 40.0], &lim(), Some(0), true).is_empty(), "sizes that differ at start-up stay as they are");
+        assert_eq!(l.step(&[5.0, 9.0, 40.0], &lim(), Some(2), true), vec![(0, 40.0), (1, 24.0)]);
+        assert!(l.step(&[40.0, 24.0, 40.0], &lim(), Some(2), true).is_empty(), "and then they agree");
+        let mut l = SizeLink::default();
+        assert_eq!(l.step(&[5.0, 9.0, 40.0], &lim(), None, true), vec![(1, 5.0), (2, 5.0)], "no tool in hand: the first");
+        let mut l = SizeLink::default();
+        assert!(l.step(&[5.0, 9.0, 40.0], &lim(), Some(0), false).is_empty(), "off: each keeps its own");
     }
 
     #[test]
@@ -324,8 +343,8 @@ mod tests {
         let mut l = SizeLink::default();
         l.step(&[5.0, 5.0, 5.0], &lim(), Some(0), true);
         assert!(l.step(&[8.0, 5.0, 5.0], &lim(), Some(0), false).is_empty());
-        assert!(l.step(&[8.0, 5.0, 5.0], &lim(), Some(0), true).is_empty(), "what changed while it was off is not spread afterwards");
-        assert_eq!(l.step(&[9.0, 5.0, 5.0], &lim(), Some(0), true), vec![(1, 9.0), (2, 9.0)]);
+        assert_eq!(l.step(&[8.0, 5.0, 5.0], &lim(), Some(0), true), vec![(1, 8.0), (2, 8.0)], "turned on again: they match the tool in hand");
+        assert_eq!(l.step(&[9.0, 8.0, 8.0], &lim(), Some(0), true), vec![(1, 9.0), (2, 9.0)]);
     }
 
     #[test]
