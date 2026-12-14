@@ -89,6 +89,8 @@ pub struct Prefs {
     pub float_chrome: FloatChrome,
     pub tools_off_layer: OffLayer,
     pub fade_tile_copies: bool,
+    /// Every tool with a size shares one: change it on one and the others follow. Off keeps each tool's own.
+    pub tools_share_size: bool,
     /// How sizes are shown: the word `core/units.ts` saves (`px`, `mm`, `cm`, `in`, `pt`).
     pub units: String,
     pub onboarded: bool,
@@ -170,6 +172,7 @@ impl Default for Prefs {
             float_chrome: FloatChrome::Compact,
             tools_off_layer: OffLayer::Hide,
             fade_tile_copies: false,
+            tools_share_size: true,
             units: DEFAULT_UNIT.into(),
             onboarded: false,
             first_drawn: false,
@@ -305,6 +308,7 @@ impl Prefs {
             float_chrome: text("floatChrome").and_then(FloatChrome::from_id).unwrap_or(d.float_chrome),
             tools_off_layer: text("toolsOffLayer").and_then(OffLayer::from_id).unwrap_or(d.tools_off_layer),
             fade_tile_copies: flag("fadeTileCopies", d.fade_tile_copies),
+            tools_share_size: flag("toolsShareSize", d.tools_share_size),
             units: text("units").filter(|u| is_unit(u)).map(str::to_string).unwrap_or(d.units),
             tool_options_tidied: flag("toolOptionsTidied", d.tool_options_tidied),
             timeline_put_away: flag("timelinePutAway", d.timeline_put_away),
@@ -365,6 +369,7 @@ impl Prefs {
         m.insert("floatChrome".into(), json!(self.float_chrome.id()));
         m.insert("toolsOffLayer".into(), json!(self.tools_off_layer.id()));
         m.insert("fadeTileCopies".into(), json!(self.fade_tile_copies));
+        m.insert("toolsShareSize".into(), json!(self.tools_share_size));
         m.insert("units".into(), json!(self.units));
         m.insert("themePicking".into(), json!(self.theme_picking.id()));
         m.insert("startColours".into(), json!(self.start_colours.id()));
