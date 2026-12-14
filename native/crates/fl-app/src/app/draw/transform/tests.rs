@@ -3,7 +3,7 @@
 
 use super::maths::*;
 use fl_doc::edit_ops::Rect;
-use fl_geom::matrix::Matrix;
+use fl_geom::matrix::{apply, Matrix};
 use serde_json::{json, Value};
 use std::io::Read;
 
@@ -98,7 +98,9 @@ fn every_stretch_and_slant_makes_todays_matrix() {
     for c in g["skew"].as_array().unwrap() {
         let f = &fs[c["f"].as_u64().unwrap() as usize];
         let h = Handle::of(c["handle"].as_str().unwrap()).unwrap();
-        let got = skew_box(f, h, pt(&c["p"]), c["alt"].as_bool().unwrap(), c["snap"].as_bool().unwrap());
+        // The old answers came from a press exactly on the handle, so start there.
+        let start = place(f, local_points(&f.r0).of(h));
+        let got = skew_box(f, h, start, pt(&c["p"]), c["alt"].as_bool().unwrap(), c["snap"].as_bool().unwrap());
         near_m(&got, &c["m"], &format!("skew frame {} {} alt {} snap {}", c["f"], c["handle"], c["alt"], c["snap"]));
     }
 }
@@ -516,4 +518,66 @@ mod scenes {
             set_uid_source(None);
         }
     }
+}
+
+fn skew_frame() -> Frame {
+    frame_of(Rect { x: 100.0, y: 200.0, w: 80.0, h: 40.0 })
+}
+
+#[test]
+fn a_skew_that_has_not_moved_changes_nothing_wherever_the_edge_was_pressed() {
+    let f = skew_frame();
+    // The top edge is grabbable along its length: far left, the middle, far right.
+    for x in [105.0, 140.0, 175.0] {
+        for h in Handle::EDGES {
+            let start = match h {
+                Handle::N => (x, 200.0),
+                Handle::S => (x, 240.0),
+                Handle::W => (100.0, 200.0 + (x - 100.0) / 2.0),
+                _ => (180.0, 200.0 + (x - 100.0) / 2.0),
+            };
+            assert_eq!(skew_box(&f, h, start, start, false, false), f.m, "{h:?} pressed at {start:?}");
+        }
+    }
+}
+
+#[test]
+fn a_skew_follows_how_far_the_pointer_moved_not_where_it_is() {
+    let f = skew_frame();
+    // Press the top edge well off its middle (x 110, middle is 140), drag 20 to the right.
+    let m = skew_box(&f, Handle::N, (110.0, 201.0), (130.0, 201.0), false, false);
+    // Bottom edge is the anchor and stays put; the top edge shifts by exactly the 20 moved.
+    let bottom = apply(&m, 140.0, 240.0);
+    let top = apply(&m, 140.0, 200.0);
+    near(bottom.0, 140.0, "bottom x");
+    near(bottom.1, 240.0, "bottom y");
+    near(top.0, 160.0, "top x");
+    near(top.1, 200.0, "top y");
+    // The same move pressed on the middle gives the same skew.
+    let m2 = skew_box(&f, Handle::N, (140.0, 200.0), (160.0, 200.0), false, false);
+    for i in 0..6 {
+        near(m[i], m2[i], "same skew");
+    }
+}
+
+#[test]
+fn skewing_a_side_edge_slides_it_up_and_down_and_the_pivot_stays_with_the_box() {
+    let f = skew_frame();
+    let m = skew_box(&f, Handle::E, (178.0, 210.0), (178.0, 230.0), false, false);
+    let west = apply(&m, 100.0, 220.0);
+    let east = apply(&m, 180.0, 220.0);
+    near(west.1, 220.0, "west edge stays");
+    near(east.1, 240.0, "east edge slid by 20");
+    // The rotation point is kept in the box's own coordinates and the frame's pivot is not touched by a skew.
+    assert_eq!(f.pivot, (140.0, 220.0));
+}
+
+#[test]
+fn skewing_about_the_pivot_with_alt_keeps_the_pivot_still() {
+    let mut f = skew_frame();
+    f.pivot = (120.0, 210.0);
+    let m = skew_box(&f, Handle::N, (140.0, 200.0), (170.0, 200.0), true, false);
+    let p = apply(&m, 120.0, 210.0);
+    near(p.0, 120.0, "pivot x");
+    near(p.1, 210.0, "pivot y");
 }

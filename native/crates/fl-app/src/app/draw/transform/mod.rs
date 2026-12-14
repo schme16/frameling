@@ -203,7 +203,7 @@ impl Draw {
                 let edge = !handle.is_corner();
                 if edge && skewing {
                     let snap = !shift_key && e.shift;
-                    self.xf_set_frame(skew_box(&f0, handle, (e.x, e.y), e.alt, snap), cur.pivot, Some("Slant"));
+                    self.xf_set_frame(skew_box(&f0, handle, start, (e.x, e.y), e.alt, snap), cur.pivot, Some("Slant"));
                 } else {
                     // Corners and sides pull on guides and the page, like Select does.
                     let p = if pixel {
