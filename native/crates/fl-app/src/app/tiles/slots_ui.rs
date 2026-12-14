@@ -63,20 +63,49 @@ struct Open {
 #[derive(Default)]
 pub struct SlotUi {
     open: Option<Open>,
+    /// The first press of what may be a double-click on a slot: when, which slot, and how many undo steps there were before it.
+    press: Option<(f64, u8, usize)>,
+    /// Undo steps to go back to once the double-click's own clicks have landed (each may have drawn a dot).
+    trim: Option<usize>,
 }
+
+/// How long the second click of a double-click may take, in seconds (egui's own limit is shorter).
+const DOUBLE: f64 = 0.5;
 
 impl SlotUi {
     pub fn is_open(&self) -> bool {
         self.open.is_some()
     }
 
-    /// Opens the menu for a slot, where it was right-clicked.
+    /// Opens the menu for a slot, where it was double-clicked.
     pub fn open(&mut self, slot: u8, at: Pos2) {
         self.open = Some(Open { slot, at, st: menu_ui::State { open: Some(0), ..Default::default() } });
     }
 
+    /// A press in a slot at `now` with `steps` undo steps so far: the first of a double-click keeps the count, the second leaves it.
+    pub fn pressed(&mut self, now: f64, slot: u8, steps: usize) {
+        if !self.press.is_some_and(|(t, s, _)| s == slot && now - t <= DOUBLE) {
+            self.press = Some((now, slot, steps));
+        }
+    }
+
+    /// A double-click on a slot: opens its menu, and whatever its two clicks drew there is taken back (with the pen in hand they each
+    /// make a dot), so only the menu is left.
+    pub fn double_clicked(&mut self, now: f64, slot: u8, at: Pos2) {
+        if let Some((t, s, steps)) = self.press.take() {
+            if s == slot && now - t <= DOUBLE {
+                self.trim = Some(steps);
+            }
+        }
+        self.open(slot, at);
+    }
+
     /// Draws the menu and does what is picked, as one undo step. Closes on a pick, a click away or Esc.
     pub fn show(&mut self, ctx: &Context, shell: &mut Shell, store: &mut Store) {
+        // The frame after the double-click, once its strokes are in: back to before them.
+        if let Some(steps) = self.trim.take() {
+            trim_to(store, steps);
+        }
         let Some(o) = self.open.as_mut() else { return };
         let rows = rows(store.doc(), o.slot);
         let anchor = Rect::from_min_size(o.at, vec2(1.0, 1.0));
@@ -140,13 +169,22 @@ pub fn paint_hover(ctx: &Context, canvas: &CanvasView, store: &Store, rect: Rect
         return;
     }
     let mut y = seen.center().y - 16.0;
-    for (text, strong) in [(name, true), ("Right-click to change".to_string(), false)] {
+    for (text, strong) in [(name, true), ("Double-click to change".to_string(), false)] {
         let galley = painter.layout_no_wrap(text, egui::FontId::proportional(if strong { 14.0 } else { 12.0 }), if strong { pal.tip_fg } else { pal.tip_soft });
         let size = galley.size() + vec2(20.0, 10.0);
         let r = Rect::from_center_size(pos2(seen.center().x, y + size.y / 2.0), size);
         painter.rect(r, CornerRadius::same(8), with_alpha(pal.tip_bg, 0.94), Stroke::new(1.0, pal.tip_line), StrokeKind::Inside);
         painter.galley(r.center() - galley.size() / 2.0, galley, Color32::WHITE);
         y += size.y + 4.0;
+    }
+}
+
+/// Undoes until there are `steps` undo steps (what a double-click's own clicks drew).
+fn trim_to(store: &mut Store, steps: usize) {
+    let mut left = store.history_list().0.len().saturating_sub(steps);
+    while left > 0 {
+        store.undo();
+        left -= 1;
     }
 }
 
@@ -219,5 +257,26 @@ mod tests {
         assert_eq!(apply(&d, 6, "flipy").unwrap().0, Some(json!({"a": {"6": {"flipY": true}}})));
         assert!(apply(&d, 2, "nonsense").is_none());
         assert_eq!(apply(&d, 2, "same").unwrap().0, None);
+    }
+
+    /// Double-click a copy to change it: the menu opens, and what the two clicks drew is taken back to the count before the first.
+    #[test]
+    fn a_double_click_on_a_copy_opens_its_menu_and_takes_back_its_dots() {
+        let mut u = SlotUi::default();
+        u.pressed(10.0, 3, 5);
+        u.pressed(10.2, 3, 6);
+        u.double_clicked(10.3, 3, Pos2::ZERO);
+        assert!(u.is_open());
+        assert_eq!(u.trim, Some(5), "back to before the first click");
+        let mut u = SlotUi::default();
+        u.pressed(10.0, 2, 5);
+        u.pressed(10.2, 3, 6);
+        u.double_clicked(10.3, 3, Pos2::ZERO);
+        assert_eq!(u.trim, Some(6), "the first press was on another copy: only the second is its own");
+        let mut u = SlotUi::default();
+        u.pressed(10.0, 3, 5);
+        u.pressed(11.0, 3, 6);
+        u.double_clicked(11.1, 3, Pos2::ZERO);
+        assert_eq!(u.trim, Some(6), "a slow second press starts afresh");
     }
 }

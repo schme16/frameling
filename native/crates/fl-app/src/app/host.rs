@@ -1746,15 +1746,21 @@ impl App {
         // With a selection tool in hand and something picked, the right button opens the selection's menu instead of painting with colour B.
         let picked = self.draw.anything_picked(&self.store.borrow());
         let select_tool = self.registry.get_tool(&tool).is_some_and(|t| t.group.as_deref() == Some("select"));
-        // In tile mode a right-click on one of the copies round the drawing is for choosing what that copy shows, not for painting with colour B.
-        let slot_click = ctx.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary).then(|| i.pointer.interact_pos()).flatten()).filter(|p| rect.contains(*p) && ctx.layer_id_at(*p).is_none_or(|l| l.order == egui::Order::Background)).and_then(|p| canvas.tile_slot_at(&self.store.borrow(), p, rect).map(|n| (n, p)));
-        let cx = crate::app::pen::ProcessCtx { tool: &tool, zoom: canvas.zoom(), effect: pen_effect.as_ref(), hover_drag: false, paint_wells: (self.draw.px.opts.paint_wells || crate::app::draw::right_erases(&tool)) && !(picked && select_tool) && slot_click.is_none(), hand, alt_press, modifiers };
+        // In tile mode a double-click on one of the copies round the drawing is for choosing what that copy shows.
+        let on_slot = |p: egui::Pos2| (rect.contains(p) && ctx.layer_id_at(p).is_none_or(|l| l.order == egui::Order::Background)).then(|| canvas.tile_slot_at(&self.store.borrow(), p, rect)).flatten().map(|n| (n, p));
+        let (now_s, primary_at, double_at) = ctx.input(|i| (i.time, i.pointer.button_pressed(egui::PointerButton::Primary).then(|| i.pointer.interact_pos()).flatten(), i.pointer.button_double_clicked(egui::PointerButton::Primary).then(|| i.pointer.interact_pos()).flatten()));
+        if let Some((n, _)) = primary_at.and_then(on_slot) {
+            let steps = self.store.borrow().history_list().0.len();
+            self.slots_ui.pressed(now_s, n, steps);
+        }
+        let slot_double = double_at.and_then(on_slot);
+        let cx = crate::app::pen::ProcessCtx { tool: &tool, zoom: canvas.zoom(), effect: pen_effect.as_ref(), hover_drag: false, paint_wells: (self.draw.px.opts.paint_wells || crate::app::draw::right_erases(&tool)) && !(picked && select_tool), hand, alt_press, modifiers };
         self.pen.process(&cx, &|p| canvas.window_to_art(p, rect));
         // A right-click the tools had no use for, with something picked: the menu for what is picked, where it was clicked. A selection tool
         // takes it anywhere; with another tool in hand it has to land on the picked things. In the pixel workspace a right-click paints with
         // colour B for every tool that is not a selection tool, and keeps doing so.
-        if let Some((n, at)) = slot_click.filter(|_| self.pen.frame().outs.iter().any(|o| matches!(o, fl_pen::stream::Out::Ignored("button")))) {
-            self.slots_ui.open(n, at);
+        if let Some((n, at)) = slot_double {
+            self.slots_ui.double_clicked(now_s, n, at);
         } else if self.pen.frame().outs.iter().any(|o| matches!(o, fl_pen::stream::Out::Ignored("button"))) && ctx.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary)) {
             if let Some(at) = ctx.input(|i| i.pointer.interact_pos()) {
                 let art = self.canvas.window_to_art(at, rect);
