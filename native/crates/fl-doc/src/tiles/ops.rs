@@ -4,6 +4,7 @@
 use super::data;
 use super::edit::{apply_tile_doc, key_of_tag, tile_document};
 use super::model::{self, find_tile, tile_index, tiles_of};
+use super::selection;
 use super::props::{props_of, write_props, TILE_PROPS_EXT};
 use super::shapes::{clean_collision, shapes_of, whole_tile_box, Shape};
 use super::terrain::{self, Mode};
@@ -213,6 +214,98 @@ impl Tiles {
             self.say(format!("Deleted \"{name}\" and cleared the {cleared} place{} it was used. Undo brings it all back.", if cleared == 1 { "" } else { "s" }));
         }
         true
+    }
+
+    /// The keys of the tiles in the set, in order.
+    pub fn order(&self, store: &Store) -> Vec<u32> {
+        self.with_root(store, |r| tiles_of(r).iter().map(|t| f(t, "key") as u32).collect())
+    }
+
+    /// What the tile actions work on right now: the chosen group, else the tile you paint with.
+    pub fn targets(&self, store: &Store) -> Vec<u32> {
+        self.ui.sel.targets(&self.order(store), self.ui.brush)
+    }
+
+    /// Those of `keys` that are in the set, in the order of the set, each once.
+    fn present(store: &Store, keys: &[u32]) -> Vec<u32> {
+        tiles_of(store.doc()).iter().map(|t| f(t, "key") as u32).filter(|k| keys.contains(k)).collect()
+    }
+
+    /// A copy of each tile, each just after its original, in one undo step ("Duplicate 3 tiles"; `flip` makes them mirrored: across
+    /// or up and down). The copies become the chosen group and the last one the brush. Returns the copies' keys.
+    pub fn duplicate_tiles(&mut self, store: &mut Store, keys: &[u32], flip: Option<bool>) -> Vec<u32> {
+        let keys = Self::present(store, keys);
+        if keys.len() < 2 {
+            let one = keys.first().copied().unwrap_or(0);
+            let made = match flip {
+                Some(across) => self.duplicate_flipped(store, one, across),
+                None => self.duplicate_tile(store, one),
+            };
+            return if made == 0 { Vec::new() } else { vec![made] };
+        }
+        self.leave_edit(store);
+        let tail = match flip {
+            None => "",
+            Some(true) => " flipped across",
+            Some(false) => " flipped up and down",
+        };
+        let label = selection::many_label("Duplicate", keys.len(), tail);
+        let (mut made_blobs, mut made) = (Vec::new(), Vec::new());
+        let blobs = store.blobs.clone();
+        store.update(
+            &label,
+            |d| {
+                for k in &keys {
+                    let copy = match flip {
+                        Some(across) => model::duplicate_flipped(d.root(), &blobs, &mut made_blobs, *k, across),
+                        None => model::duplicate_tile(d.root(), &blobs, &mut made_blobs, *k),
+                    };
+                    made.extend(copy);
+                }
+            },
+            UpdateOpts::default(),
+        );
+        apply_made(store, made_blobs);
+        if let Some(last) = made.last().copied() {
+            self.ui.brush = last;
+            let order = self.order(store);
+            self.ui.sel.set(&order, &made, last);
+        }
+        made
+    }
+
+    /// Flips each tile itself, in one undo step ("Flip 3 tiles across"). Returns how many were flipped.
+    pub fn flip_tiles(&mut self, store: &mut Store, keys: &[u32], across: bool) -> usize {
+        let keys = Self::present(store, keys);
+        if keys.len() < 2 {
+            return keys.first().map_or(0, |k| self.flip_tile(store, *k, across) as usize);
+        }
+        self.leave_edit(store);
+        let (mut made_blobs, mut n) = (Vec::new(), 0);
+        let blobs = store.blobs.clone();
+        let label = selection::many_label("Flip", keys.len(), if across { " across" } else { " up and down" });
+        store.update(&label, |d| n = keys.iter().filter(|k| model::flip_tile(d.root(), &blobs, &mut made_blobs, **k, across)).count(), UpdateOpts::default());
+        apply_made(store, made_blobs);
+        n
+    }
+
+    /// Deletes each tile, in one undo step ("Delete 3 tiles"), and says once how many places on maps were emptied. Returns how many went.
+    pub fn delete_tiles(&mut self, store: &mut Store, keys: &[u32]) -> usize {
+        let keys = Self::present(store, keys);
+        if keys.len() < 2 {
+            return keys.first().map_or(0, |k| self.delete_tile(store, *k) as usize);
+        }
+        self.leave_edit(store);
+        let first = tile_index(store.doc(), keys[0]).unwrap_or(0);
+        let mut cleared = 0;
+        store.update(&selection::many_label("Delete", keys.len(), ""), |d| cleared = keys.iter().map(|k| model::delete_tile(d.root(), *k).unwrap_or(0)).sum(), UpdateOpts::default());
+        let left = tiles_of(store.doc());
+        self.ui.brush = if left.is_empty() { 0 } else { f(&left[first.min(left.len() - 1)], "key") as u32 };
+        self.ui.sel.clear();
+        if cleared > 0 {
+            self.say(format!("Deleted {} tiles and cleared the {cleared} place{} they were used. Undo brings it all back.", keys.len(), if cleared == 1 { "" } else { "s" }));
+        }
+        keys.len()
     }
 
     pub fn move_tile(&mut self, store: &mut Store, key: u32, to: i64) -> bool {
