@@ -230,7 +230,7 @@ impl Help {
     /// frame's windows are all drawn.
     pub fn raise(&self, ctx: &Context) {
         if self.open {
-            ctx.move_to_top(egui::LayerId::new(Order::Foreground, Id::unique("help-backdrop")));
+            ctx.move_to_top(egui::LayerId::new(Order::Foreground, Id::unique(("files-backdrop", "help"))));
             ctx.move_to_top(egui::LayerId::new(Order::Foreground, Id::unique("help-window")));
         }
     }
