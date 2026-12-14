@@ -1843,8 +1843,9 @@ impl App {
         let kind = places::Kind::of_layer(crate::app::draw::on_pixel_layer(&self.store.borrow()));
         // Shift and the backtick key are the colour wheel's: once the tool wheel is up it stays up, and it does not open while the colour wheel is.
         let (up, other_up) = (self.wheel.ring.active(), self.colour_wheel.ring.active());
-        let (key, escape, egui_pointer) = ctx.input(|i| (i.key_down(egui::Key::Backtick) && !i.modifiers.ctrl && !i.modifiers.alt && !i.modifiers.mac_cmd && (up || (!i.modifiers.shift && !other_up)), i.key_pressed(egui::Key::Escape), i.pointer.latest_pos()));
-        let key = key && !crate::app::shell::text_box_has_keyboard(ctx);
+        let (keys, escape, egui_pointer) = ctx.input(|i| (crate::app::wheel::Keys { backtick: i.key_down(egui::Key::Backtick), shift: i.modifiers.shift, other_mod: i.modifiers.ctrl || i.modifiers.alt || i.modifiers.mac_cmd, typing: false }, i.key_pressed(egui::Key::Escape), i.pointer.latest_pos()));
+        let keys = crate::app::wheel::Keys { typing: crate::app::shell::text_box_has_keyboard(ctx), ..keys };
+        let key = crate::app::wheel::tool_key(keys, up, other_up);
         let barrel_bit = self.wheel_barrel_bit(fl_pen::buttons::BarrelAction::ToolWheel);
         let open_ok = self.wheel_open_ok();
         let in_hand = self.store.borrow().ui().tool.clone();
@@ -1949,8 +1950,9 @@ impl App {
         use crate::app::wheel::{colours, edit, paint};
         let now = ctx.input(|i| i.time);
         let (up, other_up) = (self.colour_wheel.ring.active(), self.wheel.ring.active());
-        let (key, escape, egui_pointer) = ctx.input(|i| (i.key_down(egui::Key::Backtick) && !i.modifiers.ctrl && !i.modifiers.alt && !i.modifiers.mac_cmd && ((i.modifiers.shift && !other_up) || up), i.key_pressed(egui::Key::Escape), i.pointer.latest_pos()));
-        let key = key && !crate::app::shell::text_box_has_keyboard(ctx);
+        let (keys, escape, egui_pointer) = ctx.input(|i| (crate::app::wheel::Keys { backtick: i.key_down(egui::Key::Backtick), shift: i.modifiers.shift, other_mod: i.modifiers.ctrl || i.modifiers.alt || i.modifiers.mac_cmd, typing: false }, i.key_pressed(egui::Key::Escape), i.pointer.latest_pos()));
+        let keys = crate::app::wheel::Keys { typing: crate::app::shell::text_box_has_keyboard(ctx), ..keys };
+        let key = crate::app::wheel::colour_key(keys, up, other_up);
         let barrel_bit = self.wheel_barrel_bit(fl_pen::buttons::BarrelAction::ColourWheel);
         let open_ok = self.wheel_open_ok();
         // The colour in hand starts out chosen, so a let-go that never moved keeps it.
@@ -2008,7 +2010,34 @@ impl App {
         }
         self.wheel.carrying = carry.as_ref().is_some_and(|p| matches!(p, edit::Payload::Tool(_)));
         self.colour_wheel.carrying = carry.as_ref().is_some_and(|p| matches!(p, edit::Payload::Colour(_)));
-        let Some(p) = edit::take_dropped(ctx) else { return };
+        let dropped = edit::take_dropped(ctx);
+        // A colour carried to the open colour wheel blooms into a blob that previews the place it is over, and springs into the one it
+        // is dropped on (or shrinks away).
+        let ring_at = self.colour_wheel.ring.centre();
+        let drop_slot = |c: Option<egui::Pos2>| c.zip(pointer).and_then(|(c, q)| edit::slot_under(c, q));
+        let hex_colour = |p: &edit::Payload| match p {
+            edit::Payload::Colour(h) => colours::colour32(h),
+            edit::Payload::Tool(_) => None,
+        };
+        let calm = self.shell.prefs.reduce_motion;
+        let now = ctx.input(|i| i.time);
+        let frame = crate::app::wheel::bloop::Frame {
+            carrying: carry.as_ref().and_then(hex_colour),
+            ring: ring_at,
+            pointer,
+            dropped: dropped.as_ref().and_then(hex_colour).map(|c| (c, drop_slot(ring_at))),
+            now,
+            calm,
+        };
+        self.colour_wheel.bloop.step(&frame);
+        if let (true, Some(c)) = (self.colour_wheel.bloop.animating(), ring_at.or(self.colour_wheel.bye.map(|b| b.centre))) {
+            let b = self.colour_wheel.bloop;
+            if let Some(v) = b.view(c, pointer, now, calm) {
+                crate::app::wheel::bloop::paint_bloop(ctx, &v, b.colour, self.shell.palette());
+                ctx.request_repaint();
+            }
+        }
+        let Some(p) = dropped else { return };
         let colour = matches!(p, edit::Payload::Colour(_));
         let ring = if colour { &self.colour_wheel.ring } else { &self.wheel.ring };
         let Some(slot) = ring.centre().zip(pointer).and_then(|(c, q)| edit::slot_under(c, q)) else { return };
