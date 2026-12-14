@@ -42,6 +42,8 @@ pub struct Frame<'a> {
     pub open_ok: &'a dyn Fn(Pos2) -> bool,
     /// The kind of layer in hand.
     pub kind: Kind,
+    /// The tool in hand (its name, like `brush`; empty when none): if it is on the ring it starts out chosen and shown as in hand.
+    pub tool: &'a str,
     pub now: f64,
 }
 
@@ -69,6 +71,15 @@ pub struct Bye {
     pub since: f64,
     pub picked: Option<usize>,
     pub at: f64,
+}
+
+/// The place on the ring the tool in hand sits on, if it is on it.
+pub fn place_of_tool(prefs: &Prefs, kind: Kind, tool: &str) -> Option<usize> {
+    if tool.is_empty() {
+        return None;
+    }
+    let id = format!("tools.{tool}");
+    prefs.slots(kind).iter().take(ring::SLOTS).position(|s| s.as_deref() == Some(id.as_str()))
 }
 
 impl Wheel {
@@ -103,7 +114,7 @@ impl Wheel {
         // A stroke going (the tip is down) is never interrupted.
         let may_open = pointer.filter(|p| !self.touching && f.view.contains(*p) && (f.open_ok)(*p));
         let ask = self.ask.replace(false) && !f.key;
-        let input = Input { key: f.key, barrel: self.barrel, ask, pointer, tip_pressed: pressed, tip_released: released, escape: f.escape, now: f.now, may_open, view: f.view };
+        let input = Input { key: f.key, barrel: self.barrel, ask, pointer, tip_pressed: pressed, tip_released: released, escape: f.escape, now: f.now, may_open, view: f.view, in_hand: place_of_tool(&self.prefs, f.kind, f.tool) };
         let was = self.ring.centre().zip(self.ring.since());
         let done = self.ring.update(&input);
         self.just_closed = done != Done::Nothing;
@@ -136,7 +147,7 @@ mod tests {
         RawPen { pos: Some([x, y]), touching, buttons, in_range: true, ..Default::default() }
     }
     fn frame<'a>(samples: &'a [RawPen], key: bool, barrel_bit: u32, now: f64, ok: &'a dyn Fn(Pos2) -> bool) -> Frame<'a> {
-        Frame { samples, egui_pointer: None, key, escape: false, barrel_bit, view: view(), open_ok: ok, kind: Kind::Vector, now }
+        Frame { samples, egui_pointer: None, key, escape: false, barrel_bit, view: view(), open_ok: ok, kind: Kind::Vector, tool: "", now }
     }
 
     #[test]
@@ -273,5 +284,67 @@ mod tests {
         f.escape = true;
         w.update(&f);
         assert_eq!(w.bye.map(|b| b.picked), Some(None));
+    }
+
+    fn with_tool<'a>(mut f: Frame<'a>, tool: &'a str) -> Frame<'a> {
+        f.tool = tool;
+        f
+    }
+
+    #[test]
+    fn the_tool_in_hand_is_found_on_the_ring_by_its_place() {
+        let p = Prefs::default();
+        // The vector set starts with the brush, at the top.
+        assert_eq!(place_of_tool(&p, Kind::Vector, "brush"), Some(0));
+        assert_eq!(place_of_tool(&p, Kind::Vector, "no-such-tool"), None);
+        assert_eq!(place_of_tool(&p, Kind::Vector, ""), None);
+        let mut p = Prefs::default();
+        p.vector[0] = None;
+        assert_eq!(place_of_tool(&p, Kind::Vector, "brush"), None, "taken off the ring");
+    }
+
+    #[test]
+    fn the_tool_in_hand_starts_chosen_and_a_let_go_that_never_moved_keeps_it() {
+        let mut w = Wheel::new(Prefs::default());
+        let ok = |_: Pos2| true;
+        let s = [sample(500.0, 350.0, false, 0)];
+        w.update(&with_tool(frame(&s, true, 0, 1.0, &ok), "brush"));
+        assert_eq!(w.ring.pointing(Some(Pos2::new(500.0, 350.0))), Some(0), "the brush place is the one aimed at");
+        // Held a good while without moving, then let go: the brush is the pick (so nothing changes).
+        w.update(&with_tool(frame(&s, true, 0, 1.8, &ok), "brush"));
+        assert_eq!(w.update(&with_tool(frame(&s, false, 0, 2.0, &ok), "brush")).as_deref(), Some("tools.brush"));
+        assert!(!w.ring.active());
+    }
+
+    #[test]
+    fn aiming_elsewhere_beats_the_tool_in_hand_and_a_tool_off_the_ring_changes_nothing() {
+        let ok = |_: Pos2| true;
+        let s = [sample(500.0, 350.0, false, 0)];
+        let right = [sample(560.0, 352.0, false, 0)];
+        let mut w = Wheel::new(Prefs::default());
+        w.update(&with_tool(frame(&s, true, 0, 1.0, &ok), "brush"));
+        w.update(&with_tool(frame(&right, true, 0, 1.4, &ok), "brush"));
+        assert_eq!(w.update(&with_tool(frame(&right, false, 0, 1.5, &ok), "brush")).as_deref(), Some(places::BIGGER));
+        // A tool that is not on the ring: nothing is chosen, as before.
+        let mut w = Wheel::new(Prefs::default());
+        w.update(&with_tool(frame(&s, true, 0, 1.0, &ok), "no-such-tool"));
+        assert_eq!(w.ring.pointing(Some(Pos2::new(500.0, 350.0))), None);
+        w.update(&with_tool(frame(&s, true, 0, 1.8, &ok), "no-such-tool"));
+        assert_eq!(w.update(&with_tool(frame(&s, false, 0, 2.0, &ok), "no-such-tool")), None);
+    }
+
+    #[test]
+    fn a_tap_still_leaves_it_open_with_the_tool_in_hand_chosen_and_a_click_keeps_it() {
+        let mut w = Wheel::new(Prefs::default());
+        let ok = |_: Pos2| true;
+        let s = [sample(500.0, 350.0, false, 0)];
+        w.update(&with_tool(frame(&s, true, 0, 1.0, &ok), "brush"));
+        assert_eq!(w.update(&with_tool(frame(&s, false, 0, 1.1, &ok), "brush")), None);
+        assert!(w.ring.active() && w.ring.sticky(), "a tap leaves it open");
+        assert_eq!(w.ring.pointing(Some(Pos2::new(500.0, 350.0))), Some(0));
+        // Aim at Smaller and back to the middle: the brush is no longer the choice.
+        w.update(&with_tool(frame(&[sample(350.0, 350.0, false, 0)], false, 0, 1.5, &ok), "brush"));
+        assert_eq!(w.ring.pointing(Some(Pos2::new(350.0, 350.0))), Some(9));
+        assert_eq!(w.ring.pointing(Some(Pos2::new(500.0, 350.0))), None);
     }
 }

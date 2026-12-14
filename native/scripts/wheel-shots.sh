@@ -5,6 +5,7 @@
 #   native/scripts/wheel-shots.sh <still|pick|clip> <dark|light> <out.png|out.mp4>
 # Env: DOC (a .frameling to open), HOVER="dx dy" (where the pointer flicks, in pixels from where it opened), CALM=1 (Reduce motion on),
 #      SLOW=6 (a debug build runs the wheel's motion six times slower, to film or judge it; the waits stretch to match),
+#      AIM2="-70 50" (mode clip: where the second flick goes, from where it opened),
 #      OPEN_WAIT=0.1 (mode "opening": a picture that long after the key goes down, real seconds, key still held),
 #      PICK_WAIT=0.1 (mode "pick": a picture that long after the let-go, real seconds).
 set -u
@@ -41,6 +42,7 @@ if [ "$mode" = clip ]; then
   sleep 0.8
 fi
 set -- $HOVER; HX=$1; HY=$2
+set -- ${AIM2:-"-70 50"}; AX=$1; AY=$2
 xdotool keydown grave
 if [ "$mode" = opening ]; then
   sleep ${OPEN_WAIT:-0.1}
@@ -65,7 +67,7 @@ elif [ "$mode" = still ]; then
 else
   sleep 0.6
   # A second flick, to another place, so the swell is seen moving on.
-  for i in 1 2 3 4 5 6; do xdotool mousemove $((CX + HX - (HX + 70) * i / 6)) $((CY + HY + (50 - HY) * i / 6)); sleep 0.03; done
+  for i in 1 2 3 4 5 6; do xdotool mousemove $((CX + HX + (AX - HX) * i / 6)) $((CY + HY + (AY - HY) * i / 6)); sleep 0.03; done
   sleep 0.7
   xdotool keyup grave; sleep $(awk "BEGIN{print 0.7+$mw}")
   kill -INT $rec 2>/dev/null; wait $rec 2>/dev/null

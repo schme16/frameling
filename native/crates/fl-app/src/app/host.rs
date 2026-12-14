@@ -1777,10 +1777,12 @@ impl App {
         let barrel_bit = if pen.barrel1 == fl_pen::buttons::BarrelAction::ToolWheel { first } else if pen.barrel2 == fl_pen::buttons::BarrelAction::ToolWheel { second } else { 0 };
         let gate = self.pen.gate.as_ref().map(|g| (g.rect, g.ctx.clone()));
         let open_ok = move |p: egui::Pos2| gate.as_ref().is_none_or(|(r, c)| r.contains(p) && c.layer_id_at(p).is_none_or(|l| l.order == egui::Order::Background));
-        let frame = crate::app::wheel::Frame { samples: &self.pen.frame().raw, egui_pointer, key, escape, barrel_bit, view: rect, open_ok: &open_ok, kind, now };
+        let in_hand = self.store.borrow().ui().tool.clone();
+        let frame = crate::app::wheel::Frame { samples: &self.pen.frame().raw, egui_pointer, key, escape, barrel_bit, view: rect, open_ok: &open_ok, kind, tool: &in_hand, now };
         let picked = self.wheel.update(&frame);
         self.pen.suppress = self.wheel.busy();
-        if let Some(id) = picked {
+        // Letting go on the tool already in hand (it starts out chosen) changes nothing, so it runs nothing.
+        if let Some(id) = picked.filter(|id| id.strip_prefix("tools.") != Some(in_hand.as_str())) {
             self.wheel_pick(&id);
         }
         let (pal, look, calm) = (self.shell.palette().clone(), self.shell.look(), self.shell.prefs.reduce_motion);

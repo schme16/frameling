@@ -1,6 +1,6 @@
 Swap tools without going anywhere. Hold the **backtick** key (the one under Esc, left of 1), or a button on your pen, and a ring of twelve places opens round your pointer.
 
-**Flick.** Move toward the place you want and let go of the key. That's it. Only the direction counts, never how far, so it's a flick of the wrist, not careful aiming. The place you're heading for lights up with a honey edge and its round outline wiggles, the wiggly circle in the middle shows its name, and a line under the ring says what it will do. The tool you have in hand is the one in your accent colour, with its line running to the middle. Pick another and it flies over the middle and takes its place.
+**Flick.** Move toward the place you want and let go of the key. That's it. Only the direction counts, never how far. The place you're heading for lights up with a honey edge and its round outline wiggles, the wiggly circle in the middle shows its name, and a line under the ring says what it will do. The tool you have in hand starts out chosen, in your accent colour, so letting go without moving keeps it. Pick another and it flies over the middle and takes its place.
 
 **Tap.** Tap the key quickly without moving and the ring stays open. Aim at a place and click it. Press **Esc**, or click the middle, to put it away.
 
