@@ -116,12 +116,13 @@ pub fn convert_selected(store: &mut Store, kinds: &fl_doc::pose::Kinds) -> Strin
     let posed: Vec<Value> = layer
         .and_then(|l| fl_doc::pose::pose_at(kinds, store.doc(), &l, frame, 0).map(|p| list(&p, "shapes").to_vec()))
         .unwrap_or_default();
-    let mut fills: Vec<(String, Value)> = Vec::new();
+    let mut fills: Vec<(String, Vec<Value>)> = Vec::new();
     for t in &texts {
         let id = s(t, "id").unwrap_or("");
         let shown = posed.iter().find(|v| s(v, "id") == Some(id)).filter(|v| s(v, "type") == Some("text")).unwrap_or(t);
-        if let Some(f) = fl_text::convert::text_to_fill(shown, &uid("sh")) {
-            fills.push((id.to_string(), f));
+        let made = fl_text::convert::text_to_shapes(shown, &mut |p| uid(p));
+        if !made.is_empty() {
+            fills.push((id.to_string(), made));
         }
     }
     if fills.is_empty() {
@@ -129,14 +130,17 @@ pub fn convert_selected(store: &mut Store, kinds: &fl_doc::pose::Kinds) -> Strin
     }
     let n = fills.len();
     let label = if n == 1 { "Convert text to shapes".to_string() } else { format!("Convert {n} texts to shapes") };
-    let new_ids: Vec<String> = fills.iter().filter_map(|(_, f)| s(f, "id").map(String::from)).collect();
+    let new_ids: Vec<String> = fills.iter().flat_map(|(_, f)| f.iter().filter_map(|x| s(x, "id").map(String::from))).collect();
     store.update(
         &label,
         |d| {
             if let Some(Value::Array(shapes)) = d.at(&path!["drawings", &did, "shapes"]) {
-                for sh in shapes.iter_mut() {
-                    if let Some((_, f)) = fills.iter().find(|(id, _)| Some(id.as_str()) == s(sh, "id")) {
-                        *sh = f.clone();
+                // An outlined text becomes two shapes in its place: the outline under, the letters on top.
+                let old = std::mem::take(shapes);
+                for sh in old {
+                    match fills.iter().find(|(id, _)| Some(id.as_str()) == s(&sh, "id")) {
+                        Some((_, made)) => shapes.extend(made.iter().cloned()),
+                        None => shapes.push(sh),
                     }
                 }
             }

@@ -18,6 +18,6 @@ Text is a shape like any other: move it, stretch it, turn it and flip it with th
 
 ## Convert to shapes
 
-**Convert to shapes** in the Text panel (or Ctrl+Shift+O) turns the text into ordinary filled shapes (outlines). Now you can reshape the letters, merge them with drawings, or fill them with the paint bucket. They can't be typed into afterwards, so keep a copy if you might change the words.
+**Convert to shapes** in the Text panel (or Ctrl+Shift+O) turns the text into ordinary filled shapes (outlines). Now you can reshape the letters, merge them with drawings, or fill them with the paint bucket. Text with an outline comes out as two shapes grouped together: the letters, and the outline as a line round them, so colour B still changes it. They can't be typed into afterwards, so keep a copy if you might change the words.
 
 Want the letters to move one by one? See [Text animations](help:text-animators).
