@@ -14943,8 +14943,37 @@
   "id": "tiles.duplicate",
   "label": "Duplicate tile",
   "category": "Tiles",
-  "description": "A copy of the tile, to make a variation (grass with flowers, a cracked wall).",
+  "description": "A copy of the tile, to make a variation (grass with flowers, a cracked wall). With several tiles chosen, a copy of each.",
   "help": "tileset",
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "tiles.selectAll",
+  "label": "Choose all tiles",
+  "category": "Tiles",
+  "description": "Chooses every tile in the tileset, so Duplicate, Flip and Delete work on all of them at once.",
+  "help": "tileset",
+  "keywords": [
+   "select all tiles",
+   "choose every tile",
+   "multiple tiles"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "tiles.selectNone",
+  "label": "Choose one tile only",
+  "category": "Tiles",
+  "description": "Goes back to the one tile you paint with, after choosing several.",
+  "help": "tileset",
+  "keywords": [
+   "deselect tiles",
+   "clear tile selection"
+  ],
   "hasEnabled": true,
   "hasReason": false,
   "hasChecked": false
@@ -14953,7 +14982,7 @@
   "id": "tiles.delete",
   "label": "Delete tile",
   "category": "Tiles",
-  "description": "Removes the tile. Places in your maps that used it become empty (Undo brings them back).",
+  "description": "Removes the tile. Places in your maps that used it become empty (Undo brings them back). With several tiles chosen, removes them all.",
   "help": "tileset",
   "hasEnabled": true,
   "hasReason": false,

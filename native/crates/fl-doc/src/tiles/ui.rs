@@ -40,6 +40,8 @@ pub struct TileUi {
     pub shape_mode: ShapeMode,
     /// Show every tile's collision shapes over the tile map while painting.
     pub show_shapes: bool,
+    /// The tiles chosen together in the Tileset panel, for the actions that work on many.
+    pub sel: super::selection::TileSel,
 }
 
 /// The grid start handle is shown and grabs clicks only with Alt held or while the grid form is open.

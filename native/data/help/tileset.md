@@ -16,6 +16,8 @@ Undo works while you draw the tile, and the whole visit counts as one step after
 - **Double-click** it (or press **Enter**) to draw it.
 - **Drag** tiles to put them in a different order. Maps don't change.
 - **Double-click the name** (or press **F2**) to rename it.
+- **Ctrl+click** (**Cmd** on a Mac) adds a tile to your choice, or takes it away again. **Shift+click** chooses everything from the last tile you clicked to this one. A plain click goes back to one tile, and so does **Esc**, or a click on bare space. You still paint with the one you clicked last.
+- With several chosen, the buttons for **Duplicate** and **Delete** do all of them, and **right-click** one of them for a menu of what makes sense for many: **Duplicate**, **Duplicate flipped**, **Flip** and **Delete**. Each is one Undo step. **Choose all tiles** in the palette (Ctrl+K) picks the lot.
 - **Right-click** it for more: **Duplicate**, **Duplicate flipped across** or **up and down** (a mirrored copy, the original stays as it is), and **Move earlier** or **later in the set**, and **Flip across** or **Flip up and down**, which flip the tile itself, so every place it's used on a map flips too. Its blocking shapes and terrain edges flip with it.
 - The buttons along the top: new, duplicate, draw, delete, [tile mode](help:tile-mode), and the **tile size** (16 × 16 to begin with). Changing the size crops or pads every tile from its top-left corner. The same form has **Grid starts at x, y**, see [Where the tile grid starts](help:tile-grid).
 

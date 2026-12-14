@@ -21,11 +21,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 /// Every tile command the native app answers (the tile mode toggle is the view's, `tiles.export` the export dialog's).
-pub const IDS: [&str; 31] = [
+pub const IDS: [&str; 33] = [
     "tiles.addLayer", "tiles.gridStart", "tiles.new", "tiles.newAndDraw", "tiles.edit", "tiles.done", "tiles.duplicate", "tiles.delete", "tiles.flipX", "tiles.flipY", "tiles.rotate", "tiles.nextTile",
     "tiles.prevTile", "tiles.solid", "tiles.drawBox", "tiles.drawShape", "tiles.clearShapes", "tiles.oneWay", "tiles.showShapes", "tiles.addValue", "tiles.addTerrain", "tiles.makeEdgeTiles",
     "tiles.guessEdges", "tiles.autoEdges", "tiles.coverReplace", "tiles.coverKeep", "tiles.coverAsk", "tiles.coverMine",
-    "tiles.slotsPick", "tiles.slotsReset", "tiles.slotsShare",
+    "tiles.slotsPick", "tiles.slotsReset", "tiles.slotsShare", "tiles.selectAll", "tiles.selectNone",
 ];
 
 /// The four ways a drawing can answer "tiles in the way": its own three, or none (use the person's preference).
@@ -90,7 +90,10 @@ fn step_brush(t: &mut Tiles, st: &mut Store, dir: i64) {
 /// Is the command on right now?
 pub fn enabled(id: &str, t: &Tiles, st: &Store) -> bool {
     match id {
-        "tiles.edit" | "tiles.duplicate" | "tiles.delete" => t.with_root(st, |r| find_tile(r, t.ui.brush).is_some()),
+        "tiles.edit" => t.with_root(st, |r| find_tile(r, t.ui.brush).is_some()),
+        "tiles.duplicate" | "tiles.delete" => !t.targets(st).is_empty(),
+        "tiles.selectAll" => t.order(st).len() >= 2,
+        "tiles.selectNone" => t.ui.sel.is_group(&t.order(st)),
         "tiles.done" => t.editing_key(st) != 0,
         "tiles.flipX" | "tiles.flipY" => on_map(t, st),
         "tiles.rotate" => on_map(t, st) && square(t, st),
@@ -144,14 +147,21 @@ pub fn run(id: &str, t: &mut Tiles, st: &mut Store, choices: &Choices) {
             t.edit_tile(st, b);
         }
         "tiles.done" => t.finish_edit(st),
+        // With several tiles chosen these do all of them, as one undo step.
         "tiles.duplicate" => {
-            let b = t.ui.brush;
-            t.duplicate_tile(st, b);
+            let keys = t.targets(st);
+            t.duplicate_tiles(st, &keys, None);
         }
         "tiles.delete" => {
-            let b = t.ui.brush;
-            t.delete_tile(st, b);
+            let keys = t.targets(st);
+            t.delete_tiles(st, &keys);
         }
+        "tiles.selectAll" => {
+            let order = t.order(st);
+            t.ui.brush = t.ui.sel.select_all(&order, t.ui.brush);
+            show(t);
+        }
+        "tiles.selectNone" => t.ui.sel.clear(),
         "tiles.flipX" => t.ui.flags = mirror_flags(t.ui.flags, true),
         "tiles.flipY" => t.ui.flags = mirror_flags(t.ui.flags, false),
         "tiles.rotate" => t.ui.flags = rotate_flags(t.ui.flags, 1),
@@ -318,6 +328,45 @@ mod tests {
         assert!(st.root_doc().get("tileSlots").is_none());
         st.undo();
         assert!(slots::has_layout(&st.root_doc()));
+    }
+
+    fn with_tiles(n: usize) -> (Tiles, Store, Vec<u32>) {
+        let (mut t, mut st) = (Tiles::default(), store());
+        for _ in 0..n {
+            t.new_tile(&mut st, false);
+        }
+        let keys = t.order(&st);
+        (t, st, keys)
+    }
+
+    #[test]
+    fn duplicate_and_delete_work_on_every_chosen_tile_in_one_step() {
+        let (mut t, mut st, keys) = with_tiles(4);
+        t.ui.sel.set(&keys, &keys[1..3], keys[2]);
+        t.ui.brush = keys[2];
+        go("tiles.duplicate", &mut t, &mut st);
+        assert_eq!(st.undo_label(), Some("Duplicate 2 tiles"));
+        assert_eq!(t.order(&st).len(), 6);
+        let group = t.targets(&st);
+        go("tiles.delete", &mut t, &mut st);
+        assert_eq!(st.undo_label(), Some("Delete 2 tiles"));
+        assert_eq!(t.order(&st).len(), 4);
+        assert!(group.iter().all(|k| !t.order(&st).contains(k)));
+        st.undo();
+        assert_eq!(t.order(&st).len(), 6);
+    }
+
+    #[test]
+    fn select_all_and_none_are_commands() {
+        let (mut t, mut st, keys) = with_tiles(3);
+        assert!(enabled("tiles.selectAll", &t, &st) && !enabled("tiles.selectNone", &t, &st));
+        go("tiles.selectAll", &mut t, &mut st);
+        assert_eq!(t.ui.sel.group(&keys), keys);
+        assert!(enabled("tiles.selectNone", &t, &st));
+        go("tiles.selectNone", &mut t, &mut st);
+        assert!(!t.ui.sel.is_group(&keys));
+        let (t1, st1, _) = with_tiles(1);
+        assert!(!enabled("tiles.selectAll", &t1, &st1));
     }
 
     #[test]
