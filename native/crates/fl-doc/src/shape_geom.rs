@@ -298,12 +298,144 @@ fn stroke_box(sh: &Value) -> ShapeBox {
     }
 }
 
+// ---------------------------------------------------------------- the axes a plain shape was turned along
+
+/// The key a stroke, fill or path keeps its own axes under: `{rotation, skew}` in degrees, the same two numbers a transform keeps (the box
+/// lies along the turn, then the slant). Absent means upright. It is only a hint for the box round the shape: the box is always worked out
+/// from the shape's real points, so a stale hint costs a box at an odd angle, never a wrong box.
+pub const AXES: &str = "axes";
+
+thread_local! {
+    static REMEMBER_AXES: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// Switches the remembering of axes on or off for this thread. Always on in the app; the tests that replay answers recorded before `axes`
+/// existed turn it off, so a turned shape stays upright there and the recorded presses still land where they did.
+pub fn remember_axes(on: bool) {
+    REMEMBER_AXES.with(|c| c.set(on));
+}
+
+/// The turn and slant a shape's axes describe, as a matrix with no size or place, or None when it has none (or unreadable ones).
+pub fn axes_matrix(sh: &Value) -> Option<Matrix> {
+    let a = sh.get(AXES)?;
+    let (r, k) = (jv::f_or(a, "rotation", 0.0), jv::f_or(a, "skew", 0.0));
+    if !r.is_finite() || !k.is_finite() || k.abs() >= 89.0 {
+        return None;
+    }
+    let m = transform_matrix(&json_t(r, k), (0.0, 0.0));
+    ((m[0] * m[3] - m[1] * m[2]).abs() > 1e-9).then_some(m)
+}
+
+fn json_t(rotation: f64, skew: f64) -> Value {
+    obj(vec![("x", num(0.0)), ("y", num(0.0)), ("scaleX", num(1.0)), ("scaleY", num(1.0)), ("rotation", num(rotation)), ("skew", num(skew))])
+}
+
+/// The axes (rotation, skew in degrees) of a turn and slant matrix, with the way round of a pair of square axes tidied: a turn of a quarter
+/// or a half is the same box, so square axes keep to within 45 degrees of upright. None when the axes are upright.
+pub fn axes_of(m: &Matrix) -> Option<(f64, f64)> {
+    let det = m[0] * m[3] - m[1] * m[2];
+    if !det.is_finite() || det.abs() < 1e-12 {
+        return None;
+    }
+    let t = decompose(&[m[0], m[1], m[2], m[3], 0.0, 0.0], (0.0, 0.0));
+    let (mut r, k) = (f(&t, "rotation"), f(&t, "skew"));
+    if k.abs() < 1e-6 {
+        r -= (r / 90.0).round() * 90.0;
+    }
+    let tidy = |v: f64| if v.abs() < 1e-6 { 0.0 } else { v };
+    let (r, k) = (tidy(r), tidy(k));
+    (r != 0.0 || k != 0.0).then_some((r, k))
+}
+
+/// Sets or clears the axes on a shape.
+pub fn set_axes(sh: &mut Value, axes: Option<(f64, f64)>) {
+    let Some(o) = sh.as_object_mut() else { return };
+    match axes {
+        Some((r, k)) => {
+            o.insert(AXES.into(), obj(vec![("rotation", num(r)), ("skew", num(k))]));
+        }
+        None => {
+            o.remove(AXES);
+        }
+    }
+}
+
+/// A shape with its axes forgotten (its points were edited, so it is no longer the shape that was turned).
+pub fn without_axes(sh: &Value) -> Value {
+    let mut out = sh.clone();
+    set_axes(&mut out, None);
+    out
+}
+
+/// What the axes become when the shape is taken through `m`: the old axes carried by the matrix's turn and slant and stretch. A shape that was
+/// upright and is only slid or scaled the same both ways stays upright.
+fn carry_axes(before: &Value, after: &mut Value, m: &Matrix) {
+    if !REMEMBER_AXES.with(|c| c.get()) {
+        return;
+    }
+    let old = before.get(AXES).is_some();
+    if !old && m[1] == 0.0 && m[2] == 0.0 && m[0].is_finite() && m[0] == m[3] {
+        return;
+    }
+    let l = axes_matrix(before).unwrap_or([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+    let next = multiply(&[m[0], m[1], m[2], m[3], 0.0, 0.0], &l);
+    set_axes(after, axes_of(&next));
+}
+
+thread_local! {
+    /// A turned stroke's box along its axes, by what it was worked out from (as `STROKE_BOXES` does for the upright one).
+    static STROKE_TURNED_BOXES: std::cell::RefCell<std::collections::HashMap<u128, ShapeBox>> = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// A plain shape's box in the space of its axes (`inv` takes the page to it), with line width and brush size reaching round it.
+fn box_along(sh: &Value, inv: &Matrix) -> Option<ShapeBox> {
+    let map = |p: &Pt| apply(inv, p.0, p.1);
+    match s(sh, "type") {
+        Some("stroke") => {
+            let key = stroke_key(sh);
+            if let Some(b) = STROKE_TURNED_BOXES.with(|c| c.borrow().get(&key).copied()) {
+                return Some(b);
+            }
+            let outline: Vec<Pt> = typed_stroke(sh).map(|t| fl_geom::outline::stroke_outline_whole(&t).iter().map(|p| (p[0], p[1])).collect()).unwrap_or_default();
+            let b = if outline.is_empty() {
+                let pts: Vec<Pt> = list(sh, "points").iter().map(pt_of).collect();
+                inflate_rect(&bounds_of_points(&pts.iter().map(map).collect::<Vec<_>>())?, f(&sh["brush"], "size") / 2.0)
+            } else {
+                bounds_of_points(&outline.iter().map(map).collect::<Vec<_>>())?
+            };
+            STROKE_TURNED_BOXES.with(|c| {
+                let mut c = c.borrow_mut();
+                if c.len() > 100_000 {
+                    c.clear();
+                }
+                c.insert(key, b);
+            });
+            Some(b)
+        }
+        Some("fill" | "path") => {
+            let mut b = bounds_of_points(&rings(sh).iter().map(map).collect::<Vec<_>>())?;
+            if s(sh, "type") == Some("path") {
+                if let Some(st) = sh.get("stroke").filter(|st| jv::truthy(Some(st))) {
+                    b = inflate_rect(&b, f(st, "width") / 2.0);
+                }
+            }
+            Some(b)
+        }
+        _ => None,
+    }
+}
+
 // ---------------------------------------------------------------- a box at the shape's own angle
 
 /// A shape's own box and the matrix that puts it on the page, for the shapes that sit by a transform of their own (text, particles, symbol
-/// instances). The box round one of these can lie at its angle. None for strokes, fills and paths (their points are the picture, so they
-/// have no angle of their own), and for an empty or unreadable one.
+/// instances) and for strokes, fills and paths that remember the axes they were turned along (`AXES`). The box round one of these can lie
+/// at its angle. None for a plain upright one, and for an empty or unreadable one.
 pub fn own_box(doc: &Value, kinds: &ShapeKinds, sh: &Value) -> Option<(ShapeBox, Matrix)> {
+    if matches!(s(sh, "type"), Some("stroke" | "fill" | "path")) {
+        let m = axes_matrix(sh)?;
+        let b = box_along(sh, &crate::symbols::invert(&m))?;
+        return [b.x, b.y, b.w, b.h].iter().all(|v| v.is_finite()).then_some((b, m));
+    }
     let (b, m) = if s(sh, "type") == Some("instance") {
         let sid = s(sh, "symbolId").unwrap_or("");
         let c = symbol_content(doc, sid)?;
@@ -424,8 +556,23 @@ pub fn map_gradient(g: &Value, m: &Matrix) -> Value {
     obj(vec![("kind", g.get("kind").cloned().unwrap_or(Value::Null)), ("stops", Value::Array(list(g, "stops").to_vec())), ("from", p("from")), ("to", p("to"))])
 }
 
-/// `transformShape`: a new shape moved about by the matrix (same id). Widths and brush sizes scale with it.
+/// `transformShape`: a new shape moved about by the matrix (same id). Widths and brush sizes scale with it. The axes a plain shape remembers
+/// are left as they were (see `transform_shape_turning` for the one that carries them): posing and repeats take their copies through here.
 pub fn transform_shape(doc: &Value, kinds: &ShapeKinds, sh: &Value, m: &Matrix) -> Value {
+    transform_shape_points(doc, kinds, sh, m)
+}
+
+/// `transform_shape` for a shape the person is turning, slanting, stretching or flipping: a stroke, fill or path also carries its own axes
+/// (see `carry_axes`) so the box round it stays along the way it was turned.
+pub fn transform_shape_turning(doc: &Value, kinds: &ShapeKinds, sh: &Value, m: &Matrix) -> Value {
+    let mut out = transform_shape_points(doc, kinds, sh, m);
+    if matches!(s(sh, "type"), Some("stroke" | "fill" | "path")) {
+        carry_axes(sh, &mut out, m);
+    }
+    out
+}
+
+fn transform_shape_points(doc: &Value, kinds: &ShapeKinds, sh: &Value, m: &Matrix) -> Value {
     let ty = s(sh, "type");
     if ty == Some("instance") {
         return transform_instance(doc, sh, m);

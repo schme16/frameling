@@ -364,6 +364,7 @@ impl<'a> Ctx<'a> {
                                     clean_gradients(&mut c);
                                     clean_origin(&mut c);
                                     clean_line_style(&mut c);
+                                    clean_axes(&mut c);
                                     Some(c)
                                 }
                             };

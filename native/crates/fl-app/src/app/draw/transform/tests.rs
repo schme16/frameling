@@ -394,6 +394,8 @@ mod scenes {
 
     #[test]
     fn whole_sessions_end_in_todays_documents_and_pixels() {
+        // The recorded answers predate `axes`: turned shapes stay upright here, as they were when these were recorded.
+        fl_doc::shape_geom::remember_axes(false);
         let scenes = scenes();
         assert!(scenes.len() > 15, "{} scenes", scenes.len());
         for sc in &scenes {

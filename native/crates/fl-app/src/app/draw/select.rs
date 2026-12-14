@@ -165,6 +165,9 @@ pub struct SelectState {
     ahead: Option<(PickedKey, Rc<std::collections::HashSet<String>>, u64)>,
     /// Frames since a pointer was last down: the preparing for a press waits a frame or two so the frame of a release stays small.
     quiet: u8,
+    /// The turned box of the picked shapes, kept for the same selection (the pointer asks on every move, and working a turned shape's box
+    /// out from its points is real work).
+    turned: std::cell::RefCell<Option<(PickedKey, Option<Turned>)>>,
 }
 
 /// What a picked list was made for: the drawing as it stood, which one, the selection and its picked points.
@@ -217,6 +220,21 @@ fn handle_box(b: ShapeBox, parts: &PartMap, zoom: f64) -> ShapeBox {
         b
     } else {
         inflate_rect(&b, 16.0 / zoom)
+    }
+}
+
+impl Draw {
+    /// The box along the picked shapes' own turn, kept while the selection is what it was.
+    fn turned_of<'a>(&self, store: &fl_doc::store::Store, did: &str, selection: &[String], shapes: impl IntoIterator<Item = &'a Value>) -> Option<Turned> {
+        let key: PickedKey = (store.doc_version, store.loads, did.to_string(), selection.to_vec(), PartMap::new());
+        if let Some((k, t)) = &*self.sel.turned.borrow() {
+            if *k == key {
+                return *t;
+            }
+        }
+        let t = Turned::of(store.doc(), &self.kinds, shapes);
+        *self.sel.turned.borrow_mut() = Some((key, t));
+        t
     }
 }
 
@@ -401,7 +419,7 @@ impl Draw {
             corner_pulls: RefCell::new([None, None]),
         };
         // Items turned by a transform of their own (turned text, symbols) have the box along their own sides.
-        let turned = if parts.is_empty() && cut.is_none() { Turned::of(cx.store.doc(), &self.kinds, originals.iter()) } else { None };
+        let turned = if parts.is_empty() && cut.is_none() { self.turned_of(cx.store, &did, &selection, originals.iter()) } else { None };
         if let (Some(b), Some(t)) = (bounds, turned) {
             if let Some(h) = t.hit(e.x, e.y, zoom) {
                 let mut g = base(Some(b), originals);
@@ -1019,7 +1037,7 @@ impl Draw {
         let cut = self.pending_cut(cx.store).map(|c| c.lifted.clone());
         let sel = cut.clone().unwrap_or_else(|| selected_on(&d, &selection));
         let parts = if cut.is_some() { PartMap::new() } else { self.sel.current_parts(&did, &selection) };
-        let turned = if parts.is_empty() && cut.is_none() { Turned::of(cx.store.doc(), &self.kinds, sel.iter()) } else { None };
+        let turned = if parts.is_empty() && cut.is_none() { self.turned_of(cx.store, &did, &selection, sel.iter()) } else { None };
         if let Some(t) = turned {
             use super::transform::maths::Handle as BH;
             let f = t.frame();
