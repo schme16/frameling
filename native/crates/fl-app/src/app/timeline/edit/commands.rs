@@ -449,6 +449,18 @@ pub fn register(table: &mut CommandTable, store: &Sto, panel: &Pan, hubp: &Rc<Hu
         );
     }
 
+    // ---- the Layer window: name, see-through, blend and effects of the layer you are on
+    {
+        let (st, hub) = (store.clone(), hubp.clone());
+        add("layers.settings", Handler::new(move || {
+            let Ok(s) = st.try_borrow() else { return };
+            if let Some(id) = active(&s).map(|l| id_of(l).to_string()) {
+                hub.open_layer_window(&id);
+            }
+        })
+        .enabled(on(store, |s| active(s).is_some())));
+    }
+
     // ---- clipping, masks and folders
     {
         let (st, hub) = (store.clone(), hubp.clone());

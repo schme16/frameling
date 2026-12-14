@@ -59,11 +59,13 @@ pub struct Hub {
     commands: RefCell<Vec<String>>,
     /// Panels a menu item wants brought forward.
     shows: RefCell<Vec<String>>,
+    /// Layers whose settings window was asked for (the host opens it between frames).
+    layer_windows: RefCell<Vec<String>>,
 }
 
 impl Hub {
     pub fn new(choices: Choices, asks: Queue) -> Rc<Hub> {
-        Rc::new(Hub { choices, asks, pending: RefCell::new(Vec::new()), clip: RefCell::new(None), solo: RefCell::new(SoloMemory::default()), wants: RefCell::new(Wants::default()), commands: RefCell::new(Vec::new()), shows: RefCell::new(Vec::new()) })
+        Rc::new(Hub { choices, asks, pending: RefCell::new(Vec::new()), clip: RefCell::new(None), solo: RefCell::new(SoloMemory::default()), wants: RefCell::new(Wants::default()), commands: RefCell::new(Vec::new()), shows: RefCell::new(Vec::new()), layer_windows: RefCell::new(Vec::new()) })
     }
 
     /// The behaviours the edit code reads, from the remembered answers as they are now.
@@ -108,6 +110,16 @@ impl Hub {
     /// Asks for a panel to be brought forward (the host does it between frames).
     pub fn show_panel(&self, id: &str) {
         self.shows.borrow_mut().push(id.to_string());
+    }
+
+    /// Asks for the Layer window (name, see-through, blend and effects) of a layer; the host opens it between frames.
+    pub fn open_layer_window(&self, id: &str) {
+        self.layer_windows.borrow_mut().push(id.to_string());
+    }
+
+    /// The layers whose window was asked for since last time.
+    pub fn take_layer_windows(&self) -> Vec<String> {
+        std::mem::take(&mut *self.layer_windows.borrow_mut())
     }
 
     /// The panels asked for since last time.

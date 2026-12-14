@@ -45,6 +45,7 @@ ENTRIES = [
     P("sound", doc="lip-sync", run=["audio.import"], ws="animate", crop="timeline"),
     C("lip-sync", [("wait", 3.0)], doc="lip-sync", run=["view.panel.lipsync"], ws="animate"),
     C("effects", [("wait", 3.0)], doc="bouncing-ball", run=["view.panel.effects", "effects.add.glow"], ws="animate", crop="right"),
+    P("layer-settings", doc="bouncing-ball", run=["effects.add.glow", "effects.add.outline", "layers.settings"], ws="animate"),
     P("shape-effects", run=["view.panel.effects"], ws="animate", crop="right"),
     P("finishing-effects", run=["view.panel.effects", "effects.add.blur"], ws="animate", crop="right"),
     P("blend-modes", run=["view.panel.effects", "effects.blend.multiply"], ws="animate", crop="right"),

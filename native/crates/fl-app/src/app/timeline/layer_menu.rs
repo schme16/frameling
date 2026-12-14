@@ -128,11 +128,27 @@ fn opacity_slider(l: &Value) -> Entry {
     })
 }
 
+/// The effects of a layer as rows with a tick for each one that is on: a click turns it on or off for this layer. Then the Layer window.
+fn effect_items(l: &Value) -> Vec<Entry> {
+    use crate::app::effects::menu::{self, State};
+    let id = s_or_empty(l, "id").to_string();
+    let mut out = vec![Entry::Heading(menu::heading(l))];
+    for (info, state) in menu::rows(l) {
+        let (a, kind) = (id.clone(), info.kind);
+        let label = if state == State::Paused { format!("{} (off for now)", info.label) } else { info.label.to_string() };
+        out.push(Entry::Item(Item::new(label, move |store, hub| menu::toggle(store, hub, &a, kind)).checked(state == State::On)));
+    }
+    let a = id;
+    out.push(Entry::Item(Item::new("Edit effects...", move |_, hub| hub.open_layer_window(&a))));
+    out
+}
+
 /// The look entries for a layer's menu (`lookMenu`): effects and blend, clipping, masks and folders.
 fn look_items(doc: &Value, l: &Value) -> Vec<Entry> {
     let id = s_or_empty(l, "id").to_string();
     let is_mask = has(l, "mask");
     let mut out = vec![Entry::Sep, Entry::Item(Item::new("Effects and blend...", |_, hub| hub.show_panel("effects")))];
+    out.extend(effect_items(l));
     out.push(Entry::Item(Item::command("Clip to the layer below", "layers.clipToBelow", None).checked(has(l, "clipToBelow"))));
     if is_mask {
         let on = has(l, "visible");

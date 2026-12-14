@@ -5355,6 +5355,24 @@
   "media": "masks.png"
  },
  {
+  "id": "layer-settings",
+  "title": "Layer window and right-click effects",
+  "summary": "Double-click a layer, or right-click it, to set its name, see-through, blend and effects in one place. Tick an effect on or off straight from the menu.",
+  "section": "Effects",
+  "keywords": [
+   "layer window",
+   "layer settings",
+   "layer style",
+   "layer properties",
+   "right click",
+   "double click",
+   "effects menu",
+   "opacity",
+   "blend"
+  ],
+  "media": "layer-settings.png"
+ },
+ {
   "id": "layer-folders",
   "title": "Layer folders",
   "summary": "Put layers in a folder to fade, blend, mask and add effects to them together. Folders can sit inside folders. Fold one shut to tidy the timeline.",
