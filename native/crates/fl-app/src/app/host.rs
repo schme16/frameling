@@ -44,6 +44,8 @@ pub struct App {
     sel_menu: Option<crate::app::draw::sel_menu::SelMenu>,
     /// Tile mode's neighbour slots: the menu a right-click on one of the copies opens.
     slots_ui: crate::app::tiles::slots_ui::SlotUi,
+    /// Puts the timeline away on a still picture and brings it back with animation.
+    still_timeline: crate::app::dock::still_timeline::StillTimeline,
     /// Quill's first-run hello.
     onboarding: crate::app::onboarding::ui::Onboarding,
     /// A name for the drawing a quest is about to put on the page, once it has.
@@ -508,7 +510,7 @@ impl App {
             lines.push("done".into());
             let _ = std::fs::write(path, lines.join("\n"));
         }
-        let mut app = App { sel_menu: None, slots_ui: Default::default(), onboarding: Default::default(), pending_name: None, meet: meet.clone(), scripted: Vec::new(), store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, brush_import, swap: Default::default(), open_swap, recent, start_pair, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs.clone()), edit_state, sound, lipsync, release, sharing, plugins, quests, stream, perf_set, gpu, copy_gpu_report, door, door_on, delayed_runs: Vec::new(), frames_seen: 0, grad_wells: grad_wells.clone(), last_pick: String::new(), last_tool: String::new(), repeat_tool: Default::default(), recolour, timers, tablet, snap_options, rotate_card: crate::app::edit::rotate_card::RotateCard::new(draw_cmds_for_dialogs.clone()), last_remembered: None, brushes, more, tone_card: crate::app::edit::tone_card::ToneCard::new(draw_cmds_for_dialogs.clone()), tiles: tile_hub, tile_sync: false, tile_loads: 0, feed: crate::app::cmd_feed::CmdFeed::new(args.cmd_file.clone()), pass6, status_bar: Default::default(), ways, pen_script: crate::app::pen_script::PenScript::from_env(), offset_card: crate::app::edit::offset_card::OffsetCard::new(store_for_cards.clone(), draw_cmds_for_dialogs.clone()), note_pins: Default::default(), stroke_line_card: crate::app::edit::stroke_line_card::StrokeLineCard::new(store_for_cards, draw_cmds_for_dialogs), convert, tip_editor: crate::app::brushes::tip_editor::TipEditor::new(brushes_for_editor), mark_pins: Default::default(), note_card: Default::default(), wheel };
+        let mut app = App { sel_menu: None, slots_ui: Default::default(), still_timeline: Default::default(), onboarding: Default::default(), pending_name: None, meet: meet.clone(), scripted: Vec::new(), store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, brush_import, swap: Default::default(), open_swap, recent, start_pair, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs.clone()), edit_state, sound, lipsync, release, sharing, plugins, quests, stream, perf_set, gpu, copy_gpu_report, door, door_on, delayed_runs: Vec::new(), frames_seen: 0, grad_wells: grad_wells.clone(), last_pick: String::new(), last_tool: String::new(), repeat_tool: Default::default(), recolour, timers, tablet, snap_options, rotate_card: crate::app::edit::rotate_card::RotateCard::new(draw_cmds_for_dialogs.clone()), last_remembered: None, brushes, more, tone_card: crate::app::edit::tone_card::ToneCard::new(draw_cmds_for_dialogs.clone()), tiles: tile_hub, tile_sync: false, tile_loads: 0, feed: crate::app::cmd_feed::CmdFeed::new(args.cmd_file.clone()), pass6, status_bar: Default::default(), ways, pen_script: crate::app::pen_script::PenScript::from_env(), offset_card: crate::app::edit::offset_card::OffsetCard::new(store_for_cards.clone(), draw_cmds_for_dialogs.clone()), note_pins: Default::default(), stroke_line_card: crate::app::edit::stroke_line_card::StrokeLineCard::new(store_for_cards, draw_cmds_for_dialogs), convert, tip_editor: crate::app::brushes::tip_editor::TipEditor::new(brushes_for_editor), mark_pins: Default::default(), note_card: Default::default(), wheel };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -1372,6 +1374,19 @@ impl eframe::App for App {
             // `isAnimated`: the drawing's own say, else more than one frame.
             self.shell.env.animated = fl_export::plan::is_animated(store.doc());
             self.shell.env.reasons = reason_cx(&store);
+        }
+        // A still picture keeps its timeline put away; animation brings it back (`dock::still_timeline`). Not on the blank start page,
+        // and not while a tile is open (a tile is drawn as a still picture of its own).
+        {
+            let (placeholder, nested) = self.store.try_borrow().map(|s| (crate::app::dock::timeline_panel::is_placeholder(s.doc()), s.nested_tag().is_some())).unwrap_or((true, true));
+            if !placeholder && !nested {
+                let animated = self.shell.env.animated;
+                let mut away = self.shell.prefs.timeline_put_away;
+                if self.still_timeline.follow(animated, &mut self.dock.model.borrow_mut(), &mut away) {
+                    self.shell.prefs.timeline_put_away = away;
+                    self.shell.prefs_changed();
+                }
+            }
         }
         // The menu changes the dock keeps with the workspace (and the ones the Menus page just made, which it keeps there).
         {

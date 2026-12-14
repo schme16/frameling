@@ -24,6 +24,7 @@ pub mod right;
 pub mod screens;
 pub mod share;
 pub mod stack;
+pub mod still_timeline;
 pub mod state;
 pub mod timeline_panel;
 pub mod tip;

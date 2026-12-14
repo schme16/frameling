@@ -106,6 +106,8 @@ pub struct Prefs {
     pub start_colours: StartColours,
     /// The Tool options panel has been closed once for a layout that still had the app's own arrangement (native only).
     pub tool_options_tidied: bool,
+    /// The timeline was put away because the drawing was a still picture, so it comes back when one is animated (native only).
+    pub timeline_put_away: bool,
     pub plugin_diagnostics: bool,
     pub stream_safe: bool,
     pub obs_link: bool,
@@ -182,6 +184,7 @@ impl Default for Prefs {
             theme_picking: ThemePicking::Basic,
             start_colours: StartColours::BlackWhite,
             tool_options_tidied: false,
+            timeline_put_away: false,
             plugin_diagnostics: false,
             stream_safe: false,
             obs_link: false,
@@ -304,6 +307,7 @@ impl Prefs {
             fade_tile_copies: flag("fadeTileCopies", d.fade_tile_copies),
             units: text("units").filter(|u| is_unit(u)).map(str::to_string).unwrap_or(d.units),
             tool_options_tidied: flag("toolOptionsTidied", d.tool_options_tidied),
+            timeline_put_away: flag("timelinePutAway", d.timeline_put_away),
             start_colours: text("startColours").and_then(StartColours::from_id).unwrap_or(d.start_colours),
             theme_picking: if text("themePicking") == Some("advanced") { ThemePicking::Advanced } else { ThemePicking::Basic },
             ui_scale: num("uiScale").map(|n| clamp(n, UI_SCALE_MIN, UI_SCALE_MAX)).unwrap_or(d.ui_scale),
@@ -365,6 +369,7 @@ impl Prefs {
         m.insert("themePicking".into(), json!(self.theme_picking.id()));
         m.insert("startColours".into(), json!(self.start_colours.id()));
         m.insert("toolOptionsTidied".into(), json!(self.tool_options_tidied));
+        m.insert("timelinePutAway".into(), json!(self.timeline_put_away));
         m.insert("uiScale".into(), json!(self.ui_scale));
         m.insert("historySteps".into(), json!(self.history_steps));
         m.insert("onboarded".into(), json!(self.onboarded));
