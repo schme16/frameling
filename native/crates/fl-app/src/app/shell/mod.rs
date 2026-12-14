@@ -97,6 +97,9 @@ pub struct Shell {
     /// The menus as the bar shows them, rebuilt when what decides them changes.
     resolved: Vec<(menus::MenuDef, Vec<MenuItem>)>,
     resolved_for: Option<(bool, usize)>,
+    /// The kind of layer you're on (vector, pixel, tilemap), set each frame: where tools share a key (V is Select for every kind of
+    /// layer), the key takes the one for this layer.
+    pub key_layer: Option<String>,
     menu: menu_ui::State,
     bar_rects: Vec<egui::Rect>,
     /// The blur behind the palette and the question sheet.
@@ -203,6 +206,7 @@ impl Shell {
             keymap_for,
             resolved: Vec::new(),
             resolved_for: None,
+            key_layer: None,
             menu: menu_ui::State::default(),
             bar_rects: Vec::new(),
             more_rect: None,
@@ -662,10 +666,10 @@ impl Shell {
             };
             let Some(ev) = ev else { continue };
             let reg = &self.registry;
-            let found = keyboard::resolve(&self.keymap, &ev, self.mac, cx, &|c| match self.commands.get(&c.id) {
-                None => false,
-                Some(_) => reg.get_command(&c.id).is_some_and(|c| self.enabled(&c)),
-            });
+            let can = |c: &fl_doc::registry::Command| self.commands.get(&c.id).is_some() && reg.get_command(&c.id).is_some_and(|c| self.enabled(&c));
+            // The one for this kind of layer first; any other that works when none is.
+            let found = keyboard::resolve(&self.keymap, &ev, self.mac, cx, &|c| can(c) && fits_layer(self.key_layer.as_deref(), c.layers.as_deref()))
+                .or_else(|| keyboard::resolve(&self.keymap, &ev, self.mac, cx, &|c| can(c)));
             if found.is_none() && matches!(e, Event::Key { .. }) && self.prefs.sounds && !cfg!(test) {
                 // Undo with nothing left to undo: a soft bonk, so you know the key did land.
                 let undo = keyboard::resolve(&self.keymap, &ev, self.mac, cx, &|c| c.id == "edit.undo" && self.commands.has(&c.id));
@@ -1314,5 +1318,13 @@ mod focus_key_tests {
         assert!(!frame(false), "a slider has the keyboard: shortcuts still work");
         assert!(frame(true), "a text box has it: they don't");
         assert!(!control_key(Key::Z) && control_key(Key::ArrowLeft) && control_key(Key::Space));
+    }
+}
+
+/// Whether a command is meant for the layer you're on: one with no list of layers is meant for all of them.
+pub fn fits_layer(on: Option<&str>, layers: Option<&[String]>) -> bool {
+    match (on, layers) {
+        (Some(k), Some(ls)) if !ls.is_empty() => ls.iter().any(|l| l == k),
+        _ => true,
     }
 }

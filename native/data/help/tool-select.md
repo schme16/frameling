@@ -1,4 +1,4 @@
-Press **V**.
+Press **V**. It gives you the Select for the layer you're on: this one on a vector layer, [pixel select](help:pixel-select) on a pixel layer and [tile select](help:tile-select) on a tile map.
 
 - **Click** a line or shape to select it. **Shift+click** adds more, or takes one off.
 - **Drag a box** round several to select them all. Or take the **Lasso** tool (**Shift+L**) and draw round them, or the **Polygon** tool (**Shift+G**) and click each corner, or the **Magnetic lasso** (**Shift+E**) and trace roughly round them, and it clings to their edges. See [Lasso](help:lasso) and [Magnetic lasso](help:select-magnetic).

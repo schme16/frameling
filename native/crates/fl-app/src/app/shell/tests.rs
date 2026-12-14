@@ -943,3 +943,25 @@ fn bless_menus() {
     }
     crate::app::bless::write_data("shell/menus.json", &g);
 }
+
+/// V is Select on every kind of layer: the key takes the Select for the layer you're on, where it always took the vector one.
+#[test]
+fn v_takes_the_select_for_the_layer_you_are_on() {
+    let reg = data::load_registry();
+    let table = table_with(&["tools.select", "tools.pixel-select", "tools.tile-select", "tools.brush"]);
+    let km = Keymap::build(&reg, "frameling", &Default::default());
+    let press = |key: &str, on: Option<&str>| {
+        let e = KeyEvent { key: key.into(), code: String::new(), ctrl: false, meta: false, alt: false, shift: false };
+        let cx = KeyCx { pointer_over_canvas: true, ..Default::default() };
+        let can = |c: &Command| table.has(&c.id);
+        keyboard::resolve(&km, &e, false, cx, &|c| can(c) && super::fits_layer(on, c.layers.as_deref()))
+            .or_else(|| keyboard::resolve(&km, &e, false, cx, &can))
+            .map(|c| c.id.clone())
+    };
+    assert_eq!(press("v", Some("vector")).as_deref(), Some("tools.select"));
+    assert_eq!(press("v", Some("pixel")).as_deref(), Some("tools.pixel-select"));
+    assert_eq!(press("v", Some("tilemap")).as_deref(), Some("tools.tile-select"));
+    // No layer: the first, as before. A key with nothing for this layer still works.
+    assert_eq!(press("v", None).as_deref(), Some("tools.select"));
+    assert_eq!(press("b", Some("tilemap")).as_deref(), Some("tools.brush"));
+}
