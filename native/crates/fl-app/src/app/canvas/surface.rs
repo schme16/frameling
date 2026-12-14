@@ -111,9 +111,9 @@ impl Surface {
     }
 
     /// The live picture, ready for egui to lay over the page with the blend its straight alpha asks for. None before one was drawn.
-    pub fn live_draw(&self) -> Option<super::live_blend::LiveDraw> {
+    pub fn live_draw(&self, part: [f32; 4]) -> Option<super::live_blend::LiveDraw> {
         let t = self.live.as_ref()?;
-        Some(self.blend.of(&self.state.device, &t.texture.create_view(&wgpu::TextureViewDescriptor::default())))
+        Some(self.blend.of(&self.state.device, &t.texture.create_view(&wgpu::TextureViewDescriptor::default()), part))
     }
 
     /// Draws the scene into the spare picture, to be swapped in later (`promote_spare`). The page on show is not touched.
