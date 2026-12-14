@@ -251,7 +251,8 @@ def clip(e, theme, a, tmp):
             raise RuntimeError(r2.stdout)
         return out
     out = os.path.join(a.out, f"{name}-{theme}.mp4")
-    r = run(["ffmpeg", "-y", "-loglevel", "error", "-i", raw, "-vf", f"fps=30,scale='min({width},iw)':-2:flags=lanczos,format=yuv420p",
+    # `trim`: seconds of set-up to cut from the start of the filming.
+    r = run(["ffmpeg", "-y", "-loglevel", "error", "-ss", str(e.get("trim", 0)), "-i", raw, "-vf", f"fps=30,scale='min({width},iw)':-2:flags=lanczos,format=yuv420p",
              "-c:v", "libx264", "-preset", "slow", "-crf", "27", "-movflags", "+faststart", "-an", out])
     if r.returncode:
         raise RuntimeError(r.stdout)

@@ -13,6 +13,8 @@ mod bar_hide;
 mod bar_more;
 mod bar_plan;
 mod pixel;
+mod pen_response;
+mod pen_ui;
 pub mod line_cmds;
 pub mod misc_cmds;
 mod select_ui;
