@@ -77,7 +77,7 @@ pub fn plan(tool: &str, pixel: bool) -> &'static [Item] {
         return pixel_plan(tool);
     }
     match tool {
-        "brush" => &[BrushPicker, BrushSize, Smoothing, GrainGrows, Stabilizer("brush"), HoldTidy, Mirror],
+        "brush" => &[BrushPicker, BrushSize, Stabilizer("brush"), Smoothing, GrainGrows, HoldTidy, Mirror],
         "pencil" => &[PencilLine, PencilSize, Stabilizer("pencil"), HoldTidy, Mirror],
         "eraser" => &[EraserWay, EraserSize, Stabilizer("eraser"), Mirror],
         "rect" => &[ShapeStroke, Corners, Merge, Mirror],
@@ -95,8 +95,9 @@ pub fn plan(tool: &str, pixel: bool) -> &'static [Item] {
 /// The tools on a pixel layer (and the ones that only work on one).
 fn pixel_plan(tool: &str) -> &'static [Item] {
     match tool {
-        "brush" => &[PxBrushSize, PxHardness, PxEdges, PxOpacity, Stabilizer("brush"), PxSpacing, PxFlow, Mirror, FROM_PICK_PX],
-        "pixel-brush" => &[PxBrushSize, PxHardness, PxEdges, PxOpacity, Stabilizer("pixel-brush"), PxSpacing, PxFlow, Mirror, FROM_PICK_PX],
+        // In the vector brush's order: the brush, its size, steady, then what is the pixel brush's own.
+        "brush" => &[BrushPicker, PxBrushSize, Stabilizer("brush"), PxOpacity, PxHardness, PxEdges, PxSpacing, PxFlow, Mirror, FROM_PICK_PX],
+        "pixel-brush" => &[BrushPicker, PxBrushSize, Stabilizer("pixel-brush"), PxOpacity, PxHardness, PxEdges, PxSpacing, PxFlow, Mirror, FROM_PICK_PX],
         "pencil" => &[PxSize, PxPerfect, Stabilizer("pencil"), Mirror],
         "eraser" => &[PxEraserSize, Stabilizer("eraser"), Mirror],
         "shade" => &[PxShadeWay, PxSize, PxPerfect, Mirror, Stabilizer("shade")],
@@ -163,8 +164,10 @@ mod tests {
 
     #[test]
     fn the_most_wanted_item_comes_first() {
-        // Pixel brush: size first. The tile tools: the flips first. Select: its mode first.
-        assert_eq!(pixel_plan("brush")[0], PxBrushSize);
+        // The brushes, pixel and vector alike: the brush, its size, then steady. The tile tools: the flips first. Select: its mode first.
+        assert_eq!(pixel_plan("brush")[..3], [BrushPicker, PxBrushSize, Stabilizer("brush")]);
+        assert_eq!(pixel_plan("pixel-brush")[..3], [BrushPicker, PxBrushSize, Stabilizer("pixel-brush")]);
+        assert_eq!(plan("brush", false)[..3], [BrushPicker, BrushSize, Stabilizer("brush")]);
         assert_eq!(pixel_plan("pencil")[0], PxSize);
         assert_eq!(pixel_plan("pixel-select-wand")[0], PxSelectOp);
         assert_eq!(plan("brush", false)[..2], [BrushPicker, BrushSize]);

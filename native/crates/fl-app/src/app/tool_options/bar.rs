@@ -361,9 +361,17 @@ impl ToolOptionsPanel {
                 let sheet = lib.sheet_paper();
                 let (r, _) = ui.allocate_exact_size(vec2(250.0, ROW_H), Sense::hover());
                 let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
-                let previews = &mut self.previews;
-                let mut paint = |ui: &Ui, r: Rect| preview::paint(ui, s, r, brush, color, previews, sheet);
-                crate::app::brushes::picker::bar_button(&lib, &mut child, cx, s, &mut paint);
+                // On a pixel layer the picker holds the pixel brushes, and shows the one in hand as a pixel stroke.
+                if lib.side() == crate::app::brushes::Side::Pixel {
+                    let ink = preview::ink_of(color, s.pal.panel_2, s.pal.text);
+                    let lb = lib.clone();
+                    let mut paint = |ui: &Ui, r: Rect| crate::app::brushes::picker::pixel_paint(&lb, ui, ink, r);
+                    crate::app::brushes::picker::bar_button(&lib, &mut child, cx, s, &mut paint);
+                } else {
+                    let previews = &mut self.previews;
+                    let mut paint = |ui: &Ui, r: Rect| preview::paint(ui, s, r, brush, color, previews, sheet);
+                    crate::app::brushes::picker::bar_button(&lib, &mut child, cx, s, &mut paint);
+                }
             }
             Item::BrushSize => {
                 let spec = SliderSpec::new(range.min, range.max).curved(range.typed_max);
