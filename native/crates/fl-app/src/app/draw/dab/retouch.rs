@@ -12,6 +12,7 @@ use fl_dab::stroke::{DabParams, DabStroke};
 use fl_doc::choices::{AskOpts, Choices};
 use fl_doc::jv::{f_or, list, s};
 use fl_pen::stream::ToolPointer;
+use serde_json::Value;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -89,11 +90,23 @@ impl Draw {
             self.hints.push(format!("{what} works on pixels, so it needs a pixel layer. Pick one in the timeline first."));
             return;
         }
-        let ps = f_or(&layer, "pixelSize", 1.0).max(1.0);
         let ui = cx.store.ui();
-        let (w, h) = pixel_grid(cx.store.doc(), &layer);
+        let grid = pixel_grid(cx.store.doc(), &layer);
         let fresh = auto_held_at_frame(&layer, ui.frame);
-        let (block, from) = block_of(active_drawing_plain(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame), &cx.store.blobs, fresh);
+        let drawing = active_drawing_plain(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame);
+        let mut g = self.soften_gesture(kind, &layer, drawing, grid, fresh, cx);
+        g.add(e, cx);
+        let size = g.brush.size;
+        self.dab.gesture = Some(g);
+        self.live_changed = true;
+        // It only changes what is there, so a held frame on another board is worked on as a copy, as rubbing out is.
+        self.across_begin(crate::app::draw::across::Kind::Soften(kind), size, false, &layer, e, cx);
+    }
+
+    /// The blur or sharpen stroke on a layer, not yet fed: on `drawing` (its block is the start), on a grid `(w, h)` of art pixels.
+    fn soften_gesture(&self, kind: RetouchKind, layer: &Value, drawing: Option<&Value>, (w, h): (usize, usize), fresh: bool, cx: &Cx) -> Gesture {
+        let ps = f_or(layer, "pixelSize", 1.0).max(1.0);
+        let (block, from) = block_of(drawing, &cx.store.blobs, fresh);
         let session = Rc::new(RefCell::new(Session::new(w, h, ps, block)));
         let settings = if kind == RetouchKind::Blur { self.dab.blur.clone() } else { self.dab.sharpen.clone() };
         let brush = settings.brush();
@@ -102,10 +115,17 @@ impl Draw {
         p.pick = Some(if kind == RetouchKind::Blur { blur_pick(read, w as i64, h as i64, settings.amount) } else { sharpen_pick(read, w as i64, h as i64, settings.amount) });
         p.wrap = false;
         let stroke = DabStroke::new(super::session::SessionSurface(session.clone()), p);
-        let mut g = Gesture { stroke, session, from, meter: SpeedMeter::new(), pixel_size: ps, brush, label: kind.undo().into(), run: None };
-        g.add(e, cx);
-        self.dab.gesture = Some(g);
-        self.live_changed = true;
+        Gesture { stroke, session, from, meter: SpeedMeter::new(), pixel_size: ps, brush, label: kind.undo().into(), run: None }
+    }
+
+    /// The part of a blur or sharpen stroke on another board: begun where the path began and brought up to the pointer.
+    pub(in crate::app::draw) fn soften_part(&mut self, kind: RetouchKind, target: &crate::app::draw::across::Target, trail: &[ToolPointer], offset: (f64, f64), cx: &mut Cx) -> Option<crate::app::draw::across::Body> {
+        let drawing = fl_format::packed::drawing_plain(cx.store.doc(), &target.drawing_id);
+        let mut g = self.soften_gesture(kind, &target.layer, drawing, target.grid, target.blank, cx);
+        for e in trail {
+            g.add(&crate::app::draw::across::Across::shifted(e, offset), cx);
+        }
+        Some(crate::app::draw::across::Body::Dab(Box::new(g)))
     }
 
     /// The pen came down with the clone stamp.

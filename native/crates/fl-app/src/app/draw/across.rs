@@ -121,7 +121,8 @@ pub struct NewKey {
 }
 
 /// What the tool does about a frame that is held from an earlier key, the way the open board's own edit does (`draw.heldFrame` and
-/// `draw.sharedDrawing`, the remembered or usual answer; a part never stops to ask).
+/// `draw.sharedDrawing`). A part never asks: it is painted with the remembered or usual answer, and when the open board's edit asks, the
+/// parts are placed again with the answer it gets (`Staged::apply`).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Held {
     /// The tool puts paint down (a plain colour), so a later frame of an automatic hold starts a new drawing.
@@ -245,6 +246,7 @@ pub enum Body {
     Ink(Box<PixelStroke>),
     Dab(Box<dab::Gesture>),
     Spray(Box<pixel::SprayState>),
+    Jumble(Box<pixel::JumbleState>),
     Shape(Box<pixel::ShapePart>),
     Gradient(Box<pixel::GradientPart>),
 }
@@ -256,6 +258,7 @@ impl Body {
             Body::Ink(stroke) => stroke.edit.session.clone(),
             Body::Dab(g) => g.session.clone(),
             Body::Spray(st) => st.edit.session.clone(),
+            Body::Jumble(st) => st.edit.session.clone(),
             Body::Shape(sp) => sp.edit.session.clone(),
             Body::Gradient(gp) => gp.edit.session.clone(),
         }
@@ -270,6 +273,18 @@ pub struct Part {
     /// Which of the other boards (its place in `Across::rects`).
     pub board: usize,
     pub body: Body,
+    /// How to find where it lands again, once the open board's question is answered.
+    pub again: Again,
+}
+
+/// Where a part lands is looked up again when the stroke lands: the open board may have stopped to ask about its held frame, and the
+/// other boards take the same answer (`target_on`).
+#[derive(Clone, Debug)]
+pub struct Again {
+    pub board: String,
+    pub like: Value,
+    pub frame: f64,
+    pub adds: bool,
 }
 
 /// Which tool the stroke is of, so a new part is made the same way.
@@ -280,6 +295,9 @@ pub enum Kind {
     Ink(Tool),
     Dab,
     Spray,
+    Jumble,
+    /// The blur or the sharpen brush.
+    Soften(fl_dab::retouch::RetouchKind),
     /// A rectangle, ellipse or line dragged out: a board is reached by the box it covers, not by the path of the pointer.
     Shape(crate::app::draw::shape_tool::Kind),
     /// A gradient dragged out: a board is reached by the line it runs along.
@@ -329,6 +347,7 @@ pub struct Written {
     pub placed: Placed,
     pub from: Option<String>,
     pub fresh: Option<NewKey>,
+    pub again: Again,
 }
 
 /// The parts of a stroke that changed something, finished.
@@ -346,12 +365,121 @@ pub fn written(parts: Vec<Part>) -> Vec<Written> {
                 }
                 Body::Dab(g) => g.finish_part(),
                 Body::Spray(st) => of_edit(&st.edit),
+                Body::Jumble(st) => of_edit(&st.edit),
                 Body::Shape(sp) => of_edit(&sp.edit),
                 Body::Gradient(gp) => of_edit(&gp.edit),
             };
-            done.map(|(placed, from)| Written { drawing: p.target.write_to, placed, from, fresh: p.target.fresh })
+            done.map(|(placed, from)| Written { drawing: p.target.write_to, placed, from, fresh: p.target.fresh, again: p.again })
         })
         .collect()
+}
+
+/// What the parts painted, put away as blobs, ready to be written into the drawings they land on.
+pub struct Staged {
+    items: Vec<(Option<NewKey>, String, String, i64, i64, usize, usize, Again)>,
+}
+
+/// Puts what each part painted away as a blob (Undo has the old one to go back to).
+pub fn stage(cx: &mut Cx, items: Vec<Written>) -> Staged {
+    let mut out = Vec::new();
+    for Written { drawing, placed, from, fresh, again } in items {
+        let key = format!("stroke:{}", fl_doc::doc::uid("s"));
+        let (x, y, w, h) = (placed.x, placed.y, placed.width, placed.height);
+        let bytes = Arc::new(placed.pixels);
+        match (placed.changed, from.as_deref()) {
+            (Some(rects), Some(from)) => cx.store.blobs.insert_derived(key.clone(), bytes, from, w as u32, h as u32, rects),
+            _ => {
+                cx.store.blobs.insert(key.clone(), bytes);
+            }
+        }
+        out.push((fresh, drawing, key, x, y, w, h, again));
+    }
+    Staged { items: out }
+}
+
+impl Staged {
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    /// Writes the parts into the draft. `answered`: the answers the open board's edit went with (a new key on a held frame, a copy of a
+    /// drawing shown in several places); each board is looked at again with them, so a question asked about the open board answers the
+    /// others the same way. None keeps the places found as the stroke was drawn.
+    pub fn apply(&self, d: &mut fl_doc::draft::Draft, answered: Option<(bool, bool)>) {
+        let mut keys = Vec::new();
+        let mut writes = Vec::new();
+        for (fresh, drawing, key, x, y, w, h, again) in &self.items {
+            let (fresh, drawing) = match answered {
+                Some((cut, own)) => match target_on(d.doc(), &again.board, &again.like, again.frame, Held { adds: again.adds, cut, own }) {
+                    Some(t) => (t.fresh, t.write_to),
+                    None => continue,
+                },
+                None => (fresh.clone(), drawing.clone()),
+            };
+            if let Some(k) = fresh {
+                keys.push(k);
+            }
+            writes.push((drawing, key.clone(), *x, *y, *w, *h));
+        }
+        // A board whose frame needs a key first gets it: the drawing, then the cel that shows it.
+        for k in &keys {
+            let from = match k.how {
+                How::Cut | How::Own => fl_format::packed::drawing_cloned(d.doc(), &k.from),
+                _ => None,
+            };
+            if let Some(Value::Object(ds)) = d.at(&path!["drawings"]) {
+                let mut nd = from.unwrap_or_else(|| serde_json::json!({"kind": "pixel", "width": 0, "height": 0}));
+                nd["id"] = serde_json::json!(k.drawing);
+                ds.insert(k.drawing.clone(), nd);
+            }
+            let Some(ai) = d.doc()["artboards"].as_array().and_then(|a| a.iter().position(|b| s(b, "id") == Some(k.board.as_str()))) else { continue };
+            let Some(Value::Object(content)) = d.at(&path!["artboards", ai, "content"]) else { continue };
+            let cels = if k.shared {
+                let all = content.entry("cels").or_insert_with(|| serde_json::json!({}));
+                if !all.is_object() {
+                    *all = serde_json::json!({});
+                }
+                all.as_object_mut().expect("just made").entry(k.layer.clone()).or_insert_with(|| serde_json::json!([]))
+            } else {
+                let Some(layer) = content.get_mut("layers").and_then(Value::as_array_mut).and_then(|ls| ls.iter_mut().find(|l| s(l, "id") == Some(k.layer.as_str()))) else { continue };
+                layer.as_object_mut().expect("a layer").entry("cels").or_insert_with(|| serde_json::json!([]))
+            };
+            let Value::Array(a) = cels else { continue };
+            let held = cel_index(a, k.frame);
+            match (k.how, held) {
+                (How::Fresh, _) => a.push(k.cel.clone()),
+                // The earlier part of the hold keeps its drawing and a new key takes the rest.
+                (How::Auto | How::Cut, Some(ci)) => {
+                    let (start, end) = (f_or(&a[ci], "start", 0.0), f_or(&a[ci], "start", 0.0) + f_or(&a[ci], "length", 0.0));
+                    let mut c = serde_json::json!({"id": fl_doc::doc::uid("c"), "start": k.frame, "length": end - k.frame, "drawingId": k.drawing});
+                    if k.how == How::Auto {
+                        c["autoHold"] = serde_json::json!(true);
+                    } else if let Some(o) = a[ci].get("offset") {
+                        c["offset"] = o.clone();
+                    }
+                    a[ci]["length"] = serde_json::json!(k.frame - start);
+                    a.push(c);
+                }
+                (How::Own, Some(ci)) => a[ci]["drawingId"] = serde_json::json!(k.drawing),
+                _ => {}
+            }
+            a.sort_by(|p, q| f_or(p, "start", 0.0).partial_cmp(&f_or(q, "start", 0.0)).unwrap_or(std::cmp::Ordering::Equal));
+        }
+        for (drawing, key, x, y, w, h) in &writes {
+            if let Some(Value::Object(o)) = d.at(&path!["drawings", drawing]) {
+                o.insert("width".into(), serde_json::json!(w));
+                o.insert("height".into(), serde_json::json!(h));
+                o.insert("pixels".into(), serde_json::json!({"$blob": key}));
+                for (k, v) in [("x", x), ("y", y)] {
+                    if *v != 0 {
+                        o.insert(k.into(), serde_json::json!(v));
+                    } else {
+                        o.shift_remove(k);
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Said when a box or lasso for a selection runs onto another board.
@@ -447,13 +575,16 @@ impl Draw {
                 Kind::Ink(t) => self.ink_part(t, &target, &trail, offset, cx),
                 Kind::Dab => self.dab_part(&target, &trail, offset, cx),
                 Kind::Spray => self.spray_part(&target, &trail, offset, cx),
+                Kind::Jumble => self.jumble_part(&target, &trail, offset, cx),
+                Kind::Soften(k) => self.soften_part(k, &target, &trail, offset, cx),
                 // These start from the press alone: the pointer's current place is fed to every part straight after.
                 Kind::Shape(k) => self.shape_part(k, &target, &trail[..1], offset, cx),
                 Kind::Gradient => self.gradient_part(&target, &trail[..1], offset, cx),
                 Kind::None => None,
             };
             if let Some(body) = body {
-                parts.push(Part { target, offset, board: i, body });
+                let again = Again { board: rect.id.clone(), like: self.across.like.clone(), frame: cx.store.ui().frame, adds: self.across.held.adds };
+                parts.push(Part { target, offset, board: i, body, again });
             }
         }
     }
@@ -470,6 +601,7 @@ impl Draw {
             }
             Body::Dab(g) => g.add(&shifted, cx),
             Body::Spray(st) => self.spray_step(st, &shifted, false, cx),
+            Body::Jumble(st) => self.jumble_step(st, &shifted, false, cx),
             Body::Shape(sp) => self.shape_step(sp, &shifted, here, cx),
             Body::Gradient(gp) => {
                 // A gradient held to 45 degree steps is held for the part in the same way, from the same press.
@@ -482,87 +614,8 @@ impl Draw {
 
     /// Writes what the parts painted into the drawings they landed on, in one change.
     pub(super) fn across_write(&mut self, cx: &mut Cx, label: &str, items: Vec<Written>) {
-        let mut writes = Vec::new();
-        let mut keys = Vec::new();
-        for Written { drawing, placed, from, fresh } in items {
-            let key = format!("stroke:{}", fl_doc::doc::uid("s"));
-            let (x, y, w, h) = (placed.x, placed.y, placed.width, placed.height);
-            let bytes = Arc::new(placed.pixels);
-            match (placed.changed, from.as_deref()) {
-                (Some(rects), Some(from)) => cx.store.blobs.insert_derived(key.clone(), bytes, from, w as u32, h as u32, rects),
-                _ => {
-                    cx.store.blobs.insert(key.clone(), bytes);
-                }
-            }
-            if let Some(k) = fresh {
-                keys.push(k);
-            }
-            writes.push((drawing, key, x, y, w, h));
-        }
-        cx.store.update(
-            label,
-            |d| {
-                // A board whose frame needs a key first gets it: the drawing, then the cel that shows it.
-                for k in &keys {
-                    let from = match k.how {
-                        How::Cut | How::Own => fl_format::packed::drawing_cloned(d.doc(), &k.from),
-                        _ => None,
-                    };
-                    if let Some(Value::Object(ds)) = d.at(&path!["drawings"]) {
-                        let mut nd = from.unwrap_or_else(|| serde_json::json!({"kind": "pixel", "width": 0, "height": 0}));
-                        nd["id"] = serde_json::json!(k.drawing);
-                        ds.insert(k.drawing.clone(), nd);
-                    }
-                    let Some(ai) = d.doc()["artboards"].as_array().and_then(|a| a.iter().position(|b| s(b, "id") == Some(k.board.as_str()))) else { continue };
-                    let Some(Value::Object(content)) = d.at(&path!["artboards", ai, "content"]) else { continue };
-                    let cels = if k.shared {
-                        let all = content.entry("cels").or_insert_with(|| serde_json::json!({}));
-                        if !all.is_object() {
-                            *all = serde_json::json!({});
-                        }
-                        all.as_object_mut().expect("just made").entry(k.layer.clone()).or_insert_with(|| serde_json::json!([]))
-                    } else {
-                        let Some(layer) = content.get_mut("layers").and_then(Value::as_array_mut).and_then(|ls| ls.iter_mut().find(|l| s(l, "id") == Some(k.layer.as_str()))) else { continue };
-                        layer.as_object_mut().expect("a layer").entry("cels").or_insert_with(|| serde_json::json!([]))
-                    };
-                    let Value::Array(a) = cels else { continue };
-                    let held = cel_index(a, k.frame);
-                    match (k.how, held) {
-                        (How::Fresh, _) => a.push(k.cel.clone()),
-                        // The earlier part of the hold keeps its drawing and a new key takes the rest.
-                        (How::Auto | How::Cut, Some(ci)) => {
-                            let (start, end) = (f_or(&a[ci], "start", 0.0), f_or(&a[ci], "start", 0.0) + f_or(&a[ci], "length", 0.0));
-                            let mut c = serde_json::json!({"id": fl_doc::doc::uid("c"), "start": k.frame, "length": end - k.frame, "drawingId": k.drawing});
-                            if k.how == How::Auto {
-                                c["autoHold"] = serde_json::json!(true);
-                            } else if let Some(o) = a[ci].get("offset") {
-                                c["offset"] = o.clone();
-                            }
-                            a[ci]["length"] = serde_json::json!(k.frame - start);
-                            a.push(c);
-                        }
-                        (How::Own, Some(ci)) => a[ci]["drawingId"] = serde_json::json!(k.drawing),
-                        _ => {}
-                    }
-                    a.sort_by(|p, q| f_or(p, "start", 0.0).partial_cmp(&f_or(q, "start", 0.0)).unwrap_or(std::cmp::Ordering::Equal));
-                }
-                for (drawing, key, x, y, w, h) in &writes {
-                    if let Some(Value::Object(o)) = d.at(&path!["drawings", drawing]) {
-                        o.insert("width".into(), serde_json::json!(w));
-                        o.insert("height".into(), serde_json::json!(h));
-                        o.insert("pixels".into(), serde_json::json!({"$blob": key}));
-                        for (k, v) in [("x", x), ("y", y)] {
-                            if *v != 0 {
-                                o.insert(k.into(), serde_json::json!(v));
-                            } else {
-                                o.shift_remove(k);
-                            }
-                        }
-                    }
-                }
-            },
-            UpdateOpts::default(),
-        );
+        let staged = stage(cx, items);
+        cx.store.update(label, |d| staged.apply(d, None), UpdateOpts::default());
         self.live_changed = true;
     }
 
@@ -574,12 +627,19 @@ impl Draw {
             }
             return;
         }
-        let mark = cx.store.start_group();
-        self.across_write(cx, label, others);
-        if let Some((placed, from)) = own {
-            self.commit_block(cx, label, placed, adds, from);
+        self.commit_with_parts(cx, label, adds, own, others);
+    }
+
+    /// The open board's block and the parts on the other boards, in one undo step. With a block of its own, the parts go in with the open
+    /// board's edit, so when that stops to ask about a held frame they wait for the answer and take it too.
+    pub(super) fn commit_with_parts(&mut self, cx: &mut Cx, label: &str, adds: bool, own: Option<(Placed, Option<String>)>, others: Vec<Written>) {
+        match own {
+            Some((placed, from)) => {
+                let staged = stage(cx, others);
+                self.commit_block_and(cx, label, placed, adds, from, Some(staged));
+            }
+            None => self.across_write(cx, label, others),
         }
-        cx.store.end_group(&mark, label);
     }
 
     /// The parts that are painting now, with how far each board is from the open one, for the canvas to show them as they grow.

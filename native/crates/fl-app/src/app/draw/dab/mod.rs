@@ -205,12 +205,7 @@ impl Draw {
         drop(session);
         if !others.is_empty() {
             // The parts on the other boards go in with the open board's: one undo step for the whole stroke.
-            let mark = cx.store.start_group();
-            self.across_write(cx, &g.label, others);
-            if let Some(placed) = placed {
-                self.commit_block(cx, &g.label, placed, true, g.from.clone());
-            }
-            cx.store.end_group(&mark, &g.label);
+            self.commit_with_parts(cx, &g.label.clone(), true, placed.map(|p| (p, g.from.clone())), others);
             return;
         }
         let Some(placed) = placed else { return };
@@ -224,6 +219,11 @@ impl Draw {
     /// later frame of an automatic hold starts a new drawing. `from` is the blob the edit started from: with it, and the rectangles the block
     /// says changed, the card sends a layer it keeps only those.
     pub(in crate::app::draw) fn commit_block(&mut self, cx: &mut Cx, label: &str, placed: session::Placed, adds: bool, from: Option<String>) {
+        self.commit_block_and(cx, label, placed, adds, from, None);
+    }
+
+    /// `commit_block`, with the parts of the stroke on other boards written in the same edit (they wait with it for an answer, and take it).
+    pub(in crate::app::draw) fn commit_block_and(&mut self, cx: &mut Cx, label: &str, placed: session::Placed, adds: bool, from: Option<String>, parts: Option<super::across::Staged>) {
         let (placed, from) = self.derived_from_drawing(cx, placed, adds, from);
         // The finished block goes in as a new blob, so Undo has the old one to go back to.
         let key = format!("stroke:{}", fl_doc::doc::uid("s"));
@@ -247,6 +247,9 @@ impl Draw {
                         o.shift_remove(k);
                     }
                 }
+            }
+            if let Some(parts) = &parts {
+                parts.apply(d, Some((t.held_new_key, t.shared_own)));
             }
         });
     }

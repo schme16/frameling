@@ -142,6 +142,10 @@ pub struct EditOpts<'a> {
 /// What the recipe is given: where the drawing is, in the draft.
 pub struct Target {
     pub drawing_id: String,
+    /// The answers the edit went with, for the parts of a stroke on other boards to take as well: a held frame gets a new key
+    /// (`draw.heldFrame`), and a drawing shown in several places is copied (`draw.sharedDrawing`).
+    pub held_new_key: bool,
+    pub shared_own: bool,
 }
 
 /// The layers that were started on over the ghost (`markTracing`): the frame they are for and which layers.
@@ -280,6 +284,7 @@ pub fn edit_active_drawing(store: &mut Store, cx: &mut EditCx, label: &str, opts
         _ => holds_until_next(cx.choices),
     };
     let held_start = held.as_ref().map(|h| f(h, "start"));
+    let (held_new_key, shared_own) = (choose("draw.heldFrame") == "new-key", choose("draw.sharedDrawing") == "own");
     let tracing = &mut *cx.tracing;
     store.update(
         label,
@@ -390,7 +395,7 @@ pub fn edit_active_drawing(store: &mut Store, cx: &mut EditCx, label: &str, opts
             if let Some(n) = new_length {
                 d.put_key(&path![], "length", Some(num(n)));
             }
-            recipe(d, &Target { drawing_id: target });
+            recipe(d, &Target { drawing_id: target, held_new_key, shared_own });
         },
         UpdateOpts { coalesce: opts.coalesce.map(String::from), ..Default::default() },
     );

@@ -1673,6 +1673,44 @@ fn a_stroke_on_a_held_frame_follows_the_held_frame_answer_on_each_board() {
     }
 }
 
+/// The first time, the held-frame question is asked: the other boards wait for the answer with the open one, and take the same answer,
+/// where they used to go ahead with the usual one before it came.
+#[test]
+fn the_other_boards_wait_for_the_held_frame_answer_and_take_it() {
+    for (answer, cut) in [("new-key", true), ("edit-held", false)] {
+        let mut run = held_run(false);
+        let (pts, rects) = along_the_top(&run, 40.0);
+        let ids = ["artboard-1", rects[0].id.as_str(), rects[1].id.as_str()];
+        run.stroke("pencil", &pts, 1.0, false);
+        // Not answered yet: the sheet holds on to its reply.
+        run.choices.set_choice("draw.heldFrame", None);
+        let waiting: std::rc::Rc<std::cell::RefCell<Option<fl_doc::choices::Reply>>> = Default::default();
+        let w = waiting.clone();
+        run.choices.set_asker(Some(std::rc::Rc::new(move |_, reply| *w.borrow_mut() = Some(reply))));
+        at_frame(&mut run, 2.0);
+        let steps = run.store.history_list().0.len();
+        let lower: Vec<ToolPointer> = pts.iter().map(|p| mouse(p.x, p.y + 64.0)).collect();
+        run.stroke("pencil", &lower, 1.0, false);
+        assert!(waiting.borrow().is_some(), "the question is asked");
+        let row = |run: &Run, id: &str, frame: f64, y: usize| {
+            let (px, gw, _) = board_px(run, id, frame);
+            (0..gw).any(|x| px[y * gw + x][3] > 0)
+        };
+        for id in &ids[1..] {
+            assert!(!row(&run, id, 2.0, 5) && board_cels(&run, id).len() == 1, "{id} ({answer}): nothing lands before the answer");
+        }
+        let reply = waiting.borrow_mut().take().unwrap();
+        reply(Some(fl_doc::choices::Answer { value: answer.into(), remember: false }));
+        run.settle();
+        assert_eq!(run.store.history_list().0.len(), steps + 1, "{answer}: one step for the lot");
+        for id in ids {
+            assert_eq!(board_cels(&run, id).len(), if cut { 2 } else { 1 }, "{id} ({answer})");
+            assert!(row(&run, id, 2.0, 3) && row(&run, id, 2.0, 5), "{id} ({answer}): frame 2 has both lines");
+            assert_eq!(row(&run, id, 0.0, 5), !cut, "{id} ({answer}): frame 0 as the answer says");
+        }
+    }
+}
+
 /// The eraser on a held frame does the same: with a new drawing it rubs out on its own copy and the earlier frames keep the line.
 #[test]
 fn the_eraser_on_a_held_frame_makes_its_own_drawing_on_each_board() {
@@ -1749,6 +1787,71 @@ fn the_spray_carries_on_over_each_board_too() {
     assert!(!(12..gw).any(|x| (0..gh).any(|y| c[y * gw + x])), "or past where the pen lifted");
     run.store.undo();
     assert!(board_lit(&run, &rects[0].id).0.iter().all(|p| !p) && board_lit(&run, &rects[1].id).0.iter().all(|p| !p), "Undo clears them");
+}
+
+/// Jumble stirs the pixels on each board it crosses, just as the pencil paints on each, and the lot is one undo step.
+#[test]
+fn jumble_stirs_each_board_it_crosses() {
+    let mut run = sheet_run();
+    run.draw.px.clock_ms = Some(5.0);
+    let (pts, rects) = along_the_top(&run, 40.0);
+    run.stroke("pencil", &pts, 1.0, false);
+    let line = board_lit(&run, &rects[0].id);
+    let steps = run.store.history_list().0.len();
+    run.draw.px.opts.jumble_empty = true;
+    run.draw.px.opts.jumble_strength = 100.0;
+    run.draw.px.opts.jumble_size = 6.0;
+    run.stroke("jumble", &pts, 1.0, false);
+    assert_eq!(run.store.history_list().0.len(), steps + 1, "one step");
+    let (b, gw, _) = board_lit(&run, &rects[0].id);
+    assert_ne!(b, line.0, "the middle board's line is stirred");
+    assert!((0..gw).any(|x| b[3 * gw + x]) || b.iter().any(|p| *p), "its pixels are moved about, not taken away");
+    run.store.undo();
+    assert_eq!(board_lit(&run, &rects[0].id).0, line.0, "Undo puts the line back");
+}
+
+/// The blur brush softens each board it crosses too, in one undo step.
+#[test]
+fn the_blur_brush_softens_each_board_it_crosses() {
+    let mut run = sheet_run();
+    let (pts, rects) = along_the_top(&run, 40.0);
+    run.stroke("pencil", &pts, 1.0, false);
+    let line = board_lit(&run, &rects[0].id);
+    let steps = run.store.history_list().0.len();
+    run.stroke(fl_dab::retouch::RetouchKind::Blur.tool(), &pts, 1.0, false);
+    assert_eq!(run.store.history_list().0.len(), steps + 1, "one step");
+    let lit = |p: &Vec<bool>| p.iter().filter(|b| **b).count();
+    let (b, _, _) = board_lit(&run, &rects[0].id);
+    assert!(lit(&b) > lit(&line.0), "the middle board's line is softened out past its edges");
+    run.store.undo();
+    assert_eq!(board_lit(&run, &rects[0].id).0, line.0, "Undo puts the line back");
+}
+
+/// A box dragged onto the next board follows the perspective guides there too, from the same vanishing point, where it used to stay flat.
+#[test]
+fn a_box_dragged_onto_another_board_follows_the_perspective_guides_there() {
+    let middle = |ctrl: bool| {
+        let probe = sheet_run();
+        let rects = crate::app::draw::across::others(probe.store.doc());
+        let ps = list(probe.store.doc(), "layers")[0]["pixelSize"].as_f64().unwrap();
+        let (bx, by) = (rects[0].x, rects[0].y);
+        let mut run = sheet_run_with(|d| d["perspective"] = json!({"points": [{"x": bx + ps * 8.0, "y": by - ps * 30.0}]}));
+        run.draw.snap.perspective = true;
+        run.store.set_ui_with(|u| {
+            u.tool = "rect".into();
+            u.fill_color = Some("#ff0000".into());
+        });
+        let (mut cx, draw) = run.cx(1.0);
+        let p = |x: f64, y: f64| ToolPointer { modifier: ctrl, ..mouse(x, y) };
+        draw.down(Tool::of("rect").unwrap(), &p(ps * 4.5, by + ps * 2.5), &mut cx);
+        draw.move_to(&p(bx + ps * 12.5, by + ps * 14.5), &mut cx);
+        draw.up(&p(bx + ps * 12.5, by + ps * 14.5), &mut cx);
+        let id = crate::app::draw::across::others(run.store.doc())[0].id.clone();
+        board_lit(&run, &id).0
+    };
+    let (guided, flat) = (middle(false), middle(true));
+    assert!(flat.iter().any(|b| *b) && guided.iter().any(|b| *b), "both reach the middle board");
+    assert_ne!(guided, flat, "the part on the middle board is shaped by the guides, as the open board's is");
 }
 
 /// A line dragged out over the boards is cut by each board's page, like the pencil's.

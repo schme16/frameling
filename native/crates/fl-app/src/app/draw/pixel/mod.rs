@@ -72,8 +72,20 @@ enum Gesture {
     Ink { stroke: Box<PixelStroke>, label: &'static str, adds: bool },
     Shape { edit: Box<PixelEdit>, kind: PixelShapeKind, start: Px, size: f64, label: &'static str },
     Spray(Box<SprayState>),
-    Jumble { edit: Box<PixelEdit>, rng: Seeded, last: Option<Px>, size: f64, strength: f64, empty: bool },
+    Jumble(Box<JumbleState>),
     Gradient { edit: Box<PixelEdit>, drag: gradient::Drag, big: bool, pixel_size: f64 },
+}
+
+/// A jumble in progress: the edit, and how it stirs.
+pub struct JumbleState {
+    pub edit: Box<PixelEdit>,
+    /// What the stirring is seeded from, so the part on another board stirs the same way.
+    seed: u32,
+    rng: Seeded,
+    last: Option<Px>,
+    size: f64,
+    strength: f64,
+    empty: bool,
 }
 
 /// A spray in progress: the edit, and what the cloud is made of.
@@ -94,6 +106,8 @@ pub struct ShapePart {
     kind: PixelShapeKind,
     start: Px,
     size: f64,
+    /// Where that board sits on the page: the vanishing points are the open board's, so they are shifted by this.
+    offset: (f64, f64),
 }
 
 pub use gradient::GradientPart;
@@ -170,7 +184,8 @@ impl Pixel {
     pub(super) fn live(&self) -> Option<Rc<RefCell<super::dab::session::Session>>> {
         match self.gesture.as_ref() {
             Some(Gesture::Ink { stroke, .. }) => Some(stroke.edit.session.clone()),
-            Some(Gesture::Shape { edit, .. } | Gesture::Jumble { edit, .. } | Gesture::Gradient { edit, big: false, .. }) => Some(edit.session.clone()),
+            Some(Gesture::Shape { edit, .. } | Gesture::Gradient { edit, big: false, .. }) => Some(edit.session.clone()),
+            Some(Gesture::Jumble(st)) => Some(st.edit.session.clone()),
             Some(Gesture::Spray(st)) => Some(st.edit.session.clone()),
             Some(Gesture::Gradient { .. }) => None,
             None => self.float_live(),
@@ -398,17 +413,42 @@ impl Draw {
         let o = self.px.opts.clone();
         let edit = Box::new(PixelEdit::new(cx.store, layer, &o, self.px.selection().as_ref(), false));
         let now = self.px.clock_ms.unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0));
-        let rng = seeded(((now as u64) & 0xffff) as u32 + 1);
-        self.px.gesture = Some(Gesture::Jumble { edit, rng, last: None, size: o.jumble_size, strength: o.jumble_strength, empty: o.jumble_empty });
-        self.jumble_go(e, true, cx);
+        let mut st = Box::new(Self::jumble_state(edit, ((now as u64) & 0xffff) as u32 + 1, &o));
+        self.jumble_step(&mut st, e, true, cx);
+        self.px.gesture = Some(Gesture::Jumble(st));
+        self.across_begin(super::across::Kind::Jumble, o.jumble_size, false, layer, e, cx);
+    }
+
+    fn jumble_state(edit: Box<PixelEdit>, seed: u32, o: &PixelOpts) -> JumbleState {
+        JumbleState { edit, seed, rng: seeded(seed), last: None, size: o.jumble_size, strength: o.jumble_strength, empty: o.jumble_empty }
+    }
+
+    fn jumble_go(&mut self, e: &ToolPointer, cx: &Cx) {
+        let Some(Gesture::Jumble(mut st)) = self.px.gesture.take() else { return };
+        self.jumble_step(&mut st, e, false, cx);
+        self.px.gesture = Some(Gesture::Jumble(st));
+    }
+
+    /// The part of a jumble on another board: stirred the same way from the start of the press, in that board's space.
+    pub(super) fn jumble_part(&mut self, target: &super::across::Target, trail: &[ToolPointer], offset: (f64, f64), cx: &mut Cx) -> Option<super::across::Body> {
+        let seed = match &self.px.gesture {
+            Some(Gesture::Jumble(st)) => st.seed,
+            _ => 1,
+        };
+        let o = self.px.opts.clone();
+        let mut st = Box::new(Self::jumble_state(Box::new(PixelEdit::on_board(cx.store, target, &o)), seed, &o));
+        for (i, e) in trail.iter().enumerate() {
+            self.jumble_step(&mut st, &super::across::Across::shifted(e, offset), i == 0, cx);
+        }
+        Some(super::across::Body::Jumble(st))
     }
 
     /// Stirs the pixels under the brush, and along the way from the last place so a quick drag mixes an even trail. A pen: pressure makes the
-    /// brush bigger and the stirring stronger.
-    fn jumble_go(&mut self, e: &ToolPointer, first: bool, cx: &Cx) {
+    /// brush bigger and the stirring stronger. On this board or, shifted, on another.
+    pub(super) fn jumble_step(&self, st: &mut JumbleState, e: &ToolPointer, first: bool, cx: &Cx) {
         let tp = self.tool_pen(cx, "jumble");
         let (grow, flow) = (size_factor(&tp, cx.pen.pen.tilt_amount, &e.reading()), flow_factor(&tp, &e.reading()));
-        let Some(Gesture::Jumble { edit, rng, last, size, strength, empty }) = self.px.gesture.as_mut() else { return };
+        let JumbleState { edit, rng, last, size, strength, empty, .. } = st;
         let (across, how_much) = ((*size * grow).max(1.0), (*strength * flow).clamp(1.0, 100.0));
         let at = doc_to_pixel(e.x, e.y, edit.pixel_size);
         let from = if first { at } else { last.unwrap_or(at) };
@@ -471,7 +511,7 @@ impl Draw {
         let size = f_or(&target.layer, "pixelSize", 1.0).max(1.0);
         let first = super::across::Across::shifted(press.first()?, offset);
         let start = doc_to_pixel(first.x, first.y, size);
-        Some(super::across::Body::Shape(Box::new(ShapePart { edit, kind, start, size })))
+        Some(super::across::Body::Shape(Box::new(ShapePart { edit, kind, start, size, offset })))
     }
 
     /// The shape as the drag has it now, on another board (`e` is the pointer in that board's space). A board the drag no longer reaches
@@ -487,8 +527,11 @@ impl Draw {
         let thick = self.outline_thick();
         let angles = crate::app::snap::angle_steps(&self.snap_cx(cx.store));
         let here = doc_to_pixel(e.x, e.y, sp.size);
-        // Perspective guides shape the part on the open board only.
-        paint_pixel_shape(&mut sp.edit, sp.kind, sp.start, here, e.shift, e.alt, angles, &colours, thick, None);
+        // The perspective guides shape this part as they do the open board's, from the same vanishing points in this board's space.
+        let vps = crate::app::snap::vanishing_points(&self.snap_cx(cx.store), e.modifier).into_iter().map(|(x, y)| (x - sp.offset.0, y - sp.offset.1)).collect();
+        let persp = super::pixel::shapes::PixelPerspective { vps, plane: self.shape.plane };
+        let persp = (sp.kind != PixelShapeKind::Line).then_some(&persp);
+        paint_pixel_shape(&mut sp.edit, sp.kind, sp.start, here, e.shift, e.alt, angles, &colours, thick, persp);
     }
 
     /// The fill, stroke and line colours shapes are drawn with (`shapeColors`).
@@ -535,7 +578,10 @@ impl Draw {
                 self.spray_go(e, cx);
                 self.across_follow(e, cx);
             }
-            Some(Gesture::Jumble { .. }) => self.jumble_go(e, false, cx),
+            Some(Gesture::Jumble(_)) => {
+                self.jumble_go(e, cx);
+                self.across_follow(e, cx);
+            }
             Some(Gesture::Gradient { .. }) => {
                 self.gradient_move(e, cx);
                 self.across_follow(e, cx);
@@ -563,7 +609,10 @@ impl Draw {
                 self.spray_go(e, cx);
                 self.across_follow(e, cx);
             }
-            Some(Gesture::Jumble { .. }) => self.jumble_go(e, false, cx),
+            Some(Gesture::Jumble(_)) => {
+                self.jumble_go(e, cx);
+                self.across_follow(e, cx);
+            }
             Some(Gesture::Gradient { .. }) | None => {}
         }
         let Some(g) = self.px.gesture.take() else { return };
@@ -576,7 +625,7 @@ impl Draw {
             }
             Gesture::Shape { edit, label, .. } => (*edit, label, true, None),
             Gesture::Spray(st) => (*st.edit, "Spray pixels", true, None),
-            Gesture::Jumble { edit, .. } => (*edit, "Jumble pixels", false, None),
+            Gesture::Jumble(st) => (*st.edit, "Jumble pixels", false, None),
             Gesture::Gradient { .. } => return,
         };
         if let Some(at) = end {
@@ -586,14 +635,8 @@ impl Draw {
         let others = super::across::written(parts);
         if !others.is_empty() {
             // Every board the stroke reached is written in one go, with the open board's part: one undo step for the whole stroke.
-            let mark = cx.store.start_group();
-            self.across_write(cx, label, others);
-            if edit.changed() {
-                let from = edit.from.clone();
-                let placed = edit.finish();
-                self.commit_block(cx, label, placed, adds, from);
-            }
-            cx.store.end_group(&mark, label);
+            let own = edit.changed().then(|| (edit.finish(), edit.from.clone()));
+            self.commit_with_parts(cx, label, adds, own, others);
             return;
         }
         if !edit.changed() {
