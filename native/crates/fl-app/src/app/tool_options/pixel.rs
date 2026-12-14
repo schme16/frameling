@@ -598,6 +598,10 @@ impl ToolOptionsPanel {
             ui.add_space(4.0);
             controls::tip(ui, s, "The most paint any pixel can get in one stroke.");
         });
+        if !plain {
+            ui.add_space(GAP);
+            self.pen_speed_fade(ui, s);
+        }
         ui.add_space(GAP);
         self.pixel_mirror(ui, s, grid);
         ui.add_space(GAP);

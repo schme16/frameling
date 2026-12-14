@@ -3005,8 +3005,8 @@
  },
  {
   "id": "pixel-brush-dynamics",
-  "title": "Pixel brush: pen, speed, fade and colour",
-  "summary": "Let the pen, the speed of your hand or a fade-out change the size, flow, angle or scatter of every dab, and let the colour wander or smear along the stroke. Works with a mouse too.",
+  "title": "Pixel brush: pen, speed and fade",
+  "summary": "Let the pen, the speed of your hand or a fade-out change the size, flow, opacity, angle or scatter of every dab, and thin the ends of a line to a point. Works with a mouse too.",
   "section": "Pixel art",
   "keywords": [
    "tilt",

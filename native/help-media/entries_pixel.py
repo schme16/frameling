@@ -1,6 +1,9 @@
 from entries import P, C, play, stroke_clip, tool_clip, wave, circle, more_open
 
 H = "hero-sprites"
+# The pixel brush's Tool options panel, in a tall window so the Pen, speed and fade group shows its rows.
+PEN = dict(doc=H, ws="pixel", run=["tools.pixel-brush"], size=(1500, 1100), still=True, settle=4)
+PEN_OPEN = [("panel", "tool-options", 1.0), ("wait", 1.5), ("abs", (1230, 848)), ("scroll", (1300, 600), -9), ("wait", 0.5)]
 ENTRIES = [
     P("pixel-art", doc=H),
     tool_clip("pixel-shade", "shade", doc=H, path=[(0.4, 0.5), (0.6, 0.5), (0.6, 0.6)]),
@@ -32,10 +35,13 @@ ENTRIES = [
     P("paper", doc="bouncing-ball", crop="stage"),
     more_open("pixel-brush", H, ["tools.pixel-brush"]),
     P("pixel-brush-picture", doc=H, run=["tools.pixel-brush", "pixelbrush.picture.edit"]),
-    more_open("pixel-brush-dynamics", H, ["tools.pixel-brush"], extra=[("scroll", (1140, 400), -9), ("abs", (1100, 149)), ("wait", 0.5), ("scroll", (1140, 400), -4)]),
-    # The native pixel brush has no response-curve editor yet (the old clip was the Electron one), so this films what is there: the
-    # command that steps the pen feel, with its message each time.
-    C("pixel-brush-curves", [("run", "pixelbrush.feel", 2.0)] * 5, doc=H, run=["tools.pixel-brush"], ws="pixel", crop="full", settle=3),
+    # Pen, speed and fade lives in the Tool options panel (the right dock) in a window tall enough to show the group's rows. Window pixels:
+    # the group's heading is at (1230, 848) before it is opened; 9 wheel clicks bring it to the top; the choices are in rows of four.
+    C("pixel-brush-dynamics", PEN_OPEN + [("abs", (1277, 182)), ("abs", (1374, 658)), ("move_abs", (700, 500), 0.6), ("wait", 1.0)], crop=[1172, 100, 252, 700], **PEN),
+    # The response curve editor: pick a feel, drag a dot, click the line to add one, drag one off the graph to take it away, leaving the custom shape.
+    C("pixel-brush-curves", PEN_OPEN + [("abs", (1277, 182)), ("abs", (1260, 425)), ("scroll", (1300, 600), -3), ("wait", 0.8), ("abs", (1270, 240)), ("wait", 1.3),
+       ("move_abs", (1234, 420), 0.5), ("adrag", (1234, 420), (1234, 478)), ("wait", 1.0), ("adrag", (1350, 330), (1350, 352)), ("wait", 1.0),
+       ("adrag", (1308, 346), (1290, 700)), ("wait", 2.0), ("move_abs", (5, 600), 0.3), ("wait", 0.8)], crop=[1170, 170, 240, 400], trim=6.4, **{**PEN, "still": False}),
     more_open("pixel-brush-blend", H, ["tools.pixel-brush", "pixelbrush.blend"]),
     more_open("pixel-brush-texture", H, ["tools.pixel-brush"]),
     more_open("clone-stamp", H, ["tools.clone-stamp"]),
