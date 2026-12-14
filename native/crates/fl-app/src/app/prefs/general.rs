@@ -226,6 +226,14 @@ pub fn rows() -> Vec<GRow> {
             when: None,
         },
         GRow {
+            key: "shareSize",
+            label: "Tools share one size",
+            hint: "Change the size of one tool and every other tool with a size gets it too, so the brush, pencil and eraser always match. Off gives each tool its own size.",
+            ctl: Switch(|p| p.tools_share_size, |p, v| p.tools_share_size = v),
+            later: None,
+            when: None,
+        },
+        GRow {
             key: "thickOutlines",
             label: "Thicker pixel outlines",
             hint: "Pixel shapes (rectangle, ellipse, line, polygon, star) get an outline thicker than one pixel. Off keeps the classic one pixel line.",

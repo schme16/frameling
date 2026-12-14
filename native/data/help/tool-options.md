@@ -6,6 +6,10 @@ The bar shows as many options as fit the window. The ones that do not move into 
 
 Click a slider's number to type an exact value (Enter keeps it, Escape cancels). Hold **Shift** while dragging for big steps, or **Alt** or **Ctrl** for fine control. The arrow keys work the same way.
 
+## One size for every tool
+
+Every tool with a size shares it. Make the brush bigger and the pencil, the eraser and the rest are that big too, whether you use the slider, a typed number, the **[** and **]** keys or the wheel. A tool that can't go that big just goes as far as it can. If you'd rather each tool kept its own size, turn off **Tools share one size** in Preferences.
+
 ## The Tool options panel
 
 The same settings also live in the **Tool options** panel, a bigger view you can keep open on the side. It starts closed, because the bar has the ones you reach for most. Open it from the **View** menu or the command palette when you want the lot. Change one in the bar and it changes in the panel too, and the other way round.

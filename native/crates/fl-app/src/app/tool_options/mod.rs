@@ -24,6 +24,7 @@ mod media;
 mod retouch;
 mod preview;
 mod shapes;
+pub mod size_link;
 pub mod state;
 mod text_ui;
 pub use bar::BAR_H;
