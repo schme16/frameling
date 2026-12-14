@@ -6,10 +6,12 @@
 //! - `ring.rs`: which place a movement picks, where the chips sit, and the hold, flick, tap and aim rules (pure, tested).
 //! - `places.rs`: what can sit on the wheel, the usual twelve, and `wheel.json`.
 //! - `motion.rs`: how it fans open and shut, and how the picked place flies to the middle (pure timing maths, tested).
+//! - `bloop.rs`: a colour carried to the open colour wheel turns into a blob that previews the place it is over and springs into it.
 //! - `paint.rs`: the picture. `wiggle.rs`: the wiggled circles it is made of (pure shape maths, tested).
 //! - this file: reads the frame's pen samples, runs the ring, and says which place was picked. The window does what a pick means by
 //!   running its command (`host.rs`).
 
+pub mod bloop;
 pub mod colours;
 pub mod edit;
 pub mod motion;
@@ -49,6 +51,34 @@ pub struct Frame<'a> {
     pub now: f64,
 }
 
+/// The keys as the window sees them this frame, for deciding whether a wheel's hold key is down.
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub struct Keys {
+    pub backtick: bool,
+    pub shift: bool,
+    /// Ctrl, Alt or Command is down: no wheel opens on top of a shortcut.
+    pub other_mod: bool,
+    /// A text box has the keyboard: typing a backtick there is a letter, not a wheel.
+    pub typing: bool,
+}
+
+/// Whether the tool wheel's key is down. To open it is the backtick key alone (not Shift, which is the colour wheel's, and not while the
+/// colour wheel is up, nor on top of a shortcut or typing). Once it is up, only the backtick key being down matters: pressing Ctrl, Alt or
+/// Shift, or a text box taking the keyboard, never puts it away; letting go of the key does.
+pub fn tool_key(k: Keys, up: bool, other_up: bool) -> bool {
+    k.backtick && (up || (!k.shift && !other_up && !k.other_mod && !k.typing))
+}
+
+/// Whether the colour wheel's keys are held: to open it is Shift and the backtick key together. Once it is up it stays up as long as
+/// either of the two is down, whichever you let go of first, and only when both are up does it close and pick. Other keys never touch it.
+pub fn colour_key(k: Keys, up: bool, other_up: bool) -> bool {
+    if up {
+        k.backtick || k.shift
+    } else {
+        k.backtick && k.shift && !other_up && !k.other_mod && !k.typing
+    }
+}
+
 pub struct Wheel {
     pub ring: Ring,
     pub prefs: Prefs,
@@ -66,6 +96,8 @@ pub struct Wheel {
     pub last_look: Option<(Vec<Option<paint::Chip>>, Option<paint::Chip>)>,
     /// A tool or colour is being dragged to it: the press and let-go are the drag's, not a pick.
     pub carrying: bool,
+    /// The blob a colour carried to this wheel turns into (see `bloop.rs`).
+    pub bloop: bloop::Bloop,
 }
 
 /// A ring that has just gone: where it was, which opening it was, which place was picked (None if it was put away), and when.
@@ -88,7 +120,7 @@ pub fn place_of_tool(prefs: &Prefs, kind: Kind, tool: &str) -> Option<usize> {
 
 impl Wheel {
     pub fn new(prefs: Prefs) -> Wheel {
-        Wheel { ring: Ring::default(), prefs, kind: Kind::Vector, ask: Rc::new(Cell::new(false)), touching: false, barrel: false, last_pos: None, just_closed: false, bye: None, last_look: None, carrying: false }
+        Wheel { ring: Ring::default(), prefs, kind: Kind::Vector, ask: Rc::new(Cell::new(false)), touching: false, barrel: false, last_pos: None, just_closed: false, bye: None, last_look: None, carrying: false, bloop: Default::default() }
     }
 
     /// Up, or went away this frame: the pen's presses are not the page's (a stroke is never started by a click on the wheel).
@@ -188,6 +220,58 @@ mod tests {
         w.update(&frame(&[sample(498.0, 300.0, false, b)], false, b, 1.4, &ok));
         // Up is the first place: the vector set starts with the brush.
         assert_eq!(w.update(&frame(&[sample(498.0, 300.0, false, 0)], false, b, 1.5, &ok)).as_deref(), Some("tools.brush"));
+    }
+
+    #[test]
+    fn the_tool_wheel_opens_on_the_key_alone_and_stays_up_while_it_is_held() {
+        let k = Keys { backtick: true, ..Default::default() };
+        assert!(tool_key(k, false, false));
+        assert!(!tool_key(Keys { shift: true, ..k }, false, false), "shift is the colour wheel's");
+        assert!(!tool_key(k, false, true), "not while the colour wheel is up");
+        assert!(!tool_key(Keys { other_mod: true, ..k }, false, false));
+        assert!(!tool_key(Keys { typing: true, ..k }, false, false));
+        // Up: Shift, Ctrl, Alt or a text box change nothing.
+        for extra in [Keys { shift: true, ..k }, Keys { other_mod: true, ..k }, Keys { typing: true, ..k }] {
+            assert!(tool_key(extra, true, false));
+        }
+        assert!(!tool_key(Keys::default(), true, false), "letting go of the key lets go of the wheel");
+    }
+
+    #[test]
+    fn the_colour_wheel_opens_on_both_keys_and_stays_up_while_either_is_held() {
+        let both = Keys { backtick: true, shift: true, ..Default::default() };
+        assert!(colour_key(both, false, false));
+        assert!(!colour_key(Keys { shift: false, ..both }, false, false), "the backtick alone is the tool wheel's");
+        assert!(!colour_key(Keys { backtick: false, ..both }, false, false));
+        assert!(!colour_key(both, false, true));
+        assert!(!colour_key(Keys { other_mod: true, ..both }, false, false));
+        // Up: let go of Shift first, or of the backtick first, and it stays; both let go and it goes.
+        assert!(colour_key(Keys { shift: false, ..both }, true, false));
+        assert!(colour_key(Keys { backtick: false, ..both }, true, false));
+        assert!(!colour_key(Keys::default(), true, false));
+        // A stray Ctrl, Alt or typing while it is up changes nothing.
+        assert!(colour_key(Keys { other_mod: true, typing: true, ..both }, true, false));
+    }
+
+    #[test]
+    fn the_colour_wheel_stays_open_through_a_staggered_let_go_and_picks_once_at_the_end() {
+        let mut w = Wheel::new(Prefs::default());
+        let ok = |_: Pos2| true;
+        let both = Keys { backtick: true, shift: true, ..Default::default() };
+        let held = |keys: Keys, now: f64, w: &mut Wheel| {
+            let key = colour_key(keys, w.ring.active(), false);
+            w.update_slot(&frame(&[sample(560.0, 352.0, false, 0)], key, 0, now, &ok), None)
+        };
+        assert_eq!(held(both, 1.0, &mut w), Done::Nothing);
+        assert!(w.ring.active());
+        // A long hold with the keys down: still open, no timeout.
+        assert_eq!(held(both, 9.0, &mut w), Done::Nothing);
+        assert!(w.ring.active());
+        // Shift lets go first, the wheel stays; then the backtick lets go and it closes.
+        assert_eq!(held(Keys { shift: false, ..both }, 9.5, &mut w), Done::Nothing);
+        assert!(w.ring.active());
+        assert_ne!(held(Keys::default(), 10.0, &mut w), Done::Nothing);
+        assert!(!w.ring.active());
     }
 
     #[test]
