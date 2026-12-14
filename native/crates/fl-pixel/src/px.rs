@@ -8,10 +8,14 @@ pub fn is_elbow(a: Px, b: Px, c: Px) -> bool {
     (a.x - c.x).abs() == 1 && (a.y - c.y).abs() == 1 && (b.x == a.x || b.x == c.x) && (b.y == a.y || b.y == c.y)
 }
 
-/// Feeds pixels one at a time and drops the elbow of any L-shaped corner, which keeps a hand-drawn pixel line one pixel thick.
+/// Feeds pixels one at a time and drops the elbow of an L-shaped step, which keeps a hand-drawn pixel line one pixel thick.
+/// An elbow is only dropped once the next pixel shows it was a step in a staircase (the line carries on the way it went before the
+/// turn). A real corner, where the line turns and keeps going, or where the stroke ends or doubles back, keeps its corner pixel.
 #[derive(Default, Debug, Clone)]
 pub struct PixelPerfect {
     pub kept: Vec<Px>,
+    /// The last elbow seen, waiting on the next pixel to say whether it is a step or a corner.
+    elbow: bool,
 }
 
 impl PixelPerfect {
@@ -25,11 +29,19 @@ impl PixelPerfect {
             return None;
         }
         self.kept.push(p);
-        let n = self.kept.len();
-        if n >= 3 && is_elbow(self.kept[n - 3], self.kept[n - 2], self.kept[n - 1]) {
-            return Some(self.kept.remove(n - 2));
+        let mut dropped = None;
+        if std::mem::take(&mut self.elbow) {
+            // kept ends a, b (the elbow), c, p.
+            let n = self.kept.len();
+            let (a, b, c) = (self.kept[n - 4], self.kept[n - 3], self.kept[n - 2]);
+            let along = (b.x - a.x) * (p.x - c.x) + (b.y - a.y) * (p.y - c.y);
+            if along > 0 {
+                dropped = Some(self.kept.remove(n - 3));
+            }
         }
-        None
+        let n = self.kept.len();
+        self.elbow = n >= 3 && is_elbow(self.kept[n - 3], self.kept[n - 2], self.kept[n - 1]);
+        dropped
     }
 }
 

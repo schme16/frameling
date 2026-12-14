@@ -1385,8 +1385,8 @@ fn a_pencil_stroke_on_a_new_sprite_sheet_keeps_every_part() {
     let (last_x, last_y) = (gw - 2, gh - 2);
     assert!(on(1, 1), "top left");
     assert!(on(gw / 2, 1), "the middle of the top");
-    // The corner itself is left out on purpose (pixel perfect: no doubled pixel where the line turns).
-    assert!(on(last_x - 1, 1) && on(last_x, 2) && !on(last_x, 1), "top right, round the corner");
+    // A real corner keeps its corner pixel: pixel perfect only takes the elbows out of staircase steps.
+    assert!(on(last_x - 1, 1) && on(last_x, 2) && on(last_x, 1), "top right, round the corner");
     assert!(on(last_x, gh / 2), "the middle of the right side");
     assert!(on(last_x, last_y), "bottom right");
 }
