@@ -1276,12 +1276,16 @@ impl CanvasView {
                 painter.set_clip_rect(egui::Rect::from_min_max(to_win(page.x0, page.y0), to_win(page.x1, page.y1)).intersect(rect));
             }
             // Laid with the blend straight alpha needs: egui's own image draw would brighten anything see-through (`live_blend`).
-            match self.surface.as_ref().and_then(Surface::live_draw) {
+            // A picture that reaches past the screen (a box zoomed in far) is laid over the part that is on it, with the matching piece of
+            // the picture, since egui cuts the rectangle to the screen and would squeeze the whole picture into what is left.
+            let (at, part) = live_blend::visible_part(at, ui.ctx().content_rect()).unwrap_or((at, live_blend::WHOLE));
+            match self.surface.as_ref().and_then(|s| s.live_draw(part)) {
                 Some(draw) => {
                     painter.add(live_blend::shape(at, draw));
                 }
                 None => {
-                    painter.image(tex, at, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+                    let uv = egui::Rect::from_min_size(egui::pos2(part[0], part[1]), egui::vec2(part[2], part[3]));
+                    painter.image(tex, at, uv, egui::Color32::WHITE);
                 }
             }
         }

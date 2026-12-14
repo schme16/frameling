@@ -2228,3 +2228,59 @@ fn a_pixel_tool_size_counts_page_pixels_like_a_vector_one() {
         assert_eq!(thick(tool, 3.0), 1, "{tool}: never less than one pixel");
     }
 }
+
+// ---------------------------------------------------------------- dragging when zoomed far in
+
+/// The text shape's whole transform, as the document holds it.
+fn text_transform(run: &Run) -> Value {
+    texts(run)[0]["transform"].clone()
+}
+
+/// Makes a big text, picks it, then presses at `at` on `tool` and drags by (dx, dy), all at `zoom`.
+fn drag_text_zoomed(tool: &str, zoom: f64, at: (f64, f64), by: (f64, f64)) -> (Value, Value) {
+    let doc = scenes()[0]["doc"].clone();
+    let mut run = Run::new(&doc);
+    run.store.set_ui_with(|ui| {
+        ui.tool = "text".into();
+        ui.zoom = 1.0;
+    });
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.down(Tool::Text, &text_pointer(60.0, 60.0, 0.0), &mut cx);
+    }
+    typed(&mut run, &[egui::Event::Text("Hello".into()), key(egui::Key::Escape, egui::Modifiers::NONE)]);
+    let id = texts(&run)[0]["id"].as_str().unwrap().to_string();
+    super::select::set_selection(&mut run.store, vec![id]);
+    let before = text_transform(&run);
+    let t = Tool::of(tool).unwrap();
+    run.store.set_ui_with(|ui| {
+        ui.tool = tool.into();
+        ui.zoom = zoom;
+    });
+    {
+        let (mut cx, draw) = run.cx(zoom);
+        draw.down(t, &text_pointer(at.0, at.1, 10_000.0), &mut cx);
+        for i in 1..=4 {
+            let f = f64::from(i) / 4.0;
+            draw.move_to(&text_pointer(at.0 + by.0 * f, at.1 + by.1 * f, 10_000.0 + f64::from(i) * 16.0), &mut cx);
+        }
+        draw.up(&text_pointer(at.0 + by.0, at.1 + by.1, 10_100.0), &mut cx);
+        // The Transform tool keeps the change open until it is applied.
+        draw.xf_land(&mut cx);
+    }
+    run.settle();
+    (before, text_transform(&run))
+}
+
+#[test]
+fn dragging_text_zoomed_far_in_only_moves_it() {
+    for tool in ["select", "transform"] {
+        for zoom in [1.0, 20.0] {
+            // A point inside the word, the way a click lands zoomed in: well inside the box, far from any handle at this zoom.
+            let (before, after) = drag_text_zoomed(tool, zoom, (100.0, 85.0), (3.0, 2.0));
+            for k in ["a", "b", "c", "d"] {
+                assert_eq!(before.get(k), after.get(k), "{tool} at zoom {zoom}: {k} changed (scaled or skewed): {before} -> {after}");
+            }
+        }
+    }
+}
