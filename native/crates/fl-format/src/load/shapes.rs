@@ -283,6 +283,20 @@ pub fn clean_gradients(s: &mut Obj) {
     }
 }
 
+/// A stroke, fill or path's `axes` (the turn and slant its box lies along, `{rotation, skew}` in degrees) read as it can be: two finite
+/// numbers with the skew short of a right angle, and nothing else kept. Absent, upright or unreadable axes are no field at all, so such a
+/// file reads as it always did.
+pub fn clean_axes(s: &mut Obj) {
+    let Some(raw) = s.shift_remove("axes") else { return };
+    let o = obj(Some(&raw));
+    let (r, k) = (o.and_then(|o| fin(o.get("rotation"))), o.and_then(|o| fin(o.get("skew"))));
+    let (r, k) = (r.unwrap_or(0.0), k.unwrap_or(0.0));
+    if o.is_none() || k.abs() >= 89.0 || (r.abs() < 1e-6 && k.abs() < 1e-6) {
+        return;
+    }
+    s.insert("axes".into(), Value::Object(make(vec![("rotation", n(r)), ("skew", n(k))])));
+}
+
 pub fn clean_origin(s: &mut Obj) {
     if !s.contains_key("origin") {
         return;

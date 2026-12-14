@@ -401,6 +401,15 @@ when comparing two drawings for "same look" (as `id` is ignored).
   same `trim?` on the shape. Cleaned on open by `cleanTrim`. Between two drawing keys joined by a classic tween the trims
   of the same shape (found by `origin`) blend at the eased progress (`fl-doc/src/trim_tween.rs`); the timeline shows it as
   the "Draw on" row (`trim`). See `fl-geom/tests/trim.rs`.
+- `StrokeShape`, `FillShape` and `PathShape` take an optional `axes?: {rotation, skew}` (15 Dec 2026): the way the shape was turned, in
+  degrees, the same two numbers a transform keeps (the box lies along the turn, then the slant). It only tells the selection box which way to
+  lie: the box is always worked out from the shape's real points along those axes, so a stale value costs a box at an odd angle and never a wrong
+  one. Missing means upright, so older files read exactly as before (and an older Frameling keeps the field in `rest` and writes it back).
+  Set by `transform_shape` (`fl-doc/src/shape_geom.rs`), which carries the old axes by every turn, slant, flip and stretch; a quarter or half
+  turn of square axes counts as upright, and a slide or an equal scale leaves it alone. Taken away by anything that edits the shape's points
+  (Edit points, moving or deleting picked points, a rub-out, a join or cut). Cleaned on open by `clean_axes` (`fl-format/src/load/shapes.rs`):
+  two finite numbers, the skew short of 89 degrees, otherwise no field. Text, particles and symbol instances use their `transform` for the same
+  job. See `fl-format/tests/shape_axes.rs`.
 - Stroke, fill, path, symbol and text shapes take an optional `repeat?: Repeat`: `{kind: 'grid', cols, rows, dx, dy}`
   (rows and columns, steps in document pixels, either sign), `{kind: 'ring', count, cx, cy, sweep?, turn?}` (round a
   centre; `sweep` degrees, missing = 360, a full ring; `turn: false` keeps each copy upright, missing = turned to

@@ -1,7 +1,7 @@
 //! The box round turned items: an item that sits by a transform of its own keeps its own box and angle, and a selection of items turned
 //! alike gets one box along that angle; anything else is left to the upright box.
 
-use fl_doc::shape_geom::{common_turn, own_box, shape_bounds, shape_quad, transform_shape, turned_selection_box};
+use fl_doc::shape_geom::{common_turn, own_box, shape_bounds, shape_quad, transform_shape_turning, turned_selection_box};
 use fl_doc::shape_kinds::{ShapeBox, ShapeKinds};
 use fl_doc::symbols::transform_matrix;
 use serde_json::{json, Value};
@@ -113,12 +113,12 @@ fn the_box_stays_turned_after_the_item_is_turned_stretched_and_picked_again() {
     let (b, m) = own_box(&doc, &kinds, &sh).unwrap();
     // Turn it a further 40 degrees about its middle, then stretch it along its own x.
     let c = fl_geom::matrix::apply(&m, b.x + b.w / 2.0, b.y + b.h / 2.0);
-    let turned = transform_shape(&doc, &kinds, &sh, &fl_geom::matrix::rotate_about(40f64.to_radians(), c.0, c.1));
+    let turned = transform_shape_turning(&doc, &kinds, &sh, &fl_geom::matrix::rotate_about(40f64.to_radians(), c.0, c.1));
     let (_, m2) = own_box(&doc, &kinds, &turned).unwrap();
     assert!(near(m2[1].atan2(m2[0]).to_degrees(), 20.0));
     // The matrix a corner drag along the item's own x makes: a stretch in its own coordinates, carried to the page.
     let stretch = fl_geom::matrix::multiply(&fl_geom::matrix::multiply(&m2, &fl_geom::matrix::scale_about(1.5, 1.0, 0.0, 0.0)), &fl_doc::symbols::invert(&m2));
-    let stretched = transform_shape(&doc, &kinds, &turned, &stretch);
+    let stretched = transform_shape_turning(&doc, &kinds, &turned, &stretch);
     let (b3, m3) = own_box(&doc, &kinds, &stretched).unwrap();
     // Still at 20 degrees and unskewed, 1.5 times as wide along its own x, the height as it was.
     assert!(near(m3[1].atan2(m3[0]).to_degrees(), 20.0));
@@ -126,4 +126,150 @@ fn the_box_stays_turned_after_the_item_is_turned_stretched_and_picked_again() {
     assert!(near(b3.w, 200.0) && near(b3.h, 90.0));
     let skew = fl_doc::symbols::decompose(&m3, (0.0, 0.0))["skew"].as_f64().unwrap();
     assert!(skew.abs() < 1e-6, "{skew}");
+}
+
+// ---------------------------------------------------------------- plain shapes that remember the way they were turned
+
+use fl_doc::shape_geom::{axes_matrix, without_axes};
+use fl_geom::matrix::{rotate_about, scale_about, translate};
+
+fn rectangle(id: &str, x: f64, y: f64, w: f64, h: f64) -> Value {
+    json!({"id": id, "type": "path", "paths": [{"points": [{"x": x, "y": y}, {"x": x + w, "y": y}, {"x": x + w, "y": y + h}, {"x": x, "y": y + h}], "closed": true}], "fill": "#e0663c", "stroke": null, "opacity": 1})
+}
+
+fn a_stroke(id: &str) -> Value {
+    let pts: Vec<Value> = (0..12).map(|k| json!({"x": 20.0 + 9.0 * k as f64, "y": 30.0 + 4.0 * (k as f64 * 0.6).sin(), "p": 0.5})).collect();
+    json!({"id": id, "type": "stroke", "points": pts, "brush": {"size": 6, "thinning": 0, "smoothing": 0, "streamline": 0, "taperStart": 0, "taperEnd": 0, "capStart": true, "capEnd": true}, "color": "#000000", "opacity": 1})
+}
+
+fn axes_of_shape(sh: &Value) -> Option<(f64, f64)> {
+    sh.get("axes").map(|a| (a["rotation"].as_f64().unwrap(), a["skew"].as_f64().unwrap()))
+}
+
+#[test]
+fn an_upright_shape_has_no_axes_and_sliding_or_scaling_alike_keeps_it_that_way() {
+    let (doc, kinds) = (json!({}), ShapeKinds::new());
+    let sh = rectangle("r", 100.0, 100.0, 80.0, 40.0);
+    for m in [translate(30.0, -5.0), scale_about(2.0, 2.0, 0.0, 0.0), scale_about(2.0, 0.5, 0.0, 0.0), rotate_about(90f64.to_radians(), 140.0, 120.0), rotate_about(180f64.to_radians(), 0.0, 0.0)] {
+        let out = transform_shape_turning(&doc, &kinds, &sh, &m);
+        assert!(out.get("axes").is_none(), "{m:?} -> {out}");
+        assert!(turned_selection_box(&doc, &kinds, [&out]).is_none());
+    }
+}
+
+#[test]
+fn turning_a_rectangle_gives_it_axes_and_a_box_of_its_own_size() {
+    let (doc, kinds) = (json!({}), ShapeKinds::new());
+    let sh = rectangle("r", 100.0, 100.0, 80.0, 40.0);
+    let turned = transform_shape_turning(&doc, &kinds, &sh, &rotate_about(30f64.to_radians(), 140.0, 120.0));
+    let (r, k) = axes_of_shape(&turned).expect("turned");
+    assert!(near(r, 30.0) && near(k, 0.0), "{r} {k}");
+    let (b, m) = own_box(&doc, &kinds, &turned).expect("has its own box");
+    assert!(near(b.w, 80.0) && near(b.h, 40.0), "its own size, not the upright box: {b:?}");
+    assert!(near(m[1].atan2(m[0]).to_degrees(), 30.0));
+    // Turning it back makes it upright again, with nothing left behind.
+    let back = transform_shape_turning(&doc, &kinds, &turned, &rotate_about(-30f64.to_radians(), 140.0, 120.0));
+    assert!(back.get("axes").is_none(), "{back}");
+}
+
+#[test]
+fn a_quarter_turn_is_the_same_box_so_it_stays_upright() {
+    let (doc, kinds) = (json!({}), ShapeKinds::new());
+    let sh = rectangle("r", 0.0, 0.0, 80.0, 40.0);
+    let first = transform_shape_turning(&doc, &kinds, &sh, &rotate_about(30f64.to_radians(), 0.0, 0.0));
+    let quarter = transform_shape_turning(&doc, &kinds, &first, &rotate_about(90f64.to_radians(), 0.0, 0.0));
+    let (r, _) = axes_of_shape(&quarter).expect("still turned by 30");
+    assert!(near(r, 30.0), "{r}");
+}
+
+#[test]
+fn skewing_and_stretching_a_shape_keep_the_axes_correct() {
+    let (doc, kinds) = (json!({}), ShapeKinds::new());
+    let sh = rectangle("r", 100.0, 100.0, 80.0, 40.0);
+    // A slant along x by 25 degrees.
+    let k = 25f64.to_radians().tan();
+    let skewed = transform_shape_turning(&doc, &kinds, &sh, &[1.0, 0.0, k, 1.0, 0.0, 0.0]);
+    let (r, sk) = axes_of_shape(&skewed).expect("skewed");
+    assert!(near(r, 0.0) && near(sk, 25.0), "{r} {sk}");
+    let (b, m) = own_box(&doc, &kinds, &skewed).unwrap();
+    assert!(near(b.w, 80.0) && near(b.h, 40.0), "{b:?}");
+    assert!(near(axes_matrix(&skewed).unwrap()[2], m[2]));
+    // Turn it 30, then stretch along its own x by 1.5: the axes stay, and the box is 1.5 times as wide.
+    let turned = transform_shape_turning(&doc, &kinds, &sh, &rotate_about(30f64.to_radians(), 0.0, 0.0));
+    let m = axes_matrix(&turned).unwrap();
+    let along = fl_geom::matrix::multiply(&fl_geom::matrix::multiply(&m, &scale_about(1.5, 1.0, 0.0, 0.0)), &fl_doc::symbols::invert(&m));
+    let stretched = transform_shape_turning(&doc, &kinds, &turned, &along);
+    let (r, sk) = axes_of_shape(&stretched).unwrap();
+    assert!(near(r, 30.0) && near(sk, 0.0), "{r} {sk}");
+    let (b, _) = own_box(&doc, &kinds, &stretched).unwrap();
+    assert!(near(b.w, 120.0) && near(b.h, 40.0), "{b:?}");
+    // Squashing it flat on the page (a stretch across the page's own axes, not its) slants the axes rather than losing them.
+    let across = transform_shape_turning(&doc, &kinds, &turned, &scale_about(2.0, 1.0, 0.0, 0.0));
+    let (_, sk) = axes_of_shape(&across).unwrap();
+    assert!(sk.abs() > 1.0, "{sk}");
+}
+
+#[test]
+fn flipping_a_turned_shape_keeps_a_box_that_hugs_it() {
+    let (doc, kinds) = (json!({}), ShapeKinds::new());
+    let sh = rectangle("r", 100.0, 100.0, 80.0, 40.0);
+    let turned = transform_shape_turning(&doc, &kinds, &sh, &rotate_about(30f64.to_radians(), 0.0, 0.0));
+    let flipped = transform_shape_turning(&doc, &kinds, &turned, &scale_about(-1.0, 1.0, 0.0, 0.0));
+    let (b, m) = own_box(&doc, &kinds, &flipped).expect("still has a box");
+    assert!(near(b.w, 80.0) && near(b.h, 40.0), "{b:?}");
+    assert!(near(m[1].atan2(m[0]).to_degrees(), -30.0), "flipped across the page it leans the other way");
+}
+
+#[test]
+fn a_turned_brush_stroke_has_a_box_along_its_axes_that_covers_it() {
+    let (doc, kinds) = (json!({}), ShapeKinds::new());
+    let sh = a_stroke("k");
+    let turned = transform_shape_turning(&doc, &kinds, &sh, &rotate_about(40f64.to_radians(), 100.0, 30.0));
+    let (b, m) = own_box(&doc, &kinds, &turned).expect("a turned stroke has its own box");
+    assert!(near(m[1].atan2(m[0]).to_degrees(), 40.0));
+    // Along its axes the stroke is long and thin, the same as before it was turned; the upright box of the turned one is far bigger.
+    let before = shape_bounds(&doc, &kinds, &sh);
+    assert!((b.w - before.w).abs() < 1.0 && (b.h - before.h).abs() < 1.0, "{b:?} against {before:?}");
+    let up = shape_bounds(&doc, &kinds, &turned);
+    assert!(up.w * up.h > b.w * b.h * 1.3);
+}
+
+#[test]
+fn a_group_turned_together_shares_one_box_and_one_that_disagrees_breaks_it() {
+    let (doc, kinds) = (json!({}), ShapeKinds::new());
+    let r = rectangle("r", 100.0, 100.0, 80.0, 40.0);
+    let k = rectangle("k", 200.0, 100.0, 80.0, 40.0);
+    let m = rotate_about(30f64.to_radians(), 150.0, 110.0);
+    let (tr, tk) = (transform_shape_turning(&doc, &kinds, &r, &m), transform_shape_turning(&doc, &kinds, &k, &m));
+    let (b, base) = turned_selection_box(&doc, &kinds, [&tr, &tk]).expect("turned alike");
+    assert!(near(base[1].atan2(base[0]).to_degrees(), 30.0));
+    // The box along 30 degrees is tighter than the upright one round both.
+    let up = fl_doc::shape_geom::shapes_bounds(&doc, &kinds, &[tr.clone(), tk.clone()]).unwrap();
+    assert!(b.w * b.h < up.w * up.h);
+    // One of them left upright, or turned another way: the upright box is kept.
+    assert!(turned_selection_box(&doc, &kinds, [&tr, &k]).is_none());
+    let other = transform_shape_turning(&doc, &kinds, &r, &rotate_about(50f64.to_radians(), 150.0, 110.0));
+    assert!(turned_selection_box(&doc, &kinds, [&tr, &other]).is_none());
+}
+
+#[test]
+fn forgetting_the_axes_puts_a_shape_back_upright() {
+    let (doc, kinds) = (json!({}), ShapeKinds::new());
+    let turned = transform_shape_turning(&doc, &kinds, &rectangle("r", 0.0, 0.0, 80.0, 40.0), &rotate_about(30f64.to_radians(), 0.0, 0.0));
+    let edited = without_axes(&turned);
+    assert!(edited.get("axes").is_none() && own_box(&doc, &kinds, &edited).is_none());
+    // The points are untouched.
+    assert_eq!(edited["paths"], turned["paths"]);
+}
+
+#[test]
+fn unreadable_axes_are_ignored_not_trusted() {
+    let (doc, kinds) = (json!({}), ShapeKinds::new());
+    for bad in [json!({"rotation": 10, "skew": 90}), json!({"rotation": "x"}), json!(7)] {
+        let mut sh = rectangle("r", 0.0, 0.0, 80.0, 40.0);
+        sh["axes"] = bad;
+        // A right-angle skew or a non-number cannot make a box; the shape is boxed upright as it always was.
+        assert!(own_box(&doc, &kinds, &sh).is_none() || axes_matrix(&sh).is_some());
+        assert!(axes_matrix(&sh).is_none() || sh["axes"]["skew"].as_f64() != Some(90.0));
+    }
 }

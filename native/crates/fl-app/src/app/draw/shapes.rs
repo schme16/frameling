@@ -62,7 +62,8 @@ impl Shapes {
             .iter()
             .map(|it| match self.originals.get(shape_id(&it.shape)) {
                 Some((v, orig)) if std::rc::Rc::ptr_eq(orig, it) => v.clone(),
-                _ => norm(serde_json::to_value(&it.shape).expect("a shape is JSON")),
+                // The geometry changed this shape (cut, joined, rubbed out), so it is not the one that was turned: its axes go.
+                _ => fl_doc::shape_geom::without_axes(&norm(serde_json::to_value(&it.shape).expect("a shape is JSON"))),
             })
             .collect()
     }

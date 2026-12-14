@@ -4,7 +4,7 @@
 
 use fl_doc::doc::uid;
 use fl_doc::jv::{list, s};
-use fl_doc::shape_geom::transform_shape;
+use fl_doc::shape_geom::transform_shape_turning as transform_shape;
 use fl_doc::shape_kinds::ShapeKinds;
 use fl_doc::store::Store;
 use fl_geom::repeat::axis_reflections;

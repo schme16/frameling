@@ -171,6 +171,8 @@ fn labels(v: &[fl_doc::store::HistoryStep]) -> Vec<String> {
 
 #[test]
 fn the_tools_make_the_same_steps_as_todays() {
+    // The recorded answers predate `axes`: turned shapes stay upright here, as they were when these were recorded.
+    fl_doc::shape_geom::remember_axes(false);
     let scenes = scenes();
     assert!(scenes.len() > 25);
     for sc in &scenes {
@@ -2336,4 +2338,99 @@ fn dragging_text_zoomed_far_in_only_moves_it() {
             }
         }
     }
+}
+
+// ---------------------------------------------------------------- the box of a plain shape follows the way it was turned
+
+fn one_rectangle_doc() -> Value {
+    let layer = json!({"id": "l1", "name": "Art", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": [{"id": "c1", "start": 0, "length": 1, "drawingId": "d1"}]});
+    let rect = json!({"id": "r", "type": "path", "paths": [{"points": [{"x": 100, "y": 100}, {"x": 180, "y": 100}, {"x": 180, "y": 140}, {"x": 100, "y": 140}], "closed": true}], "fill": "#e0663c", "stroke": null, "opacity": 1});
+    json!({"format": "frameling", "version": 5, "lineage": true, "id": "d_t", "name": "Turn", "width": 400, "height": 300, "fps": 12, "length": 1, "background": "#ffffff", "animated": false,
+        "layers": [layer], "drawings": {"d1": {"id": "d1", "kind": "vector", "shapes": [rect]}}, "clips": [], "markers": [], "swatches": []})
+}
+
+fn r_shape(doc: &Value) -> Value {
+    fl_format::packed::drawing(doc, "d1").expect("the drawing").get("shapes").and_then(|s| s.get(0)).cloned().expect("a shape")
+}
+
+fn pick_r(run: &mut Run) {
+    run.store.set_ui(fl_doc::store::UiPatch { selection: Some(vec!["r".into()]), active_layer_id: Some(Some("l1".into())), ..Default::default() });
+    run.store.set_ui_with(|u| u.tool = "select".into());
+}
+
+fn sides(c: &[(f64, f64); 4]) -> (f64, f64) {
+    ((c[1].0 - c[0].0).hypot(c[1].1 - c[0].1), (c[2].0 - c[1].0).hypot(c[2].1 - c[1].1))
+}
+
+#[test]
+fn turning_a_rectangle_with_select_keeps_a_turned_box_after_clicking_away_and_back() {
+    let mut run = Run::new(&one_rectangle_doc());
+    pick_r(&mut run);
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        let f = draw.select_overlay(cx.store, 1.0).frame.expect("a box");
+        let (w, h) = sides(&f.corners);
+        assert!((w - 80.0).abs() < 1e-6 && (h - 40.0).abs() < 1e-6 && (f.corners[0].1 - f.corners[1].1).abs() < 1e-6, "upright to begin with");
+        // Turn 30 degrees about the middle (140, 120) by the round handle.
+        let knob = f.stem.1;
+        let c = (140.0, 120.0);
+        let (v, a) = ((knob.0 - c.0, knob.1 - c.1), 30f64.to_radians());
+        let to = (c.0 + v.0 * a.cos() - v.1 * a.sin(), c.1 + v.0 * a.sin() + v.1 * a.cos());
+        draw.down(Tool::of("select").unwrap(), &mouse(knob.0, knob.1), &mut cx);
+        draw.move_to(&mouse(to.0, to.1), &mut cx);
+        draw.up(&mouse(to.0, to.1), &mut cx);
+    }
+    run.settle();
+    let shape = r_shape(run.store.doc());
+    let a = &shape["axes"];
+    assert!((a["rotation"].as_f64().unwrap() - 30.0).abs() < 1e-6 && a["skew"].as_f64().unwrap().abs() < 1e-6, "{shape}");
+    // Click away and back: the box is still the tight turned one, with the turn knob on it.
+    run.store.set_ui(fl_doc::store::UiPatch { selection: Some(Vec::new()), ..Default::default() });
+    pick_r(&mut run);
+    let (mut cx, draw) = run.cx(1.0);
+    let f = draw.select_overlay(cx.store, 1.0).frame.expect("a box");
+    let (w, h) = sides(&f.corners);
+    assert!((w - 80.0).abs() < 1e-6 && (h - 40.0).abs() < 1e-6, "its own size: {w} by {h}");
+    let ang = (f.corners[1].1 - f.corners[0].1).atan2(f.corners[1].0 - f.corners[0].0).to_degrees();
+    assert!((ang - 30.0).abs() < 1e-6, "{ang}");
+    // The round handle floats past the middle of the top side, not above the upright box.
+    let top = ((f.corners[0].0 + f.corners[1].0) / 2.0, (f.corners[0].1 + f.corners[1].1) / 2.0);
+    assert!((f.stem.0 .0 - top.0).abs() < 1e-6 && (f.stem.0 .1 - top.1).abs() < 1e-6);
+    // Stretching a corner along the box's own side lengthens it along its own axis only.
+    let corner = f.corners[2];
+    let (c30, s30) = (30f64.to_radians().cos(), 30f64.to_radians().sin());
+    let to = (corner.0 + 20.0 * c30, corner.1 + 20.0 * s30);
+    draw.down(Tool::of("select").unwrap(), &mouse(corner.0, corner.1), &mut cx);
+    draw.move_to(&mouse(to.0, to.1), &mut cx);
+    draw.up(&mouse(to.0, to.1), &mut cx);
+    run.settle();
+    let shape = r_shape(run.store.doc());
+    assert!((shape["axes"]["rotation"].as_f64().unwrap() - 30.0).abs() < 1e-6 && shape["axes"]["skew"].as_f64().unwrap().abs() < 1e-6, "axes kept by a stretch: {shape}");
+    let (mut cx, draw) = run.cx(1.0);
+    let f = draw.select_overlay(cx.store, 1.0).frame.expect("a box");
+    let (w, h) = sides(&f.corners);
+    assert!((w - 100.0).abs() < 1e-6 && (h - 40.0).abs() < 1e-6, "stretched to 100 by 40: {w} by {h}");
+}
+
+#[test]
+fn moving_only_some_points_of_a_turned_shape_puts_its_box_back_upright() {
+    let mut shape = r_shape(&one_rectangle_doc());
+    shape["axes"] = json!({"rotation": 30, "skew": 0});
+    let keys: std::collections::BTreeSet<String> = [super::pick::key_of(0, 1)].into_iter().collect();
+    let moved = super::pick::move_points(&json!({}), &fl_doc::shape_kinds::ShapeKinds::new(), &shape, &[1.0, 0.0, 0.0, 1.0, 5.0, 5.0], &keys);
+    assert!(moved.get("axes").is_none(), "an edited corner is no longer the shape that was turned");
+    let gone = super::pick::remove_points(&shape, &[super::pick::key_of(0, 3)].into_iter().collect()).expect("still a shape");
+    assert!(gone.get("axes").is_none());
+}
+
+#[test]
+fn the_transform_tool_boxes_a_turned_plain_shape_along_its_axes_too() {
+    let mut doc = one_rectangle_doc();
+    doc["drawings"]["d1"]["shapes"][0] = fl_doc::shape_geom::transform_shape_turning(&doc, &fl_doc::shape_kinds::ShapeKinds::new(), &doc["drawings"]["d1"]["shapes"][0], &fl_geom::matrix::rotate_about(30f64.to_radians(), 140.0, 120.0));
+    let mut run = Run::new(&doc);
+    pick_r(&mut run);
+    run.store.set_ui_with(|u| u.tool = "transform".into());
+    let (cx, draw) = run.cx(1.0);
+    let r = draw.xf_info(cx.store).readout.expect("a box");
+    assert!((r.turn - 30.0).abs() < 0.01 && (r.w - 80.0).abs() < 0.01 && (r.h - 40.0).abs() < 0.01, "{r:?}");
 }

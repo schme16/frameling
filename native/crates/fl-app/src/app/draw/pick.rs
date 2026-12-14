@@ -6,7 +6,7 @@
 //! one drag.
 
 use fl_doc::jv::{f, list, s};
-use fl_doc::shape_geom::{shape_bounds, transform_shape};
+use fl_doc::shape_geom::{shape_bounds, transform_shape_turning};
 use fl_doc::shape_kinds::{ShapeBox, ShapeKinds};
 use fl_format::types::Shape;
 use fl_geom::matrix::{apply, Matrix};
@@ -120,7 +120,7 @@ impl Area {
 
 // ---------------------------------------------------------------- points of a shape
 
-fn key_of(sub: usize, i: usize) -> String {
+pub(super) fn key_of(sub: usize, i: usize) -> String {
     format!("{sub}.{i}")
 }
 
@@ -238,7 +238,8 @@ fn moved_handle(c: &Value, m: &Matrix) -> Value {
 pub fn move_points(doc: &Value, kinds: &ShapeKinds, sh: &Value, m: &Matrix, keys: &BTreeSet<String>) -> Value {
     match s(sh, "type") {
         Some("stroke") => {
-            let mut out = sh.clone();
+            // Only some points moved, so it is not the shape that was turned any more: its axes go.
+            let mut out = fl_doc::shape_geom::without_axes(sh);
             out["points"] = Value::Array(list(sh, "points").iter().enumerate().map(|(i, p)| if keys.contains(&key_of(0, i)) { moved_point(p, m) } else { p.clone() }).collect());
             out
         }
@@ -280,11 +281,11 @@ pub fn move_points(doc: &Value, kinds: &ShapeKinds, sh: &Value, m: &Matrix, keys
                     o
                 })
                 .collect();
-            let mut out = sh.clone();
+            let mut out = fl_doc::shape_geom::without_axes(sh);
             out["paths"] = Value::Array(paths);
             out
         }
-        _ => transform_shape(doc, kinds, sh, m),
+        _ => transform_shape_turning(doc, kinds, sh, m),
     }
 }
 
@@ -294,7 +295,7 @@ pub fn remove_points(sh: &Value, keys: &BTreeSet<String>) -> Option<Value> {
         Some("stroke") => {
             let points: Vec<Value> = list(sh, "points").iter().enumerate().filter(|(i, _)| !keys.contains(&key_of(0, *i))).map(|(_, p)| p.clone()).collect();
             (points.len() >= 2).then(|| {
-                let mut out = sh.clone();
+                let mut out = fl_doc::shape_geom::without_axes(sh);
                 out["points"] = Value::Array(points);
                 out
             })
@@ -311,7 +312,7 @@ pub fn remove_points(sh: &Value, keys: &BTreeSet<String>) -> Option<Value> {
                 .filter(|sp| list(sp, "points").len() >= if sp.get("closed").and_then(Value::as_bool).unwrap_or(false) { 3 } else { 2 })
                 .collect();
             (!paths.is_empty()).then(|| {
-                let mut out = sh.clone();
+                let mut out = fl_doc::shape_geom::without_axes(sh);
                 out["paths"] = Value::Array(paths);
                 out
             })
@@ -353,7 +354,7 @@ pub fn transform_picked(doc: &Value, kinds: &ShapeKinds, sh: &Value, m: &Matrix,
     match parts.get(s(sh, "id").unwrap_or("")) {
         Some(keys) => move_points(doc, kinds, sh, m, keys),
         None => {
-            let out = transform_shape(doc, kinds, sh, m);
+            let out = transform_shape_turning(doc, kinds, sh, m);
             // A plain slide keeps each stroke's box (shifted), so a big move's boxes are not worked out again from the outlines.
             if m[0] == 1.0 && m[1] == 0.0 && m[2] == 0.0 && m[3] == 1.0 {
                 fl_doc::shape_geom::note_slid(sh, &out, m[4], m[5]);
