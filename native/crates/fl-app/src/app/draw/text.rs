@@ -569,6 +569,8 @@ pub fn focus_and_ime(ctx: &egui::Context, rect: egui::Rect, to_win: &dyn Fn((f64
     egui::Area::new(id.with("area")).fixed_pos(rect.min).order(egui::Order::Background).interactable(false).show(ctx, |ui| {
         let r = ui.allocate_response(egui::vec2(1.0, 1.0), egui::Sense::focusable_noninteractive());
         keep_focus(ctx, r.id);
+        // It is typing, as a text box is: every key is a letter for it, never a shortcut.
+        crate::app::shell::mark_typing_area(ctx, r.id);
         ctx.memory_mut(|m| m.set_focus_lock_filter(r.id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true }));
     });
     if let Some(spot) = super::pixel_text::ime_spot(draw, store, to_win) {

@@ -533,7 +533,7 @@ impl Editor {
         {
             let mut child = c.ui.new_child(egui::UiBuilder::new().max_rect(sw));
             let skin = Skin::new(&pal, look);
-            let f = ColourField { id: c.salt.with("th-seed"), label: "Colour to start from", value: &self.seed, alpha: false, why: THEME_WHY, size: 36.0, ring: false, square: true, edge: 2.0 };
+            let f = ColourField { id: c.salt.with("th-seed"), label: "Colour to start from", value: &self.seed, alpha: false, why: THEME_WHY, size: 36.0, ring: false, square: true, edge: 2.0, quick: false };
             if let Some(v) = colour_field(&mut child, skin, &f).changed {
                 self.seed = v;
             }
@@ -627,7 +627,7 @@ impl Editor {
             let mut child = c.ui.new_child(egui::UiBuilder::new().max_rect(sw));
             let skin = Skin::new(&pal, look);
             let lab = label.to_string();
-            let f = ColourField { id: c.salt.with(("th-sw", token)), label: &lab, value, alpha: false, why: THEME_WHY, size: 36.0, ring: false, square: true, edge: 2.0 };
+            let f = ColourField { id: c.salt.with(("th-sw", token)), label: &lab, value, alpha: false, why: THEME_WHY, size: 36.0, ring: false, square: true, edge: 2.0, quick: false };
             if let Some(v) = colour_field(&mut child, skin, &f).changed {
                 acts.push(Act::Token(token.to_string(), v));
             }

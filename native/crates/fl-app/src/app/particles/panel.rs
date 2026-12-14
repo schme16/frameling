@@ -231,13 +231,12 @@ fn s_id(shape: &Value) -> String {
 }
 
 /// One colour well and its name. Says the new colour (kept see-through if it was) when it was changed.
-fn colour_well(ui: &mut Ui, label: Arc<Galley>, current: &str, key: &str, acts: &mut Vec<Act>) {
-    let parsed = fl_doc::colour::parse_hex(current).unwrap_or([255, 255, 255, 255]);
-    let mut rgb = [parsed[0], parsed[1], parsed[2]];
+fn colour_well(ui: &mut Ui, s: Skin, label: Arc<Galley>, current: &str, key: &str, acts: &mut Vec<Act>) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
-        if ui.color_edit_button_srgb(&mut rgb).changed() {
-            let hex = format!("#{:02x}{:02x}{:02x}{}", rgb[0], rgb[1], rgb[2], if parsed[3] < 255 { format!("{:02x}", parsed[3]) } else { String::new() });
+        let words = label.text().to_string();
+        let field = crate::app::controls::ColourField { id: egui::Id::unique(("pt-colour", key)), label: &words, value: current, alpha: true, why: "", size: 24.0, ring: false, square: false, edge: 1.0, quick: true };
+        if let Some(hex) = crate::app::controls::colour_field(ui, s, &field).changed {
             acts.push(Act::Set { key: key.to_string(), value: Value::String(hex), label: "Particle colour".to_string() });
         }
         let (r, _) = ui.allocate_exact_size(label.size(), Sense::hover());
@@ -256,13 +255,13 @@ fn colour_pair(ui: &mut Ui, s: Skin, first: (&str, &str, &str), second: (&str, &
     if together {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
-            colour_well(ui, g0, first.1, first.2, acts);
-            colour_well(ui, g1, second.1, second.2, acts);
+            colour_well(ui, s, g0, first.1, first.2, acts);
+            colour_well(ui, s, g1, second.1, second.2, acts);
         });
     } else {
-        colour_well(ui, g0, first.1, first.2, acts);
+        colour_well(ui, s, g0, first.1, first.2, acts);
         ui.add_space(6.0);
-        colour_well(ui, g1, second.1, second.2, acts);
+        colour_well(ui, s, g1, second.1, second.2, acts);
     }
 }
 

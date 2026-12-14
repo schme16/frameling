@@ -266,9 +266,9 @@ fn instance_section(ui: &mut Ui, sk: Skin, seen: &Seen, i: &InstSeen, acts: &mut
     controls::head(ui, sk, "Colour wash (tint)", Some(&format!("{}%", (amount * 100.0).round())));
     ui.horizontal(|ui| {
         let hex = i.tint.as_ref().map_or("#ff6f91".to_string(), |t| t.0.clone());
-        let mut rgb = fl_doc::colour::parse_hex(&hex).map(|c| [c[0], c[1], c[2]]).unwrap_or([255, 111, 145]);
-        if ui.color_edit_button_srgb(&mut rgb).changed() {
-            acts.push(Act::TintColour(format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2])));
+        let field = controls::ColourField { id: egui::Id::unique("sy-tint-colour"), label: "Colour wash", value: &hex, alpha: false, why: "", size: 26.0, ring: false, square: false, edge: 1.0, quick: true };
+        if let Some(v) = controls::colour_field(ui, sk, &field).changed {
+            acts.push(Act::TintColour(fl_doc::colour::solid_of(&v)));
         }
     });
     if let Some(v) = slider(ui, sk, "sy-tint", "Amount", (amount * 100.0).round(), &SliderSpec::new(0.0, 100.0), &format!("{}%", (amount * 100.0).round()), true).value {

@@ -1282,7 +1282,18 @@ pub fn command(shell: &Shell, id: &str) -> Option<Rc<Command>> {
 
 /// A text box has the keyboard (not just any control): what it types must not also run shortcuts.
 pub fn text_box_has_keyboard(ctx: &Context) -> bool {
-    ctx.memory(|m| m.focused()).is_some_and(|id| egui::text_edit::TextEditState::load(ctx, id).is_some())
+    let area: Option<egui::Id> = ctx.data(|d| d.get_temp(typing_area_key()));
+    ctx.memory(|m| m.focused()).is_some_and(|id| Some(id) == area || egui::text_edit::TextEditState::load(ctx, id).is_some())
+}
+
+fn typing_area_key() -> egui::Id {
+    egui::Id::NULL.with("frameling typing area")
+}
+
+/// Says that `id` is a place you type into that is not an egui text box (text on the page): while it has the keyboard, it keeps every
+/// key, as a text box does, and the shortcuts leave the letters alone.
+pub fn mark_typing_area(ctx: &Context, id: egui::Id) {
+    ctx.data_mut(|d| d.insert_temp(typing_area_key(), id));
 }
 
 /// The keys a focused control works with itself: a slider's arrows, a button's Space and Enter, Tab to move on.
@@ -1318,6 +1329,21 @@ mod focus_key_tests {
         assert!(!frame(false), "a slider has the keyboard: shortcuts still work");
         assert!(frame(true), "a text box has it: they don't");
         assert!(!control_key(Key::Z) && control_key(Key::ArrowLeft) && control_key(Key::Space));
+    }
+
+    /// The report: typing into text on the page broke whenever a letter was also a shortcut (B took the brush). The page's typing spot
+    /// is not an egui text box, so it says it is one.
+    #[test]
+    fn the_typing_spot_for_text_on_the_page_keeps_every_key() {
+        let ctx = Context::default();
+        let id = egui::Id::new("typing spot");
+        let mut out = ctx.run_ui(RawInput::default(), |ui| {
+            ui.ctx().memory_mut(|m| m.request_focus(id));
+        });
+        out.textures_delta.clear();
+        assert!(!text_box_has_keyboard(&ctx), "a plain focused spot is a control");
+        super::mark_typing_area(&ctx, id);
+        assert!(text_box_has_keyboard(&ctx), "marked as typing, it keeps the letters");
     }
 }
 

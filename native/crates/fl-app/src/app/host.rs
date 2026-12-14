@@ -1751,6 +1751,13 @@ impl App {
         self.canvas.enter_held = self.draw.holds_enter();
         self.canvas.typing_at_start = ctx.egui_wants_keyboard_input();
         self.canvas.pen_near = self.pen.pen_near();
+        if crate::app::controls::colour_field::quick_wanted() {
+            let st = self.store.borrow();
+            let doc = crate::app::wheel::colours::document_colours(st.doc(), crate::app::draw::on_pixel_layer(&st));
+            let b = fl_doc::colour::colour_b(st.ui()).map(|b| b.to_string());
+            let list = crate::app::controls::colour_field::quick_list(&st.ui().color, b.as_deref(), self.recent.borrow().list(), &doc, 30);
+            crate::app::controls::colour_field::set_quick_colours(list);
+        }
         self.shell.key_layer = self.store.try_borrow().ok().and_then(|st| {
             let (li, _) = crate::app::draw::edit::active_layer(st.doc(), st.ui().active_layer_id.as_deref());
             li.and_then(|i| st.doc()["layers"].get(i)).and_then(|l| l.get("kind")).and_then(|k| k.as_str()).map(String::from)

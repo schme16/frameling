@@ -369,11 +369,12 @@ impl EffectsPanel {
                 let cur = v.get(p.key).cloned().unwrap_or(Value::Null);
                 if p.colour {
                     let hex = cur.as_str().unwrap_or("#000000");
-                    let mut rgb = fl_doc::colour::parse_hex(hex).map(|c| [c[0], c[1], c[2]]).unwrap_or([0, 0, 0]);
                     controls::head(ui, s, p.label, Some(&hex.chars().take(7).collect::<String>()));
                     ui.add_space(2.0);
-                    if ui.color_edit_button_srgb(&mut rgb).changed() {
-                        acts.push(Act::Value(target.clone(), id.clone(), p.key.to_string(), Value::String(format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]))));
+                    let label = format!("{} {}", info.label, p.label.to_lowercase());
+                    let field = controls::ColourField { id: egui::Id::unique(("fx-colour", &id, p.key)), label: &label, value: hex, alpha: false, why: "", size: 26.0, ring: false, square: false, edge: 1.0, quick: true };
+                    if let Some(v) = controls::colour_field(ui, s, &field).changed {
+                        acts.push(Act::Value(target.clone(), id.clone(), p.key.to_string(), Value::String(fl_doc::colour::solid_of(&v))));
                     }
                 } else {
                     let n = effects::n(&v, p.key);
