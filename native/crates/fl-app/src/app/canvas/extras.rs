@@ -113,9 +113,11 @@ pub fn tile_copy_ops(f: &CanvasFrame, m: &Affine, page: Rect, to_view: &Affine, 
         }
         let slot = &layout[n as usize - 1];
         // The board shown here: another one when the slot says so, else the open one.
-        let other = slot.board.as_deref().map(|id| fl_doc::boards::artboard_doc(f.doc, id));
+        let other = slot.board.as_deref().map(|id| fl_doc::tiles::slots::source_doc(f.doc, id));
         let src: &Value = other.as_ref().unwrap_or(f.doc);
         let frame = match (&other, &slot.board) {
+            // Another tile of the set plays along with the one being drawn.
+            (Some(_), Some(id)) if id.starts_with(fl_doc::tiles::slots::TILE_PREFIX) => f.frame,
             (Some(od), Some(id)) if !f.playing => crate::app::boards::underlay::remembered_frame(id, num(od, "length").max(1.0) as usize) as f64,
             (Some(_), _) => 0.0,
             _ => f.frame,

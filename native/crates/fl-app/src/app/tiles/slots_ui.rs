@@ -8,8 +8,7 @@ use crate::app::shell::theme::Palette;
 use crate::app::shell::widgets::with_alpha;
 use crate::app::shell::Shell;
 use egui::{pos2, vec2, Color32, Context, CornerRadius, Pos2, Rect, Shape, Stroke, StrokeKind};
-use fl_doc::boards::{active_id, artboards_of};
-use fl_doc::jv::{f_or, s_or_empty};
+use fl_doc::jv::f_or;
 use fl_doc::store::Store;
 use fl_doc::tiles::slots::{self, Layout};
 
@@ -17,12 +16,13 @@ use fl_doc::tiles::slots::{self, Layout};
 pub fn rows(doc: &serde_json::Value, slot: u8) -> Vec<Node> {
     let layout: Layout = slots::layout_of(doc);
     let cur = &layout[slot as usize - 1];
-    let me = active_id(doc);
-    let boards: Vec<(String, String)> = artboards_of(doc).iter().map(|a| (s_or_empty(a, "id").to_string(), s_or_empty(a, "name").to_string())).filter(|(id, _)| *id != me).collect();
+    let tile = slots::is_tile_doc(doc);
+    let boards = slots::sources(doc);
     let cmd = |id: &str, label: &str, enabled: bool, checked: bool, why: Option<&str>| Node::Command { id: id.into(), label: label.into(), caps: Vec::new(), enabled, checked, why: why.map(str::to_string) };
     let mut out = Vec::new();
     if boards.is_empty() {
-        out.push(cmd("none", "Show another tile", false, false, Some("There is no other artboard to show yet. Add one from the Artboards panel, and it will be here to pick.")));
+        let why = if tile { "There is no other tile in the set yet. Add one in the Tileset panel, and it will be here to pick." } else { "There is no other artboard to show yet. Add one from the Artboards panel, and it will be here to pick." };
+        out.push(cmd("none", "Show another tile", false, false, Some(why)));
     } else {
         let rows = boards.iter().map(|(id, name)| cmd(&format!("board:{id}"), name, true, cur.board.as_deref() == Some(id.as_str()), None)).collect();
         out.push(Node::Submenu { label: "Show another tile".into(), rows });
@@ -31,8 +31,11 @@ pub fn rows(doc: &serde_json::Value, slot: u8) -> Vec<Node> {
     out.push(Node::Separator);
     out.push(cmd("flipx", "Flip left to right", true, cur.flip_x, None));
     out.push(cmd("flipy", "Flip top to bottom", true, cur.flip_y, None));
-    out.push(Node::Separator);
-    out.push(cmd("share", "Use this layout for every artboard", true, false, None));
+    // A tile keeps its own layout; sharing one across artboards is for drawing whole artboards as tiles.
+    if !tile {
+        out.push(Node::Separator);
+        out.push(cmd("share", "Use this layout for every artboard", true, false, None));
+    }
     out
 }
 
@@ -75,7 +78,7 @@ impl SlotUi {
     /// Draws the menu and does what is picked, as one undo step. Closes on a pick, a click away or Esc.
     pub fn show(&mut self, ctx: &Context, shell: &mut Shell, store: &mut Store) {
         let Some(o) = self.open.as_mut() else { return };
-        let rows = rows(&store.root_doc(), o.slot);
+        let rows = rows(store.doc(), o.slot);
         let anchor = Rect::from_min_size(o.at, vec2(1.0, 1.0));
         let (pal, look) = (shell.palette().clone(), shell.look());
         let res = menu_ui::dropdown(ctx, &mut o.st, anchor, &rows, &pal, look, shell.icons_mut(), &[anchor]);
@@ -83,7 +86,7 @@ impl SlotUi {
         let mut keep = o.st.open.is_some();
         if let Some(id) = res.run {
             keep = false;
-            let doc = store.root_doc().clone();
+            let doc = store.doc().clone();
             if let Some((to, label)) = apply(&doc, slot, &id) {
                 slots::put(store, label, to);
             }
@@ -126,8 +129,8 @@ pub fn paint_hover(ctx: &Context, canvas: &CanvasView, store: &Store, rect: Rect
     }
     let Some(n) = slot_under(canvas, store, rect, p) else { return };
     let Some(corners) = slot_corners(canvas, store, rect, n) else { return };
-    let doc = store.root_doc();
-    let name = slots::slot_name(&doc, &slots::layout_of(&doc)[n as usize - 1]);
+    let doc = store.doc();
+    let name = slots::slot_name(doc, &slots::layout_of(doc)[n as usize - 1]);
     let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("tile-slot-hover"))).with_clip_rect(rect);
     painter.add(Shape::closed_line(corners.to_vec(), Stroke::new(2.0, pal.accent)));
     // The labels sit in the middle of the part of the slot that shows, so they are never lost off the window.
@@ -178,6 +181,18 @@ mod tests {
         let r = rows(&json!({"width": 8, "height": 8}), 2);
         match &r[0] {
             Node::Command { enabled, why, .. } => assert!(!enabled && why.is_some()),
+            _ => panic!("expected a greyed row"),
+        }
+    }
+
+    #[test]
+    fn inside_a_tileset_tile_the_menu_offers_the_other_tiles() {
+        let d = json!({"width": 8, "height": 8, "ext": {"tiles.neighbours": [{"id": "tile:2", "name": "Bench middle", "doc": {}}, {"id": "tile:3", "name": "Bench lower", "doc": {}}]}});
+        assert_eq!(labels(&rows(&d, 2)), ["Show another tile > Bench middle, Bench lower", "Same as this one", "-", "Flip left to right", "Flip top to bottom"]);
+        assert_eq!(apply(&d, 2, "board:tile:3").unwrap().0, Some(json!({"artboard-1": {"2": {"board": "tile:3"}}})));
+        let alone = json!({"width": 8, "height": 8, "ext": {"tiles.neighbours": []}});
+        match &rows(&alone, 2)[0] {
+            Node::Command { enabled, why, .. } => assert!(!enabled && why.as_deref().is_some_and(|w| w.contains("Tileset panel"))),
             _ => panic!("expected a greyed row"),
         }
     }

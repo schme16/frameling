@@ -101,8 +101,8 @@ pub fn enabled(id: &str, t: &Tiles, st: &Store) -> bool {
         "tiles.guessEdges" => has_target(t, st) && t.tile_props(st, target(t, st)).contains_key("terrain"),
         "tiles.autoEdges" => t.with_root(st, |r| has_terrain_tiles(r.get("tileset"))),
         "tiles.coverReplace" | "tiles.coverKeep" | "tiles.coverAsk" | "tiles.coverMine" => has_tile_layer(st),
-        "tiles.slotsReset" => slots::has_layout(&st.root_doc()),
-        "tiles.slotsShare" => slots::has_layout(&st.root_doc()) && artboards_of(&st.root_doc()).len() > 1,
+        "tiles.slotsReset" => slots::has_layout(st.doc()),
+        "tiles.slotsShare" => !slots::is_tile_doc(st.doc()) && slots::has_layout(st.doc()) && artboards_of(st.doc()).len() > 1,
         _ => true,
     }
 }
@@ -204,11 +204,11 @@ pub fn run(id: &str, t: &mut Tiles, st: &mut Store, choices: &Choices) {
             t.says.push("Right-click a copy round your drawing to choose what shows there.".into());
         }
         "tiles.slotsReset" => {
-            let to = slots::after_reset(&st.root_doc());
+            let to = slots::after_reset(st.doc());
             slots::put(st, "Tile mode: same tile in every slot", to);
         }
         "tiles.slotsShare" => {
-            let to = slots::after_share(&st.root_doc());
+            let to = slots::after_share(st.doc());
             slots::put(st, "Tile mode: same layout for every artboard", to);
         }
         _ => {

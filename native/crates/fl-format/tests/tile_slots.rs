@@ -45,3 +45,19 @@ fn only_real_slots_real_boards_and_true_flips_are_kept() {
         "1": {"board": "", "flipX": false, "flipY": "yes"}, "2": {"board": 7, "flipX": true}, "3": 4, "6": {"board": "c", "junk": 1}}});
     assert_eq!(reopened(&doc(Some(odd)))["tileSlots"], json!({"a": {"2": {"flipX": true}, "6": {"board": "c"}}}));
 }
+
+#[test]
+fn a_tiles_own_slots_survive_a_save_and_a_reopen() {
+    let mut d = doc(None);
+    d["drawings"] = json!({"p1": {"id": "p1", "kind": "pixel", "width": 2, "height": 2, "pixels": {"$blob": "drawing:p1"}}});
+    let slots = json!({"2": {"board": "tile:2", "flipX": true}});
+    d["tileset"] = json!({"tileWidth": 2, "tileHeight": 2, "tiles": [
+        {"key": 1, "name": "A", "frames": [{"drawingId": "p1", "duration": 1}], "slots": slots},
+        {"key": 2, "name": "B", "frames": [{"drawingId": "p1", "duration": 1}], "slots": {"5": {"board": "x"}, "3": {}}}]});
+    let mut blobs = Blobs::new();
+    blobs.insert("drawing:p1".into(), vec![255u8; 16]);
+    let bytes = save_file(&d, &blobs, "test", WHEN, &SaveOptions::default()).expect("saves");
+    let back = load_file(&bytes).expect("opens").doc;
+    assert_eq!(back["tileset"]["tiles"][0]["slots"], slots);
+    assert!(back["tileset"]["tiles"][1].get("slots").is_none(), "nothing worth keeping, so no field");
+}

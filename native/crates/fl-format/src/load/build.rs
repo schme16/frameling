@@ -1048,28 +1048,34 @@ fn upgrade_lineage(doc: &mut Obj) {
 fn read_tile_slots(v: Option<&Value>) -> Option<Value> {
     let mut all = Obj::new();
     for (board, layout) in obj(v)? {
-        let mut slots = Obj::new();
-        for (n, slot) in obj(Some(layout)).into_iter().flatten() {
-            if !matches!(n.as_str(), "1" | "2" | "3" | "4" | "6" | "7" | "8" | "9") {
-                continue;
-            }
-            let Some(slot) = obj(Some(slot)) else { continue };
-            let mut one = Obj::new();
-            if let Some(b) = string(slot.get("board")).filter(|b| !b.is_empty()) {
-                one.insert("board".into(), b.into());
-            }
-            for k in ["flipX", "flipY"] {
-                if is_true(slot.get(k)) {
-                    one.insert(k.into(), Value::Bool(true));
-                }
-            }
-            if !one.is_empty() {
-                slots.insert(n.clone(), Value::Object(one));
-            }
-        }
-        if !slots.is_empty() {
-            all.insert(board.clone(), Value::Object(slots));
+        if let Some(slots) = read_slot_layout(Some(layout)) {
+            all.insert(board.clone(), slots);
         }
     }
     (!all.is_empty()).then_some(Value::Object(all))
+}
+
+/// One layout of neighbour slots (`{"2": {"board": "b", "flipX": true}}`), cleaned the same way as `tileSlots`. Also a tileset tile's
+/// optional `slots`, where `board` names another tile as `tile:<key>`.
+pub(crate) fn read_slot_layout(layout: Option<&Value>) -> Option<Value> {
+    let mut slots = Obj::new();
+    for (n, slot) in obj(layout)? {
+        if !matches!(n.as_str(), "1" | "2" | "3" | "4" | "6" | "7" | "8" | "9") {
+            continue;
+        }
+        let Some(slot) = obj(Some(slot)) else { continue };
+        let mut one = Obj::new();
+        if let Some(b) = string(slot.get("board")).filter(|b| !b.is_empty()) {
+            one.insert("board".into(), b.into());
+        }
+        for k in ["flipX", "flipY"] {
+            if is_true(slot.get(k)) {
+                one.insert(k.into(), Value::Bool(true));
+            }
+        }
+        if !one.is_empty() {
+            slots.insert(n.clone(), Value::Object(one));
+        }
+    }
+    (!slots.is_empty()).then_some(Value::Object(slots))
 }

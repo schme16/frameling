@@ -481,6 +481,10 @@ fn the_tile_tools_ops_and_commands_do_what_todays_do() {
             want["tileUi"]["flags"] = json!(fl);
             let mut want_cmp = want.clone();
             let mut got_cmp = got.clone();
+            // The other tiles an open tile carries for its neighbour slots are new here; the frozen answers predate them.
+            if let Some(e) = got_cmp.pointer_mut("/doc/ext").and_then(Value::as_object_mut) {
+                e.remove(fl_doc::tiles::slots::NEIGHBOURS_EXT);
+            }
             // The flags of tiles' on/off are compared as a whole.
             for k in ["on"] {
                 if let (Some(g), Some(w)) = (got_cmp.get_mut(k), want_cmp.get_mut(k)) {

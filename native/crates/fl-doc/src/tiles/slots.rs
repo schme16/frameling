@@ -5,6 +5,9 @@
 //! `{ "<board id>": { "2": { "board": "<other board id>", "flipX": true, "flipY": true } } }`. A slot that says nothing shows the board
 //! itself repeated (what tile mode always did), `board` picks another artboard to show there, and the flips turn what shows. A drawing
 //! with no `tileSlots` opens exactly as before. A pick that points at a board that is gone shows the board itself again.
+//!
+//! A tileset tile open for drawing works the same way, with the other tiles of the set in place of artboards: its document carries them
+//! (`NEIGHBOURS_EXT`), a pick names one as `tile:<key>`, and the tile keeps its layout as its own optional `slots` field.
 
 use crate::boards::{active_id, artboards_of};
 use crate::jv::s_or_empty;
@@ -13,6 +16,13 @@ use serde_json::{Map, Value};
 
 /// The document field.
 pub const KEY: &str = "tileSlots";
+
+/// In a tileset tile's document: the other tiles of the set, `[{ "id": "tile:<key>", "name", "doc" }]`, each `doc` a small document that
+/// shows that tile. Made when the tile opens and never written back.
+pub const NEIGHBOURS_EXT: &str = "tiles.neighbours";
+
+/// How a pick names a tile of the set.
+pub const TILE_PREFIX: &str = "tile:";
 
 /// The eight slot numbers, in reading order.
 pub const NUMBERS: [u8; 8] = [1, 2, 3, 4, 6, 7, 8, 9];
@@ -86,6 +96,34 @@ fn ids_of(doc: &Value) -> Vec<String> {
     artboards_of(doc).iter().map(|a| s_or_empty(a, "id").to_string()).collect()
 }
 
+/// Is this a tileset tile's document (the slots then show other tiles, not artboards)?
+pub fn is_tile_doc(doc: &Value) -> bool {
+    doc.get("ext").and_then(|e| e.get(NEIGHBOURS_EXT)).is_some()
+}
+
+fn neighbours(doc: &Value) -> &[Value] {
+    doc.get("ext").and_then(|e| e.get(NEIGHBOURS_EXT)).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
+}
+
+/// What a slot can show besides the open board, as (id, name): the other artboards, or in a tileset tile the other tiles of the set.
+pub fn sources(doc: &Value) -> Vec<(String, String)> {
+    if is_tile_doc(doc) {
+        return neighbours(doc).iter().map(|t| (s_or_empty(t, "id").to_string(), s_or_empty(t, "name").to_string())).collect();
+    }
+    let me = active_id(doc);
+    artboards_of(doc).iter().map(|a| (s_or_empty(a, "id").to_string(), s_or_empty(a, "name").to_string())).filter(|(id, _)| *id != me).collect()
+}
+
+/// The document a slot shows for a pick: the other tile, or the other artboard.
+pub fn source_doc(doc: &Value, id: &str) -> Value {
+    if id.starts_with(TILE_PREFIX) {
+        if let Some(d) = neighbours(doc).iter().find(|t| s_or_empty(t, "id") == id).and_then(|t| t.get("doc")) {
+            return d.clone();
+        }
+    }
+    crate::boards::artboard_doc(doc, id)
+}
+
 /// The layout saved for a board, as written (nothing checked against the boards that exist).
 pub fn saved_layout(doc: &Value, board: &str) -> Layout {
     let mut out: Layout = Default::default();
@@ -103,7 +141,7 @@ pub fn saved_layout(doc: &Value, board: &str) -> Layout {
 /// into "this one".
 pub fn layout_of(doc: &Value) -> Layout {
     let me = active_id(doc);
-    let ids = ids_of(doc);
+    let ids: Vec<String> = sources(doc).into_iter().map(|(id, _)| id).collect();
     let mut out = saved_layout(doc, &me);
     for s in out.iter_mut() {
         if s.board.as_ref().is_some_and(|b| *b == me || !ids.contains(b)) {
@@ -122,7 +160,7 @@ pub fn has_layout(doc: &Value) -> bool {
 /// The words for what a slot shows: the board's name, or "Same as this one".
 pub fn slot_name(doc: &Value, s: &Slot) -> String {
     match &s.board {
-        Some(id) => artboards_of(doc).iter().find(|a| s_or_empty(a, "id") == id).map(|a| s_or_empty(a, "name").to_string()).unwrap_or_else(|| "Same as this one".into()),
+        Some(id) => sources(doc).into_iter().find(|(i, _)| i == id).map(|(_, name)| name).unwrap_or_else(|| "Same as this one".into()),
         None => "Same as this one".into(),
     }
 }
@@ -227,9 +265,23 @@ pub fn same(a: &Option<Value>, doc: &Value) -> bool {
     a.as_ref() == doc.get(KEY)
 }
 
-/// Saves new picks in the drawing, as one undo step with this label. False (and no step) when nothing would change.
+/// A tileset tile's layout as its document holds it, ready to keep on the tile as `slots` (None when every slot says nothing).
+pub fn tile_layout_of(sub: &Value) -> Option<Value> {
+    sub.get(KEY).and_then(|t| t.get(active_id(sub))).filter(|l| l.as_object().is_some_and(|m| !m.is_empty())).cloned()
+}
+
+/// A tile's saved `slots` as the `tileSlots` of the document it opens in.
+pub fn tile_slots_for_doc(tile: &Value) -> Option<Value> {
+    let l = tile.get("slots").filter(|l| l.as_object().is_some_and(|m| !m.is_empty()))?;
+    let mut m = Map::new();
+    m.insert(crate::boards::FIRST_ID.to_string(), l.clone());
+    Some(Value::Object(m))
+}
+
+/// Saves new picks in the open document (the tile, while one is open), as one undo step with this label. False (and no step) when
+/// nothing would change.
 pub fn put(store: &mut Store, label: &str, to: Option<Value>) -> bool {
-    if same(&to, &store.root_doc()) {
+    if same(&to, store.doc()) {
         return false;
     }
     store.update(
