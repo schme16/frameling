@@ -203,6 +203,53 @@ pub fn taper_words(v: f64) -> String {
 
 // ---------------------------------------------------------------- the tool settings kept between launches
 
+/// The shape of the pencil's tip on a vector layer: the usual round point, a square one, or a flat chisel held at an angle.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PencilTip {
+    #[default]
+    Round,
+    Square,
+    Chisel,
+}
+
+impl PencilTip {
+    pub const ALL: [PencilTip; 3] = [PencilTip::Round, PencilTip::Square, PencilTip::Chisel];
+
+    /// The word kept in the settings file. Anything unknown is the usual round tip.
+    pub fn of(id: &str) -> PencilTip {
+        match id {
+            "square" => PencilTip::Square,
+            "chisel" => PencilTip::Chisel,
+            _ => PencilTip::Round,
+        }
+    }
+
+    pub fn id(self) -> &'static str {
+        match self {
+            PencilTip::Round => "round",
+            PencilTip::Square => "square",
+            PencilTip::Chisel => "chisel",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            PencilTip::Round => "Round",
+            PencilTip::Square => "Square",
+            PencilTip::Chisel => "Chisel",
+        }
+    }
+
+    /// The next one round the ring (for a command that cycles).
+    pub fn next(self) -> PencilTip {
+        match self {
+            PencilTip::Round => PencilTip::Square,
+            PencilTip::Square => PencilTip::Chisel,
+            PencilTip::Chisel => PencilTip::Round,
+        }
+    }
+}
+
 /// The settings that belong to a tool and not to the drawing (`ToolSettings`): what the drawing tools here read.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ToolSettings {
@@ -212,6 +259,8 @@ pub struct ToolSettings {
     pub eraser_size: f64,
     /// Pencil on vector layers: false draws the hand-drawn outline, true a clean even line.
     pub pencil_clean: bool,
+    /// Pencil on vector layers: the shape of its tip.
+    pub pencil_tip: PencilTip,
     /// Rectangle, ellipse, line, polygon and star: outline thickness.
     pub shape_stroke: f64,
     /// Rectangle: how rounded the corners are.
@@ -244,6 +293,7 @@ impl Default for ToolSettings {
             pencil_size: 2.0,
             eraser_size: 16.0,
             pencil_clean: false,
+            pencil_tip: PencilTip::Round,
             shape_stroke: 4.0,
             corner_radius: 0.0,
             polygon_sides: 6.0,
@@ -274,6 +324,7 @@ impl ToolSettings {
             pencil_size: num("pencilSize", d.pencil_size),
             eraser_size: num("eraserSize", d.eraser_size),
             pencil_clean: flag("pencilClean", d.pencil_clean),
+            pencil_tip: PencilTip::of(&word("pencilTip", "round")),
             shape_stroke: num("shapeStroke", d.shape_stroke),
             corner_radius: num("cornerRadius", d.corner_radius),
             polygon_sides: num("polygonSides", d.polygon_sides),
@@ -298,6 +349,7 @@ impl ToolSettings {
         o.insert("pencilSize".into(), json!(self.pencil_size));
         o.insert("eraserSize".into(), json!(self.eraser_size));
         o.insert("pencilClean".into(), json!(self.pencil_clean));
+        o.insert("pencilTip".into(), json!(self.pencil_tip.id()));
         o.insert("shapeStroke".into(), json!(self.shape_stroke));
         o.insert("cornerRadius".into(), json!(self.corner_radius));
         o.insert("polygonSides".into(), json!(self.polygon_sides));
@@ -314,5 +366,32 @@ impl ToolSettings {
         o.insert("recordKeep".into(), json!(self.record_keep));
         o.insert("recordFace".into(), json!(self.record_face));
         Value::Object(o)
+    }
+}
+
+#[cfg(test)]
+mod pencil_tip_tests {
+    use super::*;
+
+    #[test]
+    fn the_pencil_tip_is_kept_and_an_old_file_reads_as_round() {
+        let mut t = ToolSettings::default();
+        assert_eq!(t.pencil_tip, PencilTip::Round);
+        t.pencil_tip = PencilTip::Chisel;
+        let saved = t.to_json(&json!({"somethingElse": 1}));
+        assert_eq!(saved["pencilTip"], "chisel");
+        assert_eq!(saved["somethingElse"], 1);
+        assert_eq!(ToolSettings::from_json(&saved).pencil_tip, PencilTip::Chisel);
+        assert_eq!(ToolSettings::from_json(&json!({"pencilSize": 3})).pencil_tip, PencilTip::Round, "a file from before the tip existed");
+        assert_eq!(ToolSettings::from_json(&json!({"pencilTip": "wobbly"})).pencil_tip, PencilTip::Round, "a word it does not know");
+    }
+
+    #[test]
+    fn every_tip_has_a_word_a_label_and_a_next() {
+        for t in PencilTip::ALL {
+            assert_eq!(PencilTip::of(t.id()), t);
+            assert!(!t.label().is_empty() && !t.label().contains('\u{2014}'));
+        }
+        assert_eq!(PencilTip::Round.next().next().next(), PencilTip::Round);
     }
 }

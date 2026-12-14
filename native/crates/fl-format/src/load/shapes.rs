@@ -521,6 +521,9 @@ pub fn read_tip(raw: Option<&Value>) -> Option<Value> {
     if kind == "nib" {
         put(&mut tip, "roundness", tnum(r.get("roundness"), 0.05, 1.0));
         put(&mut tip, "nibAngle", tnum(r.get("nibAngle"), -90.0, 90.0).map(round));
+        if is_true(r.get("flat")) {
+            tip.insert("flat".into(), Value::Bool(true));
+        }
         if let Some(s) = string(r.get("angle")).filter(|s| STAMP_ANGLES.contains(s)) {
             tip.insert("angle".into(), Value::String(s.to_string()));
         }
@@ -1104,5 +1107,21 @@ pub fn read_folders(raw: Option<&Value>, layers: &mut [Obj]) -> Option<Value> {
         None
     } else {
         Some(Value::Object(folders.into_iter().map(|(k, v)| (k, Value::Object(v))).collect()))
+    }
+}
+
+#[cfg(test)]
+mod flat_nib_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_flat_nib_survives_opening_and_an_oval_one_stays_without_the_word() {
+        let flat = read_tip(Some(&json!({"kind": "nib", "flat": true, "roundness": 1, "nibAngle": 0, "angle": "upright"}))).unwrap();
+        assert_eq!(flat["flat"], json!(true));
+        let oval = read_tip(Some(&json!({"kind": "nib", "roundness": 0.5}))).unwrap();
+        assert!(oval.get("flat").is_none());
+        let wrong = read_tip(Some(&json!({"kind": "nib", "flat": "yes"}))).unwrap();
+        assert!(wrong.get("flat").is_none(), "only a true counts");
     }
 }

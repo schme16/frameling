@@ -196,9 +196,9 @@ impl ToolOptionsPanel {
     }
 
     fn pixel_size_and_perfect(&mut self, ui: &mut Ui, s: Skin, grid: (f64, f64)) {
-        let (size, perfect) = {
+        let (size, perfect, shape) = {
             let st = self.state.borrow();
-            (st.pixel.brush_size, st.pixel.perfect)
+            (st.pixel.brush_size, st.pixel.perfect, st.pixel.brush_shape)
         };
         let range = t::brush_range(grid.0 * self.ps, grid.1 * self.ps, 1.0);
         let spec = SliderSpec::new(1.0, range.max).curved(range.typed_max).step(1.0);
@@ -207,6 +207,12 @@ impl ToolOptionsPanel {
             let v = t::typed_size(v, true).round().max(1.0);
             self.state.borrow_mut().set_pixel(|p| p.brush_size = v);
         }
+        ui.add_space(GAP);
+        if let Some(i) = controls::choice(ui, s, "px-tip", "Tip", &["Square", "Round"], usize::from(shape == fl_pixel::px::BrushShape::Round), true) {
+            self.state.borrow_mut().set_pixel(|p| p.brush_shape = if i == 1 { fl_pixel::px::BrushShape::Round } else { fl_pixel::px::BrushShape::Square });
+        }
+        ui.add_space(4.0);
+        controls::tip(ui, s, "The shape of the pencil's point. Square paints a full block of pixels, Round rounds off the corners of a bigger size.");
         ui.add_space(GAP);
         if controls::toggle(ui, s, "px-perfect", "Pixel perfect", perfect, true) {
             self.state.borrow_mut().set_pixel(|p| p.perfect = !perfect);

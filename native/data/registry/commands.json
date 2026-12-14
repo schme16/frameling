@@ -7821,6 +7821,84 @@
   "hasChecked": true
  },
  {
+  "id": "pencil.tip",
+  "label": "Pencil tip: next shape (round, square, chisel)",
+  "category": "Tools",
+  "description": "Change the shape of the pencil's point to the next one. On a pixel layer it flips between square and round.",
+  "help": "tool-pencil",
+  "keywords": [
+   "tip",
+   "nib",
+   "point",
+   "shape",
+   "square",
+   "round",
+   "chisel",
+   "pencil",
+   "brush shape"
+  ],
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "pencil.tipRound",
+  "label": "Pencil tip: round",
+  "category": "Tools",
+  "description": "The usual pencil point: a round line.",
+  "help": "tool-pencil",
+  "keywords": [
+   "tip",
+   "nib",
+   "point",
+   "shape",
+   "round",
+   "pencil"
+  ],
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": true
+ },
+ {
+  "id": "pencil.tipSquare",
+  "label": "Pencil tip: square",
+  "category": "Tools",
+  "description": "A square pencil point: square ends and corners on a vector layer, a full block of pixels on a pixel layer.",
+  "help": "tool-pencil",
+  "keywords": [
+   "tip",
+   "nib",
+   "point",
+   "shape",
+   "square",
+   "block",
+   "pencil"
+  ],
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": true
+ },
+ {
+  "id": "pencil.tipChisel",
+  "label": "Pencil tip: chisel (vector layers)",
+  "category": "Tools",
+  "description": "A flat chisel point held at an angle, thick one way and thin the other, like calligraphy. For vector layers.",
+  "help": "tool-pencil",
+  "keywords": [
+   "tip",
+   "nib",
+   "point",
+   "shape",
+   "chisel",
+   "flat",
+   "calligraphy",
+   "pencil"
+  ],
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": true
+ },
+ {
   "id": "pen.check",
   "label": "Check my pen with Quill...",
   "category": "Help",

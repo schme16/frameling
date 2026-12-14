@@ -78,7 +78,7 @@ pub fn plan(tool: &str, pixel: bool) -> &'static [Item] {
     }
     match tool {
         "brush" => &[ColourA, BrushPicker, BrushSize, Stabilizer("brush"), Smoothing, GrainGrows, HoldTidy, Mirror],
-        "pencil" => &[ColourA, PencilLine, PencilSize, Stabilizer("pencil"), HoldTidy, Mirror],
+        "pencil" => &[ColourA, PencilLine, PencilSize, PencilTip, Stabilizer("pencil"), HoldTidy, Mirror],
         "eraser" => &[EraserWay, EraserSize, Stabilizer("eraser"), Mirror],
         "rect" => &[ShapeInside, ShapeOutline, ShapeStroke, Corners, Merge, Mirror],
         "ellipse" | "pen" => &[ShapeInside, ShapeOutline, ShapeStroke, Merge, Mirror],
@@ -99,9 +99,9 @@ fn pixel_plan(tool: &str) -> &'static [Item] {
         // In the vector brush's order: the brush, its size, steady, then what is the pixel brush's own.
         "brush" => &[ColourA, BrushPicker, PxBrushSize, Stabilizer("brush"), PxOpacity, PxHardness, PxEdges, PxSpacing, PxFlow, Mirror, FROM_PICK_PX],
         "pixel-brush" => &[ColourA, BrushPicker, PxBrushSize, Stabilizer("pixel-brush"), PxOpacity, PxHardness, PxEdges, PxSpacing, PxFlow, Mirror, FROM_PICK_PX],
-        "pencil" => &[ColourA, PxSize, PxPerfect, Stabilizer("pencil"), Mirror],
+        "pencil" => &[ColourA, PxSize, PxTip, PxPerfect, Stabilizer("pencil"), Mirror],
         "eraser" => &[PxEraserSize, Stabilizer("eraser"), Mirror],
-        "shade" => &[PxShadeWay, PxSize, PxPerfect, Mirror, Stabilizer("shade")],
+        "shade" => &[PxShadeWay, PxSize, PxTip, PxPerfect, Mirror, Stabilizer("shade")],
         "dither" => &[ColourA, PxDitherSize, Mirror],
         "spray" => &[ColourA, PxSpraySize, Stabilizer("spray"), Mirror],
         "soft-brush" | "airbrush" | "highlighter" => &[ColourA, SoftSize, SoftHardness, SoftFlow, SoftBuilds, Stabilizer("soft-brush")],
@@ -174,6 +174,17 @@ mod tests {
         assert_eq!(plan("brush", false)[..4], [ColourA, BrushPicker, BrushSize, Stabilizer("brush")]);
         assert_eq!(pixel_plan("pencil")[..2], [ColourA, PxSize]);
         assert_eq!(pixel_plan("pixel-select-wand")[0], PxSelectOp);
+    }
+
+    #[test]
+    fn the_pencil_tip_sits_right_after_the_size_on_both_kinds_of_layer() {
+        let v = plan("pencil", false);
+        let at = v.iter().position(|i| *i == PencilSize).unwrap();
+        assert_eq!(v[at + 1], PencilTip);
+        let p = pixel_plan("pencil");
+        let at = p.iter().position(|i| *i == PxSize).unwrap();
+        assert_eq!(p[at + 1], PxTip);
+        assert!(pixel_plan("shade").contains(&PxTip), "the shade tool paints with the same tip");
     }
 
     #[test]

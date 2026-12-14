@@ -648,6 +648,33 @@ fn a_two_by_two_pencil_reaches_up_and_left_of_the_pointer_pixel() {
     assert_eq!(painted(LowerRight, "pencil", 3.0).len(), 9);
 }
 
+// The pencil's tip: a square one paints the whole block of pixels, a round one rounds the corners off a bigger size.
+#[test]
+fn a_square_pencil_paints_a_square_block_and_a_round_one_rounds_the_corners() {
+    let doc = json!({"format": "frameling", "version": 5, "id": "d", "name": "T", "width": 16, "height": 16, "fps": 12, "length": 2, "background": "#ffffff",
+        "layers": [{"id": "l1", "name": "Pixels", "kind": "pixel", "pixelSize": 1, "visible": true, "locked": false, "opacity": 1, "cels": []}],
+        "drawings": {}, "clips": [], "markers": [], "swatches": []});
+    let mk = |x: f64, y: f64, t: f64| ToolPointer { x, y, pressure: 0.5, has_pressure: false, shift: false, alt: false, modifier: false, button: 0, pointer_type: PointerType::Mouse, time: t, tilt_x: None, tilt_y: None, twist: None };
+    let painted = |shape: BrushShape, size: f64| {
+        let mut run = Run::new(&doc);
+        run.store.set_ui_with(|ui| ui.active_layer_id = Some("l1".into()));
+        run.draw.px.opts.brush_size = size;
+        run.draw.px.opts.brush_shape = shape;
+        run.draw.px.opts.perfect = false;
+        run.stroke("pencil", &[mk(8.5, 8.5, 0.0), mk(8.5, 8.5, 4.0)], false);
+        let grid = base64_grid(&run.cels()[0]["grid"]);
+        (0..16 * 16).filter(|i| grid[i * 4 + 3] > 0).map(|i| (i % 16, i / 16)).collect::<Vec<(usize, usize)>>()
+    };
+    let square = painted(BrushShape::Square, 5.0);
+    assert_eq!(square.len(), 25, "a 5 pixel square tip covers every pixel of its 5 by 5 block");
+    let (xs, ys): (Vec<usize>, Vec<usize>) = square.iter().cloned().unzip();
+    assert_eq!((xs.iter().min(), xs.iter().max(), ys.iter().min(), ys.iter().max()), (Some(&6), Some(&10), Some(&6), Some(&10)));
+    let round = painted(BrushShape::Round, 5.0);
+    assert!(round.len() < 25 && round.len() > 12, "{} pixels", round.len());
+    assert!(!round.contains(&(6, 6)) && square.contains(&(6, 6)), "the round tip leaves the corner out");
+    assert_eq!(painted(BrushShape::Round, 1.0), painted(BrushShape::Square, 1.0), "a one pixel tip is a pixel either way");
+}
+
 // fb-recolour-bucket: with "Fill all of this colour" on, Shift reaches every frame of the layer, Ctrl every pixel layer on the frame, both
 // together all of both; a plain click stays on this layer and this frame.
 #[test]
