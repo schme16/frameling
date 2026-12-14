@@ -77,17 +77,18 @@ pub fn plan(tool: &str, pixel: bool) -> &'static [Item] {
         return pixel_plan(tool);
     }
     match tool {
-        "brush" => &[BrushPicker, BrushSize, Stabilizer("brush"), Smoothing, GrainGrows, HoldTidy, Mirror],
-        "pencil" => &[PencilLine, PencilSize, Stabilizer("pencil"), HoldTidy, Mirror],
+        "brush" => &[ColourA, BrushPicker, BrushSize, Stabilizer("brush"), Smoothing, GrainGrows, HoldTidy, Mirror],
+        "pencil" => &[ColourA, PencilLine, PencilSize, Stabilizer("pencil"), HoldTidy, Mirror],
         "eraser" => &[EraserWay, EraserSize, Stabilizer("eraser"), Mirror],
-        "rect" => &[ShapeStroke, Corners, Merge, Mirror],
-        "ellipse" | "line" | "pen" => &[ShapeStroke, Merge, Mirror],
-        "polygon" => &[Sides, ShapeStroke, Merge, Mirror],
-        "star" => &[Points, Dip, ShapeStroke, Merge, Mirror],
+        "rect" => &[ShapeInside, ShapeOutline, ShapeStroke, Corners, Merge, Mirror],
+        "ellipse" | "pen" => &[ShapeInside, ShapeOutline, ShapeStroke, Merge, Mirror],
+        "line" => &[ColourA, ShapeStroke, Merge, Mirror],
+        "polygon" => &[ShapeInside, ShapeOutline, ShapeStroke, Sides, Merge, Mirror],
+        "star" => &[ShapeInside, ShapeOutline, ShapeStroke, Points, Dip, Merge, Mirror],
         "select" | "select-lasso" | "select-polygon" => &[Picks],
         "select-magnetic" => &[Picks, Cling],
-        "fill" => &[FillGap, FillTop, FillAll],
-        "text" => &[TextFont, TextSize, TextWeight, TextAlign],
+        "fill" => &[ColourA, FillGap, FillTop, FillAll],
+        "text" => &[ColourA, TextFont, TextSize, TextWeight, TextAlign],
         _ => &[],
     }
 }
@@ -96,25 +97,27 @@ pub fn plan(tool: &str, pixel: bool) -> &'static [Item] {
 fn pixel_plan(tool: &str) -> &'static [Item] {
     match tool {
         // In the vector brush's order: the brush, its size, steady, then what is the pixel brush's own.
-        "brush" => &[BrushPicker, PxBrushSize, Stabilizer("brush"), PxOpacity, PxHardness, PxEdges, PxSpacing, PxFlow, Mirror, FROM_PICK_PX],
-        "pixel-brush" => &[BrushPicker, PxBrushSize, Stabilizer("pixel-brush"), PxOpacity, PxHardness, PxEdges, PxSpacing, PxFlow, Mirror, FROM_PICK_PX],
-        "pencil" => &[PxSize, PxPerfect, Stabilizer("pencil"), Mirror],
+        "brush" => &[ColourA, BrushPicker, PxBrushSize, Stabilizer("brush"), PxOpacity, PxHardness, PxEdges, PxSpacing, PxFlow, Mirror, FROM_PICK_PX],
+        "pixel-brush" => &[ColourA, BrushPicker, PxBrushSize, Stabilizer("pixel-brush"), PxOpacity, PxHardness, PxEdges, PxSpacing, PxFlow, Mirror, FROM_PICK_PX],
+        "pencil" => &[ColourA, PxSize, PxPerfect, Stabilizer("pencil"), Mirror],
         "eraser" => &[PxEraserSize, Stabilizer("eraser"), Mirror],
         "shade" => &[PxShadeWay, PxSize, PxPerfect, Mirror, Stabilizer("shade")],
-        "dither" => &[PxDitherSize, Mirror],
-        "spray" => &[PxSpraySize, Stabilizer("spray"), Mirror],
-        "soft-brush" | "airbrush" | "highlighter" | "soft-eraser" | "smudge" => &[SoftSize, SoftHardness, SoftFlow, SoftBuilds, Stabilizer("soft-brush")],
-        "charcoal" => &[DryMedium, DrySize, DryPress, DryEdge, GrainGrows, Stabilizer("charcoal")],
+        "dither" => &[ColourA, PxDitherSize, Mirror],
+        "spray" => &[ColourA, PxSpraySize, Stabilizer("spray"), Mirror],
+        "soft-brush" | "airbrush" | "highlighter" => &[ColourA, SoftSize, SoftHardness, SoftFlow, SoftBuilds, Stabilizer("soft-brush")],
+        "soft-eraser" | "smudge" => &[SoftSize, SoftHardness, SoftFlow, SoftBuilds, Stabilizer("soft-brush")],
+        "charcoal" => &[ColourA, DryMedium, DrySize, DryPress, DryEdge, GrainGrows, Stabilizer("charcoal")],
         "clone-stamp" => &[CloneSample, CloneAlign, CloneSize, CloneHardness, CloneFlow, CloneSource],
         "blur-brush" | "sharpen-brush" => &[RetouchSize, RetouchHardness, RetouchAmount],
         "slice" => &[SliceShow, SLICES],
-        "rect" | "ellipse" | "line" => &[PxFilled, PxThick, PxOutline, Mirror],
-        "fill" => &[FillAlike, FillTouching, FillSmooth],
+        "rect" | "ellipse" => &[ShapeInside, ShapeOutline, PxFilled, PxThick, PxOutline, Mirror],
+        "line" => &[ColourA, PxThick, PxOutline, Mirror],
+        "fill" => &[ColourA, FillAlike, FillTouching, FillSmooth],
         "select" | "pixel-select" | "pixel-select-lasso" | "select-lasso" | "pixel-select-polygon" | "select-polygon" => &[PxSelectOp, SEL_ALL, SEL_INVERT, SEL_NONE, FLIP_H, FLIP_V],
         "pixel-select-magnetic" | "select-magnetic" => &[PxSelectOp, Cling, SEL_ALL, SEL_INVERT, SEL_NONE, FLIP_H, FLIP_V],
         "pixel-select-wand" => &[PxSelectOp, PxMatch, PxTouching, SEL_ALL, SEL_INVERT, SEL_NONE, FLIP_H, FLIP_V],
         "eyedropper" => &[PickLayer],
-        "text" => &[PxTextFont, PxTextSize, PxTextBold, PxTextAlign, PxTextSpacing, PxTextLineGap],
+        "text" => &[ColourA, PxTextFont, PxTextSize, PxTextBold, PxTextAlign, PxTextSpacing, PxTextLineGap],
         _ => &[],
     }
 }
@@ -165,13 +168,12 @@ mod tests {
 
     #[test]
     fn the_most_wanted_item_comes_first() {
-        // The brushes, pixel and vector alike: the brush, its size, then steady. The tile tools: the flips first. Select: its mode first.
-        assert_eq!(pixel_plan("brush")[..3], [BrushPicker, PxBrushSize, Stabilizer("brush")]);
-        assert_eq!(pixel_plan("pixel-brush")[..3], [BrushPicker, PxBrushSize, Stabilizer("pixel-brush")]);
-        assert_eq!(plan("brush", false)[..3], [BrushPicker, BrushSize, Stabilizer("brush")]);
-        assert_eq!(pixel_plan("pencil")[0], PxSize);
+        // The brushes, pixel and vector alike: the colour, the brush, its size, then steady. Select: its mode first.
+        assert_eq!(pixel_plan("brush")[..4], [ColourA, BrushPicker, PxBrushSize, Stabilizer("brush")]);
+        assert_eq!(pixel_plan("pixel-brush")[..4], [ColourA, BrushPicker, PxBrushSize, Stabilizer("pixel-brush")]);
+        assert_eq!(plan("brush", false)[..4], [ColourA, BrushPicker, BrushSize, Stabilizer("brush")]);
+        assert_eq!(pixel_plan("pencil")[..2], [ColourA, PxSize]);
         assert_eq!(pixel_plan("pixel-select-wand")[0], PxSelectOp);
-        assert_eq!(plan("brush", false)[..2], [BrushPicker, BrushSize]);
     }
 
     #[test]

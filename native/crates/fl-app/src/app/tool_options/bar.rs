@@ -68,6 +68,11 @@ pub enum Item {
     TextSize,
     TextWeight,
     TextAlign,
+    /// What the tool paints with (colour A), first on the bar of every tool that paints.
+    ColourA,
+    /// A new shape's inside (colour A, or none) and its outline (colour B, or none).
+    ShapeInside,
+    ShapeOutline,
     /// The Text tool on a pixel layer: its font, how many times bigger, bold, the gaps between letters and lines, and how lines line up.
     PxTextFont,
     PxTextSize,
@@ -197,6 +202,8 @@ pub(super) fn need(item: Item) -> f32 {
         TextAlign | PencilLine | EraserWay | Picks => 230.0,
         FillTop | FillAll | PickLayer | Merge => 190.0,
         TextFont => 190.0,
+        ColourA => 100.0,
+        ShapeInside | ShapeOutline => 120.0,
         PxTextFont | PxTextAlign => 230.0,
         PxTextBold => 110.0,
         TextWeight => 170.0,
@@ -427,8 +434,8 @@ impl ToolOptionsPanel {
                     return false;
                 }
                 let spec = SliderSpec::new(range.min, range.max).curved(range.typed_max).step(0.5);
-                let label = if tool == "line" || tool == "pen" { "Thickness" } else { "Outline" };
-                if let Some(v) = slider(ui, "bar-shape-stroke", label, settings.shape_stroke, &spec, format!("{}px", fmt(settings.shape_stroke)), "How thick the line is. The outline takes colour B, in the Colours panel.") {
+                let tip = if tool == "line" { "How thick the line is." } else { "How thick the outline is. Its colour is the Outline colour, just before." };
+                if let Some(v) = slider(ui, "bar-shape-stroke", "Thickness", settings.shape_stroke, &spec, format!("{}px", fmt(settings.shape_stroke)), tip) {
                     let v = t::typed_size(v, false);
                     self.state.borrow_mut().set_settings(|t| t.shape_stroke = v);
                 }
@@ -556,6 +563,7 @@ impl ToolOptionsPanel {
                 }
             }
             Item::TextFont | Item::TextSize | Item::TextWeight | Item::TextAlign => return self.bar_text(ui, cx, s, item),
+            Item::ColourA | Item::ShapeInside | Item::ShapeOutline => return bar_colour(ui, cx, s, item, tool),
             other => return self.bar_more_item(ui, cx, s, other, tool, w, h, grid, brush),
         }
         true
@@ -622,19 +630,101 @@ impl ToolOptionsPanel {
     }
 }
 
+/// The colour items: a word, the colour (click for the picker, with your colours in it), and for a shape's inside and outline a way to
+/// have none. Colour A is what the tool paints with; a shape is filled with A and outlined with B.
+fn bar_colour(ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, item: Item, tool: &str) -> bool {
+    use crate::app::shell::theme::font;
+    use crate::app::shell::tip::TipExt;
+    let (a, b) = {
+        let st = cx.store.borrow();
+        (fl_doc::colour::colour_a(st.ui()), fl_doc::colour::colour_b(st.ui()))
+    };
+    let colour_a_now = cx.store.borrow().ui().color.clone();
+    let (label, now, can_be_none, tip) = match item {
+        Item::ColourA => ("Colour", Some(colour_a_now.clone()), false, if tool == "text" { "The colour of the words (colour A)." } else { "What it paints with (colour A). Click for the picker." }),
+        Item::ShapeInside => ("Inside", a, true, "The colour the shape is filled with (colour A), or none."),
+        _ => ("Outline", b, true, "The colour of the shape's outline (colour B), or none."),
+    };
+    {
+        let g = ui.painter().layout_no_wrap(label.to_string(), font(s.look, 600, s.look.metrics().fs), s.pal.text);
+        let (lr, _) = ui.allocate_exact_size(vec2(g.size().x, ROW_H), Sense::hover());
+        ui.painter().galley(egui::pos2(lr.left(), lr.center().y - g.size().y / 2.0), g, egui::Color32::PLACEHOLDER);
+        ui.interact(lr, egui::Id::unique(("bar-colour-tip", label)), Sense::hover()).tip(tip);
+        let set = |cx: &mut PanelCx<'_>, v: Option<String>| {
+            let mut st = cx.store.borrow_mut();
+            st.set_ui_with(|u| match (item, v) {
+                (Item::ShapeOutline, v) => u.fill_color = v,
+                (_, Some(v)) => {
+                    u.color = v;
+                    u.stroke_on = true;
+                }
+                (_, None) => u.stroke_on = false,
+            });
+        };
+        match now {
+            Some(hex) => {
+                let field = crate::app::controls::ColourField { id: egui::Id::unique(("bar-colour", label)), label, value: &hex, alpha: true, why: "", size: 22.0, ring: false, square: false, edge: 1.0, quick: true };
+                let out = crate::app::controls::colour_field(ui, s, &field);
+                if let Some(v) = out.changed {
+                    set(cx, Some(v));
+                }
+                if can_be_none {
+                    let (r, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
+                    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                    let p = ui.painter();
+                    let col = if resp.hovered() { s.pal.text } else { s.pal.muted };
+                    let c = r.center();
+                    p.line_segment([c + vec2(-4.0, -4.0), c + vec2(4.0, 4.0)], egui::Stroke::new(1.5, col));
+                    p.line_segment([c + vec2(4.0, -4.0), c + vec2(-4.0, 4.0)], egui::Stroke::new(1.5, col));
+                    resp.clone().tip(if item == Item::ShapeInside { "No inside: just the outline" } else { "No outline" });
+                    if resp.clicked() {
+                        set(cx, None);
+                    }
+                }
+            }
+            None => {
+                // None: an empty circle with a line through it. A click gives it a colour again.
+                let (r, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
+                let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                let p = ui.painter();
+                p.circle_stroke(r.center(), 10.0, egui::Stroke::new(1.0, if resp.hovered() { s.pal.text } else { s.pal.line }));
+                p.line_segment([r.left_bottom() + vec2(5.0, -5.0), r.right_top() + vec2(-5.0, 5.0)], egui::Stroke::new(1.5, s.pal.danger));
+                resp.clone().tip(if item == Item::ShapeInside { "No inside. Click to fill it with colour A." } else { "No outline. Click to give it one." });
+                if resp.clicked() {
+                    let back = if item == Item::ShapeInside { colour_a_now.clone() } else { "#000000".to_string() };
+                    set(cx, Some(back));
+                }
+            }
+        }
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn the_tools_people_use_most_have_their_own_items() {
-        assert_eq!(plan("brush", false)[..2], [Item::BrushPicker, Item::BrushSize]);
+        assert_eq!(plan("brush", false)[..3], [Item::ColourA, Item::BrushPicker, Item::BrushSize]);
         assert!(plan("eraser", false).contains(&Item::EraserWay));
         assert!(plan("fill", false).contains(&Item::FillGap));
         assert!(plan("select", false).contains(&Item::Picks));
         assert!(plan("rect", false).contains(&Item::Corners));
         assert!(plan("star", false).contains(&Item::Points));
         assert!(plan("text", false).contains(&Item::TextSize));
+    }
+
+    /// The tools that paint start their bar with what they paint with, and a shape with its inside, outline and how thick.
+    #[test]
+    fn painting_tools_put_their_colours_first() {
+        for (tool, pixel) in [("brush", false), ("pencil", false), ("fill", false), ("text", false), ("line", false), ("brush", true), ("pencil", true), ("fill", true), ("text", true), ("spray", true), ("charcoal", true), ("line", true)] {
+            assert_eq!(plan(tool, pixel).first(), Some(&Item::ColourA), "{tool} pixel={pixel}");
+        }
+        for (tool, pixel) in [("rect", false), ("ellipse", false), ("polygon", false), ("star", false), ("pen", false), ("rect", true), ("ellipse", true)] {
+            assert_eq!(&plan(tool, pixel)[..2], &[Item::ShapeInside, Item::ShapeOutline], "{tool} pixel={pixel}");
+        }
+        assert!(!plan("eraser", false).contains(&Item::ColourA), "an eraser paints nothing");
     }
 
     /// Pixel text kept everything under More: its font, size, bold and spacing now sit on the bar, as the vector Text tool's do.

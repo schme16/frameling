@@ -32,6 +32,7 @@ pub fn body_ids(item: Item) -> &'static [&'static str] {
         TextSize => &["text-size"],
         TextWeight => &["text-weight"],
         TextAlign => &["text-align"],
+        ColourA | ShapeInside | ShapeOutline => &[],
         PxTextFont => &["pxt-font"],
         PxTextSize => &["pxt-size"],
         PxTextBold => &["pxt-bold"],

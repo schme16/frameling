@@ -1,4 +1,4 @@
-Every tool keeps its settings in the bar along the top of the canvas, right under the menus. It starts with the tool's name, then the options in the order you reach for them. Brush opens on its picker and size. Shapes have their outline. The eraser has its reach.
+Every tool keeps its settings in the bar along the top of the canvas, right under the menus. It starts with the tool's name, then the options in the order you reach for them. A tool that paints starts with its colour: click the dot for the picker, with your colours in it. Shapes start with **Inside** and **Outline**, each with an **×** for none, then how thick the outline is. Brush goes on to its picker and size. The eraser has its reach.
 
 The bar shows as many options as fit the window. The ones that do not move into the **More** button at the far right, so nothing is cut off. Click it to see them, one to a row, with the tool's other settings underneath. A wider window brings more of them back onto the bar.
 

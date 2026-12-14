@@ -245,7 +245,7 @@ impl ToolOptionsPanel {
                 if !thick || !(tool == "line" || cx.store.borrow().ui().stroke_on || wells) {
                     return false;
                 }
-                if let Some(v) = slider(ui, s, "bar-px-outline", "Outline", width, &SliderSpec::new(1.0, 16.0), px_words(width), "How many pixels thick the outline is.") {
+                if let Some(v) = slider(ui, s, "bar-px-outline", "Thickness", width, &SliderSpec::new(1.0, 16.0), px_words(width), "How many pixels thick the outline is.") {
                     self.state.borrow_mut().set_pixel(|p| p.outline_width = v.round());
                 }
             }
