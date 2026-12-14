@@ -11,6 +11,7 @@
 - **How many frames:** **This drawing**, **This clip** or **Every frame**. The number says how many drawings it reaches. Every frame can be slow, so it starts on one.
 - **Pixel size:** how many page pixels make one art pixel. **Finest** matches the page. **8x** makes big chunky pixels, so a 256 wide page becomes a 32 pixel grid.
 - **Edges:** **Hard** paints every pixel fully or leaves it empty, the pixel art look. **Soft** lets edge pixels be partly see-through, so curves look smooth. It starts on hard for chunky pixels and pixel art, and soft for fine pixels on shapes.
+- **Colours (bit crushing):** how many colours the pixels may use. The right-hand end says **All** and then the number of colours the pixels really have, and changes nothing. Drag left and the colours are squeezed into the best few of them, so you get a retro, limited-palette look. Two colours gives a bold two-tone look. All the way left is **1 colour (black)**: every painted pixel turns black, a plain silhouette. Parts that are see-through stay see-through, and **After** shows the result as you drag. With **This clip** or **Every frame**, all the drawings share the same colours, so an animation does not shimmer.
 
 ## What you give up
 

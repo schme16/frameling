@@ -76,6 +76,10 @@ struct Form {
     drawn: bool,
     /// What is typed in the exact pixel size box.
     size_text: String,
+    /// The shapes as pixels before any crushing, for this frame, kept while the colours slider moves: (pixel size and edges they were made for, pictures).
+    raw: Option<(String, HashMap<String, crate::app::draw::dab::session::Placed>)>,
+    /// How many colours this frame's pixels have before crushing: the top of the colours slider. 0 until worked out.
+    colours_all: usize,
 }
 
 impl Convert {
@@ -174,7 +178,7 @@ impl Form {
         let px = start_pixels(&src, &doc, choices);
         let sh = start_shapes(&src, &doc, &st.blobs, choices);
         let area = art_box(&doc, &src);
-        Form { way, src, px, sh, edges_picked: false, doc, blobs: st.blobs.clone(), area, now_pic: None, after_pic: None, note: String::new(), colours_note: String::new(), warn: None, made_for: None, moved_at: 0.0, drawn: false, size_text: String::new() }
+        Form { way, src, px, sh, edges_picked: false, doc, blobs: st.blobs.clone(), area, now_pic: None, after_pic: None, note: String::new(), colours_note: String::new(), warn: None, made_for: None, moved_at: 0.0, drawn: false, size_text: String::new(), raw: None, colours_all: 0 }
     }
 
     fn frames(&self) -> FramesWhere {
@@ -225,7 +229,12 @@ impl Form {
         self.warn = None;
         self.colours_note.clear();
         let applied = if self.way == Way::Pixels {
-            let made = make_pictures(&self.doc, &self.blobs, &self.src, &one, &self.px);
+            let rk = format!("{}/{}", self.px.pixel_size, self.px.edges);
+            if self.raw.as_ref().is_none_or(|r| r.0 != rk) {
+                self.raw = Some((rk, make_pictures(&self.doc, &self.blobs, &self.src, &one, &self.px)));
+            }
+            let mut made = self.raw.as_ref().map(|r| r.1.clone()).unwrap_or_default();
+            self.colours_all = ops::crush_made(&mut made, self.px.colours);
             let pics: HashMap<String, Pic> = made
                 .into_iter()
                 .map(|(k, p)| {
@@ -402,6 +411,7 @@ fn body(ui: &mut egui::Ui, cx: &mut Cx, fm: &mut Form, choices: &fl_doc::choices
                     fm.edges_picked = true;
                     fm.px.edges = if h { "hard" } else { "smooth" };
                 }
+                colours_row(ui, sk, fm);
             } else {
                 let o = controls::slider(ui, sk, "convert-colours", "Colours", fm.sh.trace.colours as f64, &SliderSpec::new(MIN_TRACE_COLOURS as f64, MAX_TRACE_COLOURS as f64).step(1.0), &if fm.colours_note.is_empty() { fm.sh.trace.colours.to_string() } else { format!("{} ({})", fm.sh.trace.colours, fm.colours_note) }, true);
                 if let Some(v) = o.value {
@@ -530,6 +540,39 @@ fn size_row(ui: &mut egui::Ui, sk: Skin, fm: &mut Form, sizes: &[(f64, String, b
     });
     ui.add_space(8.0);
     out
+}
+
+/// What the colours slider says beside its name: every colour at the top end, black at one, else the number.
+pub fn colours_words(now: Option<usize>, all: usize) -> String {
+    match now.filter(|k| *k < all) {
+        None => if all == 1 { "1 colour".to_string() } else { format!("All {} colours", group(all)) },
+        Some(1) => "1 colour (black)".to_string(),
+        Some(k) => format!("{k} colours"),
+    }
+}
+
+/// The colours slider (bit crushing): from every colour the pixels have, which changes nothing, down to one colour. Returns nothing; it sets the form.
+fn colours_row(ui: &mut egui::Ui, sk: Skin, fm: &mut Form) {
+    ui.add_space(8.0);
+    let all = fm.colours_all;
+    if all < 2 {
+        let words = if all == 0 { "Working out the colours..." } else { "Colours (bit crushing): there is only one colour to start with." };
+        controls::tip(ui, sk, words);
+        return;
+    }
+    let now = fm.px.colours.map_or(all, |k| k.min(all)).max(1);
+    let mut spec = SliderSpec::new(1.0, all as f64).step(1.0);
+    if all > 48 {
+        spec = spec.curved(all as f64);
+    }
+    let o = controls::slider(ui, sk, "convert-colours-px", "Colours (bit crushing)", now as f64, &spec, &colours_words(fm.px.colours, all), true);
+    if let Some(v) = o.value {
+        let k = (v.round() as usize).clamp(1, all);
+        fm.px.colours = if k >= all { None } else { Some(k) };
+    }
+    ui.add_space(4.0);
+    controls::tip(ui, sk, "Drag left for fewer colours. All the way left is one colour, black.");
+    ui.add_space(8.0);
 }
 
 fn set_size(fm: &mut Form, n: f64, choices: &fl_doc::choices::Choices) {
