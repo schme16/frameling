@@ -273,7 +273,10 @@ impl super::ToolOptionsPanel {
         }
         ui.add_space(GAP);
         self.text_path_fields(ui, cx, sk, &t);
-        self.text_animators(ui, cx, sk, &t);
+        // Letter animations only play with frames, so a still drawing leaves them out until Add animation.
+        if cx.shell.env.animated {
+            self.text_animators(ui, cx, sk, &t);
+        }
         if controls::button(ui, sk, "text-convert", "Convert to shapes", true, true).clicked() {
             cx.shell.request("text.toShapes");
         }
