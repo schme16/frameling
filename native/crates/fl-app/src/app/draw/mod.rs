@@ -151,6 +151,25 @@ pub enum Tool {
     Transform,
 }
 
+/// The kind of layer a tool makes when it draws on a page that has none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FirstLayer {
+    Vector,
+    Pixel,
+    Tiles,
+}
+
+/// Which layer `t` makes on a page with no layers: None for the tools that only pick, select, move or rub out.
+pub fn first_layer_kind(t: Tool) -> Option<FirstLayer> {
+    use tile::TileTool;
+    match t {
+        Tool::Brush | Tool::Pencil | Tool::Shape(_) | Tool::Text | Tool::Fill | Tool::Gesture(gestures::Kind::Pen) => Some(FirstLayer::Vector),
+        Tool::Dab | Tool::Shade | Tool::Dither | Tool::Spray | Tool::Gradient | Tool::LassoFill | Tool::Media(_) => Some(FirstLayer::Pixel),
+        Tool::Tile(TileTool::Brush | TileTool::Rect | TileTool::Fill) => Some(FirstLayer::Tiles),
+        _ => None,
+    }
+}
+
 impl Tool {
     pub fn of(id: &str) -> Option<Tool> {
         match id {
@@ -665,6 +684,28 @@ impl Draw {
         }
     }
 
+    /// Drawing on a page with no layers makes the layer the tool draws on first, rather than asking you to.
+    fn make_first_layer(&mut self, t: Tool, cx: &mut Cx) {
+        if !list(cx.store.doc(), "layers").is_empty() {
+            return;
+        }
+        match first_layer_kind(t) {
+            Some(FirstLayer::Vector) => {
+                fl_doc::tl::ops::Ops::new(cx.store, fl_doc::tl::ops::Behave::from_choices(cx.choices)).add_vector_layer(Some(None));
+            }
+            Some(FirstLayer::Pixel) => {
+                fl_doc::tl::ops::Ops::new(cx.store, fl_doc::tl::ops::Behave::from_choices(cx.choices)).add_pixel_layer(Some(None), None);
+            }
+            Some(FirstLayer::Tiles) => {
+                // Adding a tilemap picks the tile brush; keep the tile tool in hand.
+                let tool = cx.store.ui().tool.clone();
+                self.tile.tiles.borrow_mut().add_tilemap_layer(cx.store, Some(None));
+                cx.store.set_ui(UiPatch { tool: Some(tool), ..Default::default() });
+            }
+            None => {}
+        }
+    }
+
     /// `canEdit`: the layer can take this kind of edit, or the reason why not is said.
     fn can_edit(&mut self, store: &Store, t: Tool) -> bool {
         let (li, problem) = active_layer(store.doc(), store.ui().active_layer_id.as_deref());
@@ -684,6 +725,7 @@ impl Draw {
     }
 
     pub fn down(&mut self, t: Tool, e: &ToolPointer, cx: &mut Cx) {
+        self.make_first_layer(t, cx);
         // The pencil on the pointer's marks follows it through a stroke too, not only while nothing is pressed.
         self.hover = Some((e.x, e.y));
         self.sync_view_factor(cx);

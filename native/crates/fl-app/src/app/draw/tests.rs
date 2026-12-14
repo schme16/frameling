@@ -175,6 +175,10 @@ fn the_tools_make_the_same_steps_as_todays() {
     assert!(scenes.len() > 25);
     for sc in &scenes {
         let name = sc["name"].as_str().unwrap();
+        // The old app said "Add a layer first" here; drawing now makes the layer (drawing_on_a_page_with_no_layers_makes_the_layer_first).
+        if name == "no-layer" {
+            continue;
+        }
         // Ids are the prefix and a count, the same as the generator hands out.
         let n = std::rc::Rc::new(std::cell::Cell::new(0u64));
         let c = n.clone();
@@ -2030,4 +2034,26 @@ fn shapes_copied_in_one_drawing_paste_into_another_that_was_open_beside_it() {
     assert_eq!(active_shapes(run.store_ref()).len(), 1);
     assert_eq!(b.doc_id(), "d_b");
     assert!(run.store.can_undo());
+}
+
+/// Drawing on a page with no layers makes the right layer and draws on it, rather than asking you to add one.
+#[test]
+fn drawing_on_a_page_with_no_layers_makes_the_layer_first() {
+    for (tool, kind) in [("pencil", "vector"), ("brush", "vector"), ("rect", "vector"), (dab::TOOL_ID, "pixel")] {
+        let mut doc = scenes()[0]["doc"].clone();
+        doc["layers"] = json!([]);
+        let mut run = Run::new(&doc);
+        run.stroke(tool, &[mouse(10.0, 10.0), mouse(30.0, 20.0), mouse(50.0, 40.0)], 1.0, false);
+        let layers = list(run.store.doc(), "layers");
+        assert_eq!(layers.len(), 1, "{tool}");
+        assert_eq!(s(&layers[0], "kind"), Some(kind), "{tool}");
+        assert!(run.hints.iter().all(|h| !h.contains("Add a layer")), "{tool}: {:?}", run.hints);
+        assert!(!list(&layers[0], "cels").is_empty(), "{tool} drew on it");
+    }
+    // Tools that only pick or select leave the page as it is.
+    let mut doc = scenes()[0]["doc"].clone();
+    doc["layers"] = json!([]);
+    let mut run = Run::new(&doc);
+    run.stroke("eyedropper", &[mouse(10.0, 10.0), mouse(12.0, 10.0)], 1.0, false);
+    assert!(list(run.store.doc(), "layers").is_empty());
 }
