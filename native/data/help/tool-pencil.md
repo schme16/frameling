@@ -8,6 +8,6 @@ Press **P**, then drag.
 - **Pixel perfect** (on unless you turn it off in the options) tidies the little L-shaped steps hand-drawn lines get, so curves stay one pixel thick. A corner you mean, where the line turns and carries on (or ends), keeps its corner pixel.
 - Hold **Shift** and click to draw a straight line from where you last stopped.
 - **Even sizes.** A brush of 2 or 4 has no middle pixel, so one of its middle ones goes under the pointer. **Pointer sits at the brush's** in the options says which: **Lower right** (how Aseprite and Piskel do it, and the usual here) or **Upper left**. It shows only when the size is even.
-- **Pencil pointer.** The pointer is a little pencil with its tip on the pixel you are about to paint. Turn **Pencil pointer** off in the options for the crosshair instead.
+- **Pencil pointer.** The pointer is a little pencil that follows your hand smoothly, and the outlined pixel under it shows exactly where the paint will land. Turn **Pencil pointer** off in the options for the crosshair instead.
 - It paints with **colour A** (see [Colours A and B in pixel art](help:pixel-wells)). Pick colours from the [Palette](help:palette).
 - [Mirror drawing](help:pixel-mirror) and the [palette lock](help:palette-lock) work with it too.
