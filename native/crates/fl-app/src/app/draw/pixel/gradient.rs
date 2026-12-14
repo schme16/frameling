@@ -41,6 +41,14 @@ pub fn constrain45(from: (f64, f64), to: (f64, f64)) -> (f64, f64) {
     (from.0 + a.cos() * len, from.1 + a.sin() * len)
 }
 
+/// The part of a gradient on another board (`across.rs`): its edit, and where the press was in that board's own space.
+pub struct GradientPart {
+    pub edit: Box<PixelEdit>,
+    pixel_size: f64,
+    big: bool,
+    press: (f64, f64),
+}
+
 /// What a drag from `start` to `end` (document pixels) paints.
 #[allow(clippy::too_many_arguments)]
 pub fn gradient_spec(opts: &super::settings::PixelOpts, doc: &Value, painted_only: bool, pixel_size: f64, start: (f64, f64), end: (f64, f64), from: [u8; 4], to: [u8; 4]) -> GradientSpec {
@@ -103,6 +111,41 @@ impl Draw {
         let drag = Drag { start: (e.x, e.y), end: (e.x, e.y), moved: false };
         let _ = colours;
         self.px.gesture = Some(Gesture::Gradient { edit, drag, big, pixel_size });
+        self.across_begin(crate::app::draw::across::Kind::Gradient, 0.0, true, layer, e, cx);
+    }
+
+    /// The part of a gradient on another board: the same colours along the same line, so the ramp runs on over the boards it is dragged
+    /// across (the selection only limits the board it was made on).
+    pub(in crate::app::draw) fn gradient_part(&mut self, target: &crate::app::draw::across::Target, press: &[ToolPointer], offset: (f64, f64), cx: &mut Cx) -> Option<crate::app::draw::across::Body> {
+        let mut edit = Box::new(PixelEdit::on_board(cx.store, target, &self.px.opts));
+        edit.mirror = Mirror::default();
+        let big = edit.width * edit.height > LIVE_LIMIT;
+        let pixel_size = f_or(&target.layer, "pixelSize", 1.0).max(1.0);
+        let first = press.first()?;
+        Some(crate::app::draw::across::Body::Gradient(Box::new(GradientPart { edit, pixel_size, big, press: (first.x - offset.0, first.y - offset.1) })))
+    }
+
+    /// Where the drag ends for the open board (held to 45 degree steps with Shift, when that is on), in its space.
+    pub(in crate::app::draw) fn gradient_end(&self, e: &ToolPointer, press: (f64, f64), cx: &Cx) -> (f64, f64) {
+        if e.shift && crate::app::snap::angle_steps(&self.snap_cx(cx.store)) { constrain45(press, (e.x, e.y)) } else { (e.x, e.y) }
+    }
+
+    /// The gradient as the drag has it now, on another board (`end` in that board's space). A board too big to show it as it is dragged
+    /// waits for the pen to lift; a board the drag no longer reaches is put back to how it was.
+    pub(in crate::app::draw) fn gradient_step(&self, gp: &mut GradientPart, end: (f64, f64), reached: bool, last: bool, cx: &Cx) {
+        if !reached {
+            if gp.edit.changed() {
+                gp.edit.reset();
+            }
+            return;
+        }
+        if gp.big && !last {
+            return;
+        }
+        let Ok((from, to)) = self.gradient_colours(cx) else { return };
+        gp.edit.reset();
+        let spec = gradient_spec(&self.px.opts, cx.store.doc(), self.painted_only(cx), gp.pixel_size, gp.press, end, from, to);
+        paint_gradient(&mut gp.edit, spec, None);
     }
 
     pub(super) fn gradient_move(&mut self, e: &ToolPointer, cx: &Cx) {
@@ -134,6 +177,9 @@ impl Draw {
     /// The pen lifts: lands the gradient as one undo step called "Gradient".
     pub(super) fn gradient_up(&mut self, e: &ToolPointer, cx: &mut Cx) {
         let Some(Gesture::Gradient { mut drag, pixel_size, .. }) = self.px.gesture.take() else { return };
+        // The parts on the boards the drag ran over (one more look at where it ended, then they are done).
+        self.across_follow_at(e, true, cx);
+        let others = crate::app::draw::across::written(self.across.finish());
         if !drag.moved && (e.x - drag.start.0).hypot(e.y - drag.start.1) * cx.zoom < MIN_DRAG_PX {
             return self.hints.push(CLICKED.into());
         }
@@ -148,12 +194,11 @@ impl Draw {
         let mut edit = self.gradient_edit(cx, &layer);
         let spec = gradient_spec(&self.px.opts, cx.store.doc(), self.painted_only(cx), pixel_size, drag.start, drag.end, from, to);
         paint_gradient(&mut edit, spec, self.px.selection().as_ref());
-        if !edit.changed() {
+        if !edit.changed() && others.is_empty() {
             return self.hints.push(NOTHING.into());
         }
-        let from = edit.from.clone();
-        let placed = edit.finish();
-        self.commit_block(cx, "Gradient", placed, true, from);
+        let own = edit.changed().then(|| (edit.finish(), edit.from.clone()));
+        self.commit_all(cx, "Gradient", true, own, others);
     }
 
     /// The line the gradient is being dragged along, for the canvas to draw over the picture: start, end and the shape.

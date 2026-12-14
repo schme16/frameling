@@ -4319,6 +4319,27 @@
   "media": "artboards.mp4"
  },
  {
+  "id": "artboards-across",
+  "title": "Draw across artboards",
+  "summary": "Drag a stroke, shape or gradient from one artboard onto the next and it carries on, each board getting its own piece on its own layer. Selections stay on the board they began on.",
+  "section": "Pixel art",
+  "keywords": [
+   "across boards",
+   "over artboards",
+   "sprite sheet",
+   "stroke crosses boards",
+   "line over several artboards",
+   "eraser across boards",
+   "spray across boards",
+   "gradient across boards",
+   "rectangle across boards",
+   "selection one board",
+   "held frame",
+   "frames on boards"
+  ],
+  "media": "artboards-across.png"
+ },
+ {
   "id": "layer-to-artboard",
   "title": "Copy or move a layer to another artboard",
   "summary": "Send a layer to another artboard in one step, from its menu or by dragging it onto the Artboards panel.",

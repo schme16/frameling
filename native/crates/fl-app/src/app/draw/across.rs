@@ -8,6 +8,8 @@
 
 use super::dab;
 use super::dab::session::Placed;
+use super::pixel;
+use super::pixel::edit::PixelEdit;
 use super::pixel::stroke::PixelStroke;
 use super::{Cx, Draw, Tool};
 use fl_doc::path;
@@ -89,31 +91,79 @@ pub fn crossings(path: &[Pt], rects: &[Rect], margin: f64) -> Vec<Vec<usize>> {
     out
 }
 
-/// A key a stroke has to make on a board that has nothing at the frame yet: the cel to put on the layer (the drawing it names is made
-/// with it).
+/// How a part's frame is made ready on its board before the stroke is written to it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum How {
+    /// The layer has nothing at this frame: a new key with a drawing of its own.
+    Fresh,
+    /// A later frame of an automatic hold, and the stroke adds paint: a new key on a blank drawing, the earlier part keeps its drawing.
+    Auto,
+    /// A later frame of a held drawing and the remembered answer to "drawing on a held frame" is a new drawing: a copy of the held one.
+    Cut,
+    /// The drawing is shown in other places and the remembered answer is that this place gets its own: a copy, only for this cel.
+    Own,
+}
+
+/// A key a stroke has to make on a board before it can write there (a new cel, and the drawing it shows).
 #[derive(Clone, Debug)]
 pub struct NewKey {
     pub board: String,
     pub layer: String,
     pub shared: bool,
+    pub frame: f64,
+    pub how: How,
+    /// The cel to put on the layer, for `Fresh`.
     pub cel: Value,
+    /// The drawing the new one is made from (`Cut`, `Own`).
+    pub from: String,
+    /// The new drawing.
+    pub drawing: String,
+}
+
+/// What the tool does about a frame that is held from an earlier key, the way the open board's own edit does (`draw.heldFrame` and
+/// `draw.sharedDrawing`, the remembered or usual answer; a part never stops to ask).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Held {
+    /// The tool puts paint down (a plain colour), so a later frame of an automatic hold starts a new drawing.
+    pub adds: bool,
+    /// Drawing on a held frame makes a new drawing there.
+    pub cut: bool,
+    /// A drawing shown in several places is copied for this one.
+    pub own: bool,
+}
+
+impl Held {
+    pub fn of(adds: bool, choices: &fl_doc::choices::Choices) -> Held {
+        Held { adds, cut: choices.current_choice("draw.heldFrame").as_deref() == Some("new-key"), own: choices.current_choice("draw.sharedDrawing").as_deref() == Some("own") }
+    }
 }
 
 /// Where a part of the stroke lands on another board: the layer and the drawing it has at this frame, and how big its page is.
 #[derive(Clone, Debug)]
 pub struct Target {
     pub layer: Value,
+    /// The drawing the part starts from (the one showing on the layer at this frame).
     pub drawing_id: String,
+    /// The drawing it is written to: the same, unless the frame needs a new key first.
+    pub write_to: String,
+    /// The part starts from a blank page, not from the drawing it is shown over (a new drawing over an automatic hold).
+    pub blank: bool,
     /// The grid of the layer on that board, in art pixels.
     pub grid: (usize, usize),
-    /// Set when the layer has no drawing at this frame: the key the stroke makes there.
+    /// Set when the frame needs a key made first.
     pub fresh: Option<NewKey>,
+}
+
+/// The cel of `cels` showing at `frame`.
+fn cel_index(cels: &[Value], frame: f64) -> Option<usize> {
+    cels.iter().position(|c| frame >= f_or(c, "start", 0.0) && frame < f_or(c, "start", 0.0) + f_or(c, "length", 0.0))
 }
 
 /// The layer of `board` a stroke from `like` (the layer drawn on where the press was) lands on, and the drawing it has at `frame`: a pixel
 /// layer that can be drawn on, the same one by id, else by name, else the first. Where the layer has nothing at that frame (a board just
-/// made), the stroke makes a key there that holds to the next one or the end of the board. None when the board has nothing to draw on.
-pub fn target_on(doc: &Value, board: &str, like: &Value, frame: f64) -> Option<Target> {
+/// made), the stroke makes a key there that holds to the next one or the end of the board. A frame held from an earlier key is dealt
+/// with as the open board's own edit does (`held`). None when the board has nothing to draw on.
+pub fn target_on(doc: &Value, board: &str, like: &Value, frame: f64, held: Held) -> Option<Target> {
     let c = content_of(doc, board)?;
     let (w, h) = (f_or(&c, "width", 1.0), f_or(&c, "height", 1.0));
     let layers: Vec<&Value> = list(&c, "layers").iter().filter(|l| s(l, "kind") == Some("pixel") && !jv::has(l, "locked") && jv::has(l, "visible") && !jv::has(l, "rig")).collect();
@@ -121,13 +171,29 @@ pub fn target_on(doc: &Value, board: &str, like: &Value, frame: f64) -> Option<T
     let layer = layers.iter().find(|l| id.is_some() && s(l, "id") == id).or_else(|| layers.iter().find(|l| name.is_some() && s(l, "name") == name)).or_else(|| layers.first())?;
     let ps = f_or(layer, "pixelSize", 1.0).max(1.0);
     let grid = ((w / ps).ceil().max(1.0) as usize, (h / ps).ceil().max(1.0) as usize);
-    let (drawing_id, fresh) = match cel_at(layer, frame) {
+    let (lid, shared) = (s(layer, "id")?.to_string(), jv::has(doc, "sharedLayers"));
+    let key = |how: How, cel: Value, from: &str, drawing: &str| NewKey { board: board.to_string(), layer: lid.clone(), shared, frame, how, cel, from: from.to_string(), drawing: drawing.to_string() };
+    let make = |drawing_id: String, write_to: String, blank: bool, fresh: Option<NewKey>| Target { layer: (*layer).clone(), drawing_id, write_to, blank, grid, fresh };
+    match cel_at(layer, frame) {
         Some(i) => {
-            let id = s(&list(layer, "cels")[i], "drawingId")?.to_string();
+            let cel = &list(layer, "cels")[i];
+            let id = s(cel, "drawingId")?.to_string();
             if s(fl_format::packed::drawing_plain(doc, &id)?, "kind") != Some("pixel") {
                 return None;
             }
-            (id, None)
+            // A later frame of a hold: the same answers the open board's edit gives.
+            let later = f_or(cel, "start", 0.0) < frame;
+            let auto = later && jv::has(cel, "autoHold") && !jv::has(cel, "tween");
+            let new_id = fl_doc::doc::uid("p");
+            if auto && held.adds {
+                Some(make(id.clone(), new_id.clone(), true, Some(key(How::Auto, Value::Null, &id, &new_id))))
+            } else if later && held.cut {
+                Some(make(id.clone(), new_id.clone(), false, Some(key(How::Cut, Value::Null, &id, &new_id))))
+            } else if held.own && fl_doc::shared_drawings::places_of(doc, &id) > 1 {
+                Some(make(id.clone(), new_id.clone(), false, Some(key(How::Own, Value::Null, &id, &new_id))))
+            } else {
+                Some(make(id.clone(), id, false, None))
+            }
         }
         None => {
             let length = f_or(&c, "length", 1.0);
@@ -137,10 +203,9 @@ pub fn target_on(doc: &Value, board: &str, like: &Value, frame: f64) -> Option<T
             let until = list(layer, "cels").iter().map(|k| f_or(k, "start", 0.0)).filter(|st| *st > frame).fold(length, f64::min);
             let id = fl_doc::doc::uid("p");
             let cel = serde_json::json!({"id": fl_doc::doc::uid("c"), "start": frame, "length": (until - frame).max(1.0), "drawingId": id});
-            (id, Some(NewKey { board: board.to_string(), layer: s(layer, "id")?.to_string(), shared: jv::has(doc, "sharedLayers"), cel }))
+            Some(make(id.clone(), id.clone(), false, Some(key(How::Fresh, cel, "", &id))))
         }
-    };
-    Some(Target { layer: (*layer).clone(), drawing_id, grid, fresh })
+    }
 }
 
 /// The boxes of every board but the open one, in the open board's own space, and where the open board sits on the pasteboard.
@@ -151,10 +216,50 @@ pub fn others(doc: &Value) -> Vec<Rect> {
     all.iter().filter(|b| b.id != open).map(|b| Rect { id: b.id.clone(), x: b.x - me.x, y: b.y - me.y, w: b.w, h: b.h }).collect()
 }
 
+/// The box a dragged-out shape can cover, from where the press was to where the pointer is: Alt grows it the other way too, and Shift
+/// squares it, so those two give it room. As (left, top, right, bottom).
+pub fn shape_reach(press: Pt, here: Pt, shift: bool, alt: bool) -> (f64, f64, f64, f64) {
+    let mut xs = vec![press.0, here.0];
+    let mut ys = vec![press.1, here.1];
+    if alt {
+        xs.push(2.0 * press.0 - here.0);
+        ys.push(2.0 * press.1 - here.1);
+    }
+    let (mut x0, mut x1) = (xs.iter().cloned().fold(f64::INFINITY, f64::min), xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max));
+    let (mut y0, mut y1) = (ys.iter().cloned().fold(f64::INFINITY, f64::min), ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max));
+    if shift {
+        let side = (x1 - x0).max(y1 - y0);
+        let (gx, gy) = (side - (x1 - x0), side - (y1 - y0));
+        (x0, x1, y0, y1) = (x0 - gx, x1 + gx, y0 - gy, y1 + gy);
+    }
+    (x0, y0, x1, y1)
+}
+
+/// The boards (places in `rects`) a box touches, grown by `margin`.
+pub fn boards_in_box(reach: (f64, f64, f64, f64), rects: &[Rect], margin: f64) -> Vec<usize> {
+    (0..rects.len()).filter(|&i| reach.0 <= rects[i].x + rects[i].w + margin && reach.2 >= rects[i].x - margin && reach.1 <= rects[i].y + rects[i].h + margin && reach.3 >= rects[i].y - margin).collect()
+}
+
 /// What a part is painted with.
 pub enum Body {
     Ink(Box<PixelStroke>),
     Dab(Box<dab::Gesture>),
+    Spray(Box<pixel::SprayState>),
+    Shape(Box<pixel::ShapePart>),
+    Gradient(Box<pixel::GradientPart>),
+}
+
+impl Body {
+    /// The picture of the part as it grows.
+    fn session(&self) -> dab::DabLive {
+        match self {
+            Body::Ink(stroke) => stroke.edit.session.clone(),
+            Body::Dab(g) => g.session.clone(),
+            Body::Spray(st) => st.edit.session.clone(),
+            Body::Shape(sp) => sp.edit.session.clone(),
+            Body::Gradient(gp) => gp.edit.session.clone(),
+        }
+    }
 }
 
 /// The stroke on one other board.
@@ -162,6 +267,8 @@ pub struct Part {
     pub target: Target,
     /// How far this board's corner is from the corner of the board the press opened.
     pub offset: (f64, f64),
+    /// Which of the other boards (its place in `Across::rects`).
+    pub board: usize,
     pub body: Body,
 }
 
@@ -172,6 +279,18 @@ pub enum Kind {
     None,
     Ink(Tool),
     Dab,
+    Spray,
+    /// A rectangle, ellipse or line dragged out: a board is reached by the box it covers, not by the path of the pointer.
+    Shape(crate::app::draw::shape_tool::Kind),
+    /// A gradient dragged out: a board is reached by the line it runs along.
+    Gradient,
+}
+
+impl Kind {
+    /// Painted by the box or line dragged out, rather than by the path of the pointer.
+    fn by_reach(self) -> bool {
+        matches!(self, Kind::Shape(_) | Kind::Gradient)
+    }
 }
 
 /// What a press carries about the boards its path may reach.
@@ -184,6 +303,7 @@ pub struct Across {
     pub like: Value,
     pub trail: Vec<ToolPointer>,
     pub margin: f64,
+    pub held: Held,
     pub parts: Vec<Part>,
     /// The boards that have been looked at already (a part made, or nothing there to draw on).
     pub tried: HashSet<usize>,
@@ -213,25 +333,52 @@ pub struct Written {
 
 /// The parts of a stroke that changed something, finished.
 pub fn written(parts: Vec<Part>) -> Vec<Written> {
+    fn of_edit(edit: &PixelEdit) -> Option<(Placed, Option<String>)> {
+        edit.changed().then(|| (edit.finish(), edit.from.clone()))
+    }
     parts
         .into_iter()
         .filter_map(|p| {
             let done = match p.body {
                 Body::Ink(stroke) => {
                     let (edit, _) = stroke.into_parts();
-                    edit.changed().then(|| (edit.finish(), edit.from.clone()))
+                    of_edit(&edit)
                 }
                 Body::Dab(g) => g.finish_part(),
+                Body::Spray(st) => of_edit(&st.edit),
+                Body::Shape(sp) => of_edit(&sp.edit),
+                Body::Gradient(gp) => of_edit(&gp.edit),
             };
-            done.map(|(placed, from)| Written { drawing: p.target.drawing_id, placed, from, fresh: p.target.fresh })
+            done.map(|(placed, from)| Written { drawing: p.target.write_to, placed, from, fresh: p.target.fresh })
         })
         .collect()
 }
 
+/// Said when a box or lasso for a selection runs onto another board.
+pub const SELECTION_STAYS: &str = "A selection stays on one board, so this one stops at the edge of the board you started on. Open the other board to select there.";
+
+/// Is any of the points on one of the other boards (`rects`, in the open board's space)?
+pub fn on_another_board(pts: &[Pt], rects: &[Rect]) -> bool {
+    pts.iter().any(|p| rects.iter().any(|r| p.0 >= r.x && p.0 < r.x + r.w && p.1 >= r.y && p.1 < r.y + r.h))
+}
+
 impl Draw {
+    /// A selection (pixels or shapes) belongs to the board it began on: its grid is that board's, and the shapes are in that board's
+    /// drawing. A box or lasso that runs onto another board is cut off at the edge of the first one, and this says so.
+    pub(super) fn selection_stays_here(&mut self, pts: &[Pt], cx: &Cx) {
+        let doc = cx.store.doc();
+        if !list(doc, "editing").is_empty() || !fl_doc::boards::has_artboards(doc) {
+            return;
+        }
+        if on_another_board(pts, &others(doc)) {
+            self.hints.push(SELECTION_STAYS.into());
+        }
+    }
+
     /// A pixel stroke began on the open board: when there are other boards, its path is watched for the ones it reaches. `size` is the
-    /// brush in art pixels, which is how far past a board's edge a dab can still land on it.
-    pub(super) fn across_begin(&mut self, kind: Kind, size: f64, layer: &Value, e: &ToolPointer, cx: &mut Cx) {
+    /// brush in art pixels, which is how far past a board's edge a dab can still land on it. `adds`: the tool puts paint down.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn across_begin(&mut self, kind: Kind, size: f64, adds: bool, layer: &Value, e: &ToolPointer, cx: &mut Cx) {
         self.across = Across::default();
         let doc = cx.store.doc();
         if cx.store.nested_tag().is_some() || !list(doc, "editing").is_empty() || !fl_doc::boards::has_artboards(doc) {
@@ -242,48 +389,95 @@ impl Draw {
             return;
         }
         let ps = f_or(layer, "pixelSize", 1.0).max(1.0);
-        self.across = Across { on: true, kind, rects, like: layer.clone(), margin: ps * (size.max(1.0) + 2.0), ..Default::default() };
+        let margin = if matches!(kind, Kind::Gradient) { 0.0 } else { ps * (size.max(1.0) + 2.0) };
+        self.across = Across { on: true, kind, rects, like: layer.clone(), margin, held: Held::of(adds, cx.choices), ..Default::default() };
         self.across_follow(e, cx);
     }
 
-    /// The pointer moved (or lifted) with a pixel stroke in hand: every part so far takes it, and a board the path has just touched gets a
-    /// part of its own, brought up to date from the start of the press.
+    /// The pointer moved with a pixel stroke in hand: every part so far takes it, and a board the path has just touched gets a part of
+    /// its own, brought up to date from the start of the press.
     pub(super) fn across_follow(&mut self, e: &ToolPointer, cx: &mut Cx) {
+        self.across_follow_at(e, false, cx);
+    }
+
+    /// `across_follow`; `last` when the pen has lifted (a gradient too big to show as it is dragged is painted now).
+    pub(super) fn across_follow_at(&mut self, e: &ToolPointer, last: bool, cx: &mut Cx) {
         if !self.across.on {
             return;
         }
         let kind = self.across.kind;
         let prev = self.across.trail.last().map(|p| (p.x, p.y)).unwrap_or((e.x, e.y));
-        for p in &mut self.across.parts {
-            let shifted = Across::shifted(e, p.offset);
-            match &mut p.body {
-                Body::Ink(stroke) => {
-                    if let Kind::Ink(t) = kind {
-                        super::pixel::ink_feed(t, stroke, &shifted, cx);
-                    }
-                }
-                Body::Dab(g) => g.add(&shifted, cx),
-            }
-        }
         self.across.trail.push(*e);
-        for i in boards_touched(prev, (e.x, e.y), &self.across.rects, self.across.margin) {
+        let press = self.across.trail.first().map(|p| (p.x, p.y)).unwrap_or((e.x, e.y));
+        // The boards the stroke reaches now. A drag of a shape or a gradient is reached by what it covers (it can grow and shrink again),
+        // a path of the pointer by the stretch just travelled.
+        let reached: Vec<usize> = match kind {
+            Kind::Shape(_) => boards_in_box(shape_reach(press, (e.x, e.y), e.shift, e.alt), &self.across.rects, self.across.margin),
+            Kind::Gradient => boards_touched(press, (e.x, e.y), &self.across.rects, self.across.margin),
+            _ => boards_touched(prev, (e.x, e.y), &self.across.rects, self.across.margin),
+        };
+        // The parts there already take the pointer.
+        let mut parts = std::mem::take(&mut self.across.parts);
+        if kind.by_reach() {
+            self.across_make(&reached, &mut parts, cx);
+        }
+        for p in &mut parts {
+            let here = reached.contains(&p.board);
+            self.feed_part(p, e, here, last, cx);
+        }
+        if !kind.by_reach() {
+            self.across_make(&reached, &mut parts, cx);
+        }
+        self.across.parts = parts;
+        self.live_changed = true;
+    }
+
+    /// A part for each board in `touched` that has none yet, begun where the press began and brought up to the pointer.
+    fn across_make(&mut self, touched: &[usize], parts: &mut Vec<Part>, cx: &mut Cx) {
+        let kind = self.across.kind;
+        for &i in touched {
             if !self.across.tried.insert(i) {
                 continue;
             }
             let rect = self.across.rects[i].clone();
-            let Some(target) = target_on(cx.store.doc(), &rect.id, &self.across.like, cx.store.ui().frame) else { continue };
+            let Some(target) = target_on(cx.store.doc(), &rect.id, &self.across.like, cx.store.ui().frame, self.across.held) else { continue };
             let offset = (rect.x, rect.y);
             let trail = self.across.trail.clone();
             let body = match kind {
                 Kind::Ink(t) => self.ink_part(t, &target, &trail, offset, cx),
                 Kind::Dab => self.dab_part(&target, &trail, offset, cx),
+                Kind::Spray => self.spray_part(&target, &trail, offset, cx),
+                // These start from the press alone: the pointer's current place is fed to every part straight after.
+                Kind::Shape(k) => self.shape_part(k, &target, &trail[..1], offset, cx),
+                Kind::Gradient => self.gradient_part(&target, &trail[..1], offset, cx),
                 Kind::None => None,
             };
             if let Some(body) = body {
-                self.across.parts.push(Part { target, offset, body });
+                parts.push(Part { target, offset, board: i, body });
             }
         }
-        self.live_changed = true;
+    }
+
+    /// One more pointer position for a part. `here`: the drag still reaches this board (shapes and gradients only).
+    fn feed_part(&mut self, p: &mut Part, e: &ToolPointer, here: bool, last: bool, cx: &mut Cx) {
+        let kind = self.across.kind;
+        let shifted = Across::shifted(e, p.offset);
+        match &mut p.body {
+            Body::Ink(stroke) => {
+                if let Kind::Ink(t) = kind {
+                    super::pixel::ink_feed(t, stroke, &shifted, cx);
+                }
+            }
+            Body::Dab(g) => g.add(&shifted, cx),
+            Body::Spray(st) => self.spray_step(st, &shifted, false, cx),
+            Body::Shape(sp) => self.shape_step(sp, &shifted, here, cx),
+            Body::Gradient(gp) => {
+                // A gradient held to 45 degree steps is held for the part in the same way, from the same press.
+                let press = self.across.trail.first().map(|t| (t.x, t.y)).unwrap_or((e.x, e.y));
+                let end = self.gradient_end(e, press, cx);
+                self.gradient_step(gp, (end.0 - p.offset.0, end.1 - p.offset.1), here, last, cx)
+            }
+        }
     }
 
     /// Writes what the parts painted into the drawings they landed on, in one change.
@@ -301,17 +495,23 @@ impl Draw {
                 }
             }
             if let Some(k) = fresh {
-                keys.push((drawing.clone(), k));
+                keys.push(k);
             }
             writes.push((drawing, key, x, y, w, h));
         }
         cx.store.update(
             label,
             |d| {
-                // A board with nothing at this frame gets its key first: the drawing, then the cel that shows it.
-                for (drawing, k) in &keys {
+                // A board whose frame needs a key first gets it: the drawing, then the cel that shows it.
+                for k in &keys {
+                    let from = match k.how {
+                        How::Cut | How::Own => fl_format::packed::drawing_cloned(d.doc(), &k.from),
+                        _ => None,
+                    };
                     if let Some(Value::Object(ds)) = d.at(&path!["drawings"]) {
-                        ds.insert(drawing.clone(), serde_json::json!({"id": drawing, "kind": "pixel", "width": 0, "height": 0}));
+                        let mut nd = from.unwrap_or_else(|| serde_json::json!({"kind": "pixel", "width": 0, "height": 0}));
+                        nd["id"] = serde_json::json!(k.drawing);
+                        ds.insert(k.drawing.clone(), nd);
                     }
                     let Some(ai) = d.doc()["artboards"].as_array().and_then(|a| a.iter().position(|b| s(b, "id") == Some(k.board.as_str()))) else { continue };
                     let Some(Value::Object(content)) = d.at(&path!["artboards", ai, "content"]) else { continue };
@@ -325,10 +525,26 @@ impl Draw {
                         let Some(layer) = content.get_mut("layers").and_then(Value::as_array_mut).and_then(|ls| ls.iter_mut().find(|l| s(l, "id") == Some(k.layer.as_str()))) else { continue };
                         layer.as_object_mut().expect("a layer").entry("cels").or_insert_with(|| serde_json::json!([]))
                     };
-                    if let Value::Array(a) = cels {
-                        a.push(k.cel.clone());
-                        a.sort_by(|p, q| f_or(p, "start", 0.0).partial_cmp(&f_or(q, "start", 0.0)).unwrap_or(std::cmp::Ordering::Equal));
+                    let Value::Array(a) = cels else { continue };
+                    let held = cel_index(a, k.frame);
+                    match (k.how, held) {
+                        (How::Fresh, _) => a.push(k.cel.clone()),
+                        // The earlier part of the hold keeps its drawing and a new key takes the rest.
+                        (How::Auto | How::Cut, Some(ci)) => {
+                            let (start, end) = (f_or(&a[ci], "start", 0.0), f_or(&a[ci], "start", 0.0) + f_or(&a[ci], "length", 0.0));
+                            let mut c = serde_json::json!({"id": fl_doc::doc::uid("c"), "start": k.frame, "length": end - k.frame, "drawingId": k.drawing});
+                            if k.how == How::Auto {
+                                c["autoHold"] = serde_json::json!(true);
+                            } else if let Some(o) = a[ci].get("offset") {
+                                c["offset"] = o.clone();
+                            }
+                            a[ci]["length"] = serde_json::json!(k.frame - start);
+                            a.push(c);
+                        }
+                        (How::Own, Some(ci)) => a[ci]["drawingId"] = serde_json::json!(k.drawing),
+                        _ => {}
                     }
+                    a.sort_by(|p, q| f_or(p, "start", 0.0).partial_cmp(&f_or(q, "start", 0.0)).unwrap_or(std::cmp::Ordering::Equal));
                 }
                 for (drawing, key, x, y, w, h) in &writes {
                     if let Some(Value::Object(o)) = d.at(&path!["drawings", drawing]) {
@@ -350,16 +566,25 @@ impl Draw {
         self.live_changed = true;
     }
 
+    /// Writes the open board's own block (if it painted anything) and what the parts painted: one undo step for the lot.
+    pub(super) fn commit_all(&mut self, cx: &mut Cx, label: &str, adds: bool, own: Option<(Placed, Option<String>)>, others: Vec<Written>) {
+        if others.is_empty() {
+            if let Some((placed, from)) = own {
+                self.commit_block(cx, label, placed, adds, from);
+            }
+            return;
+        }
+        let mark = cx.store.start_group();
+        self.across_write(cx, label, others);
+        if let Some((placed, from)) = own {
+            self.commit_block(cx, label, placed, adds, from);
+        }
+        cx.store.end_group(&mark, label);
+    }
+
     /// The parts that are painting now, with how far each board is from the open one, for the canvas to show them as they grow.
     pub fn across_live(&self) -> Vec<(dab::DabLive, (f64, f64))> {
-        self.across
-            .parts
-            .iter()
-            .map(|p| match &p.body {
-                Body::Ink(stroke) => (stroke.edit.session.clone(), p.offset),
-                Body::Dab(g) => (g.session.clone(), p.offset),
-            })
-            .collect()
+        self.across.parts.iter().map(|p| (p.body.session(), p.offset)).collect()
     }
 }
 
@@ -503,7 +728,7 @@ mod tests {
     fn the_part_lands_on_the_boards_layer_of_the_same_name() {
         let doc = sheet_doc();
         let like = doc["layers"][0].clone();
-        let t = target_on(&doc, "b", &like, 0.0).unwrap();
+        let t = target_on(&doc, "b", &like, 0.0, Held::default()).unwrap();
         assert_eq!(jv::s(&t.layer, "id"), Some("lb"), "the Sprite layer, not the first one");
         assert_eq!(t.drawing_id, "db");
         assert_eq!(t.grid, (8, 4), "its own page size over its squares");
@@ -513,9 +738,9 @@ mod tests {
     fn a_board_with_nothing_to_draw_on_gets_no_part() {
         let doc = sheet_doc();
         let like = doc["layers"][0].clone();
-        assert!(target_on(&doc, "c", &like, 0.0).is_none(), "a vector layer only");
-        assert!(target_on(&doc, "b", &like, 9.0).is_none(), "past the end of the board");
-        assert!(target_on(&doc, "nope", &like, 0.0).is_none());
+        assert!(target_on(&doc, "c", &like, 0.0, Held::default()).is_none(), "a vector layer only");
+        assert!(target_on(&doc, "b", &like, 9.0, Held::default()).is_none(), "past the end of the board");
+        assert!(target_on(&doc, "nope", &like, 0.0, Held::default()).is_none());
     }
 
     #[test]
@@ -523,12 +748,12 @@ mod tests {
         let mut doc = sheet_doc();
         let like = doc["layers"][0].clone();
         doc["artboards"][1]["content"]["layers"][1]["cels"] = json!([{"id": "k", "start": 3, "length": 1, "drawingId": "db"}]);
-        let t = target_on(&doc, "b", &like, 1.0).unwrap();
+        let t = target_on(&doc, "b", &like, 1.0, Held::default()).unwrap();
         let k = t.fresh.expect("a new key");
         assert_eq!((k.cel["start"].as_f64(), k.cel["length"].as_f64()), (Some(1.0), Some(2.0)), "up to the key at 3");
         assert_eq!(k.cel["drawingId"], json!(t.drawing_id));
         doc["artboards"][1]["content"]["layers"][1]["cels"] = json!([]);
-        let k = target_on(&doc, "b", &like, 1.0).unwrap().fresh.unwrap();
+        let k = target_on(&doc, "b", &like, 1.0, Held::default()).unwrap().fresh.unwrap();
         assert_eq!(k.cel["length"].as_f64(), Some(3.0), "to the end of the board");
     }
 
@@ -537,9 +762,9 @@ mod tests {
         let mut doc = sheet_doc();
         let like = doc["layers"][0].clone();
         doc["artboards"][1]["content"]["layers"][1]["locked"] = json!(true);
-        let t = target_on(&doc, "b", &like, 0.0).unwrap();
+        let t = target_on(&doc, "b", &like, 0.0, Held::default()).unwrap();
         assert_eq!(jv::s(&t.layer, "id"), Some("lx"), "the next one that can be drawn on");
         doc["artboards"][1]["content"]["layers"][0]["visible"] = json!(false);
-        assert!(target_on(&doc, "b", &like, 0.0).is_none());
+        assert!(target_on(&doc, "b", &like, 0.0, Held::default()).is_none());
     }
 }
