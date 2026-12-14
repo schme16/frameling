@@ -515,3 +515,36 @@ fn a_press_that_says_zero_and_a_move_right_after_that_still_says_zero_are_both_t
     assert!((told(&outs)[1] - 0.5).abs() < 1e-9);
 }
 
+
+#[test]
+fn learned_pen_buttons_are_optional_and_survive_a_save_and_read() {
+    // A file from before them reads as none, and writes back without the field.
+    let old = PenSettings::clean(&json!({ "pen": { "barrel1": "pan" } }));
+    assert!(old.learned.is_empty());
+    assert!(old.to_json().get("learned").is_none());
+    // What was learned is kept.
+    let mut s = PenSettings::default();
+    s.learned.button1 = Some("key:Alt".into());
+    s.learned.button2 = Some("mouse:right".into());
+    let back = PenSettings::clean(&s.to_json());
+    assert_eq!(back.learned, s.learned);
+    // Damaged entries come out as none rather than breaking the rest.
+    let odd = PenSettings::clean(&json!({ "learned": { "button1": 7, "button2": "   " } }));
+    assert!(odd.learned.is_empty());
+}
+
+#[test]
+fn a_barrel_button_held_over_the_page_erases_or_pans_as_it_is_set() {
+    // The pen path reads a learned key as the pen's own bit, so this is what it does with that bit.
+    let mut pen = PenSettings::default();
+    pen.pen.barrel2 = BarrelAction::Eraser;
+    pen.pen.barrel1 = BarrelAction::Pan;
+    let cx = Context { pen: &pen, host: PenHost::default(), tool: "brush", zoom: 1.0, effect: None, hover_drag: false, paint_wells: false, hand: false, phases: [0.1, 0.2, 0.3, 0.4], alt_press: AltUse::Tool };
+    let press = |button: i32, buttons: u32| PointerEvent { kind: Kind::Down, pointer_type: PointerType::Pen, button, buttons, pressure: 0.5, x: 1.0, y: 1.0, time: 1000.0, tilt_x: None, tilt_y: None, twist: None, device_id: None, shift: false, alt: false, modifier: false, coalesced: vec![] };
+    // The other button (the browser's bit 4, button 1) erases.
+    let outs = PenStream::new(false).event(&press(1, 4), &cx);
+    assert!(matches!(&outs[0], Out::Down { tool, .. } if tool == "eraser"), "{outs:?}");
+    // The button nearest the tip (bit 2) pans, and nothing about it picks a colour.
+    let outs = PenStream::new(false).event(&press(2, 2), &cx);
+    assert!(matches!(&outs[0], Out::PanStart { .. }), "{outs:?}");
+}

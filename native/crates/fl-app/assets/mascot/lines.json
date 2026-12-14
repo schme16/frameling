@@ -871,7 +871,7 @@
   "pen.check.later": { "text": "No worries! I'll ask again next time I spot a pen.", "where": "Pen check: after Not now on the offer, or when the check is closed half way." },
   "pen.check.never": { "text": "Okay, I won't ask again. If you change your mind, it's in Preferences, Diagnostics.", "where": "Pen check: after Don't ask again on the offer." },
   "pen.check.hello": {
-    "text": "Right, let's test your pen! I'll ask for one thing at a time. Do each one on the grey pad, and I'll tick it off. Skip any your pen can't do.",
+    "text": "Right, let's test your pen! I'll ask for one thing at a time, and I'll only move on when you press Next. Skip any your pen can't do.",
     "where": "Pen check: the first thing Quill says when the steps start."
   },
   "pen.check.step.hover": { "text": "First, hover! Hold the pen just above the pad without touching it, and wiggle it about.", "where": "Pen check, step 1 (hover): Quill's instruction." },
@@ -887,14 +887,14 @@
     "where": "Pen check, eraser step on X11: after a few seconds with no eraser seen."
   },
   "pen.check.eraser.noted": { "text": "Noted, I'll put that in the report!", "where": "Pen check: after My pen's eraser end doesn't show up here." },
-  "pen.check.step.barrel1": { "text": "Hold the button nearest the tip, and draw a little line with it held down.", "where": "Pen check, step 6 (first barrel button): Quill's instruction." },
-  "pen.check.step.barrel2": { "text": "Now the other button, if there is one. Hold it down and draw a little line.", "where": "Pen check, step 7 (second barrel button): Quill's instruction." },
+  "pen.check.step.barrel1": { "text": "Press the button nearest the tip. If it's a key or a mouse button I hear instead, I'll ask you if that's the one.", "where": "Pen check, step 6 (first barrel button): Quill's instruction." },
+  "pen.check.step.barrel2": { "text": "Now the button further up, if there is one. Press it, then let go.", "where": "Pen check, step 7 (second barrel button): Quill's instruction." },
   "pen.check.step.scribble": {
     "text": "Scribble as fast as you can for a couple of seconds. That tells me how many dots a second your pen gives me.",
     "where": "Pen check, step 8 (fast scribble for the sample rate): Quill's instruction."
   },
   "pen.check.step.keys": {
-    "text": "Last one! Press an express key, or spin the touch ring or dial, if your tablet has any.",
+    "text": "Last one! Press an express key, or spin the touch ring or dial, if your tablet has any. Skip it if not.",
     "where": "Pen check, step 9 (express keys and touch ring): Quill's instruction."
   },
   "pen.check.got": {
@@ -907,9 +907,12 @@
     "where": "Pen check: the little cheer when a step is ticked off (the app picks one)."
   },
   "pen.check.ready": {
-    "text": "When you're ready, just carry on with your pen, or press Next.",
-    "where": "Pen check: after a step is ticked off, while the Next button waits. The next press of the pen on the pad, or Next, starts the next step; nothing moves mid-stroke."
+    "text": "Press Next when you're ready.",
+    "where": "Pen check: after a step is ticked off, while the Next button waits. Only Next starts the next step, so a stray press can't skip ahead."
   },
+  "pen.check.heard": { "text": "I heard something, but it wasn't the pen's own button. Is that the one? Say Use it if so, or Try again.", "where": "Pen check, a button step: after it hears a key, a mouse button or a tablet button, while Use it and Try again wait." },
+  "pen.check.same": { "text": "That's the same button as before! Press the other one, or skip this step if there isn't one.", "where": "Pen check, second button step: the first button was pressed again." },
+  "pen.check.summary": { "text": "That's the lot! Here's what each button does. Tap a choice to change it, and have a go on the page.", "where": "Pen check: the summary of what each button does, before Finish or saving the report." },
   "pen.check.skipped": { "text": "No worries, skipping that one.", "where": "Pen check: after Skip this one." },
   "pen.check.nopen": {
     "text": "Hmm, I can't hear a pen. Are you drawing with a mouse? If it is a tablet, its driver might need Windows Ink turned on.",

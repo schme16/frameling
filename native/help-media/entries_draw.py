@@ -39,7 +39,7 @@ ENTRIES = [
     P("clipboard-system", run=["select.all", "edit.copySvg"]),
     C("transform", [("wait", 3.0)], run=["tools.transform", "select.all"]),
     C("pen-tablet", [("wait", 3.0)], run=["view.penTablet"]),
-    P("pen-check", run=["pen.check"]),
+    P("pen-check", args=["--show", "pencheck:heard"]),
     P("performance", run=["view.performance"], size=(1280, 1300)),
     P("reference-video", run=["file.importVideo"]),
     P("symbols", doc="bouncing-logo", run=["view.panel.library"], ws="animate", crop=[930, 48, 272, 306]),
