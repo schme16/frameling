@@ -10,11 +10,12 @@ pub struct Fit {
     pub more: bool,
 }
 
-/// `widths` is how much room each option wants, in order of use. `gap` is the space after each. `avail` is the room for all of it, More
-/// included. `more_w` is the More button's width. `extra` says the tool has options the bar does not list, so More shows even when
-/// every listed option fits.
+/// `widths` is how much room each option wants, in order of use (0 for one that has nothing to show just now, which takes no room and no
+/// gap). `gap` is the space after each. `avail` is the room for all of it, More included. `more_w` is the More button's width. `extra` says
+/// the tool has options the bar does not list, so More shows even when every listed option fits.
 pub fn fit(widths: &[f32], gap: f32, avail: f32, more_w: f32, extra: bool) -> Fit {
-    let all: f32 = widths.iter().map(|w| w + gap).sum();
+    let step = |w: f32| if w > 0.0 { w + gap } else { 0.0 };
+    let all: f32 = widths.iter().map(|w| step(*w)).sum();
     if all <= avail && !extra {
         return Fit { shown: widths.len(), more: false };
     }
@@ -23,13 +24,65 @@ pub fn fit(widths: &[f32], gap: f32, avail: f32, more_w: f32, extra: bool) -> Fi
     let mut used = 0.0;
     let mut shown = 0;
     for w in widths {
-        if used + w + gap > room {
+        if used + step(*w) > room {
             break;
         }
-        used += w + gap;
+        used += step(*w);
         shown += 1;
     }
     Fit { shown, more: true }
+}
+
+/// What the bar has learnt about how wide its options really draw, for the tool in hand. An option's width is taken from the frame it was
+/// drawn in (or a hidden trial draw, for one that has not had a turn yet), so the bar fits as many as there is room for instead of going by
+/// a guess. It starts again when the tool, the layer's kind or the text size changes.
+#[derive(Default)]
+pub struct Measured {
+    key: Option<(String, bool, u32)>,
+    widths: Vec<Option<f32>>,
+    /// How many options sat in the bar last frame (the rest waited in More).
+    shown: usize,
+}
+
+impl Measured {
+    /// Starts again when the tool, the kind of layer, the number of options or the text scale is not what the widths were learnt for.
+    pub fn begin(&mut self, tool: &str, pixel: bool, count: usize, scale: f32) {
+        let key = (tool.to_string(), pixel, scale.to_bits());
+        if self.key.as_ref() != Some(&key) || self.widths.len() != count {
+            self.key = Some(key);
+            self.widths = vec![None; count];
+            self.shown = 0;
+        }
+    }
+
+    /// The options to try in a hidden draw: the ones never measured, and the ones in More that had nothing to show last time (they may now).
+    pub fn to_try(&self) -> Vec<usize> {
+        (0..self.widths.len()).filter(|&i| match self.widths[i] {
+            None => true,
+            Some(w) => w <= 0.0 && i >= self.shown,
+        }).collect()
+    }
+
+    /// The measured width of option `i`, when there is one.
+    pub fn get(&self, i: usize) -> Option<f32> {
+        self.widths.get(i).copied().flatten()
+    }
+
+    pub fn set(&mut self, i: usize, width: f32) {
+        if let Some(slot) = self.widths.get_mut(i) {
+            *slot = Some(width.max(0.0));
+        }
+    }
+
+    /// Notes how many options the bar held this frame.
+    pub fn shown(&mut self, n: usize) {
+        self.shown = n;
+    }
+
+    /// What each option wants: what was measured, or the guess for one that could not be.
+    pub fn widths(&self, guess: &[f32]) -> Vec<f32> {
+        guess.iter().enumerate().map(|(i, g)| self.widths.get(i).copied().flatten().unwrap_or(*g)).collect()
+    }
 }
 
 /// The options that wait in More (the ones the bar left out), by position.
@@ -98,6 +151,62 @@ mod tests {
             last = f.shown;
         }
         assert_eq!(last, widths.len());
+    }
+
+    #[test]
+    fn an_option_with_nothing_to_show_takes_no_room_and_no_gap() {
+        // 200+20 and 100+20 need 340; the empty one between costs nothing.
+        let f = fit(&[200.0, 0.0, 100.0], GAP, 340.0, MORE, false);
+        assert_eq!(f, Fit { shown: 3, more: false });
+        let f = fit(&[200.0, 0.0, 100.0], GAP, 339.0, MORE, false);
+        assert!(f.more);
+    }
+
+    #[test]
+    fn real_widths_fit_more_than_generous_guesses() {
+        // Three options that really draw 100 wide, guessed at 225 each, in a 500 wide bar.
+        let guessed = fit(&[225.0, 225.0, 225.0], GAP, 500.0, MORE, true);
+        let real = fit(&[100.0, 100.0, 100.0], GAP, 500.0, MORE, true);
+        assert_eq!(guessed.shown, 1);
+        assert_eq!(real.shown, 3);
+    }
+
+    #[test]
+    fn a_measured_width_replaces_the_guess_and_a_new_tool_starts_again() {
+        let mut m = Measured::default();
+        m.begin("brush", false, 3, 1.0);
+        assert_eq!(m.to_try(), vec![0, 1, 2]);
+        m.set(0, 250.0);
+        m.set(1, 90.0);
+        assert_eq!(m.widths(&[225.0, 225.0, 225.0]), vec![250.0, 90.0, 225.0]);
+        assert_eq!(m.to_try(), vec![2]);
+        // The same tool again keeps what it learnt.
+        m.begin("brush", false, 3, 1.0);
+        assert_eq!(m.widths(&[1.0, 1.0, 1.0]), vec![250.0, 90.0, 1.0]);
+        // Another tool, another kind of layer or another text size starts over.
+        m.begin("pencil", false, 3, 1.0);
+        assert_eq!(m.to_try(), vec![0, 1, 2]);
+        m.set(0, 10.0);
+        m.begin("pencil", true, 3, 1.0);
+        assert_eq!(m.to_try(), vec![0, 1, 2]);
+        m.set(0, 10.0);
+        m.begin("pencil", true, 3, 1.25);
+        assert_eq!(m.to_try(), vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn an_option_in_more_that_had_nothing_to_show_is_tried_again() {
+        let mut m = Measured::default();
+        m.begin("rect", false, 3, 1.0);
+        for i in 0..3 {
+            m.set(i, 100.0);
+        }
+        m.set(2, 0.0);
+        m.shown(2);
+        assert_eq!(m.to_try(), vec![2]);
+        // One that is in the bar is drawn every frame anyway, so it is not tried a second time.
+        m.shown(3);
+        assert!(m.to_try().is_empty());
     }
 
     #[test]

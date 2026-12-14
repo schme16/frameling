@@ -37,6 +37,7 @@ pub const FIELD_GAP: f32 = 12.0;
 
 /// A label on the left with a value on the right (`.cv-field-head`). Returns the rect of the value, so a caller can put a box over it.
 pub fn head(ui: &mut Ui, s: Skin, label: &str, value: Option<&str>) -> Rect {
+    SKIP_TIP.with(|t| t.set(false));
     let w = ui.available_width();
     let (r, _) = ui.allocate_exact_size(vec2(w, 18.0), Sense::hover());
     let p = ui.painter();
@@ -56,10 +57,52 @@ pub fn head(ui: &mut Ui, s: Skin, label: &str, value: Option<&str>) -> Rect {
 
 /// A note in the faint colour, wrapped to the width (`.cv-tip`).
 pub fn tip(ui: &mut Ui, s: Skin, text: &str) {
+    if SKIP_TIP.with(|t| t.replace(false)) {
+        return;
+    }
     let w = ui.available_width();
     let g = ui.painter().layout(text.to_string(), font(s.look, 400, s.small()), s.pal.faint, w);
     let (r, _) = ui.allocate_exact_size(g.size().max(vec2(w, 0.0)), Sense::hover());
     ui.painter().galley(r.min, g, Color32::PLACEHOLDER);
+}
+
+thread_local! {
+    /// Control ids that draw nothing right now: the bar's More dropdown holds the tool's options without the ones the bar already shows.
+    static HIDDEN: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// A control was just left out, so the note that comes under it is left out too (until the next control that does draw).
+    static SKIP_TIP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` with the controls named by `ids` left out (a control's id is the text it was given, or the first part of a pair).
+pub fn hiding<R>(ids: &[&'static str], f: impl FnOnce() -> R) -> R {
+    struct Put(Vec<&'static str>);
+    impl Drop for Put {
+        fn drop(&mut self) {
+            HIDDEN.with(|h| *h.borrow_mut() = std::mem::take(&mut self.0));
+            SKIP_TIP.with(|t| t.set(false));
+        }
+    }
+    let before = HIDDEN.with(|h| std::mem::replace(&mut *h.borrow_mut(), ids.to_vec()));
+    let _put = Put(before);
+    f()
+}
+
+/// Whether the control with this id is being left out (see `hiding`).
+pub fn is_hidden(id: &dyn std::fmt::Debug) -> bool {
+    let hidden = HIDDEN.with(|h| {
+        let h = h.borrow();
+        !h.is_empty() && hidden_in(&h, &format!("{id:?}"))
+    });
+    if hidden {
+        SKIP_TIP.with(|t| t.set(true));
+    }
+    hidden
+}
+
+/// Whether the id, as `Debug` writes it (`"x"` or `("x", ..)`), names one of `ids`.
+fn hidden_in(ids: &[&str], written: &str) -> bool {
+    let first = written.trim_start_matches('(').split(',').next().unwrap_or("").trim_end_matches(')');
+    ids.iter().any(|h| first.strip_prefix('"').and_then(|f| f.strip_suffix('"')) == Some(*h))
 }
 
 /// What a slider did this frame.
@@ -106,6 +149,9 @@ const THUMB: f32 = 7.0;
 /// A slider with its value shown as a button: click the number to type one in (Enter keeps it, Escape cancels). Shift drags in big steps,
 /// Alt or Ctrl in fine ones, and the arrow keys do the same (`Slider` in `controls.tsx`).
 pub fn slider(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, label: &str, value: f64, spec: &SliderSpec, shown: &str, enabled: bool) -> SliderOut {
+    if is_hidden(&id) {
+        return SliderOut::default();
+    }
     let id = Id::unique(id);
     let mut out = SliderOut::default();
     let typing: Option<String> = ui.ctx().data(|d| d.get_temp(id.with("typing")));
@@ -268,6 +314,10 @@ fn fmt_typed(v: f64) -> String {
 
 /// A switch: gold when on, as every chosen state is. Says true when it was clicked this frame.
 pub fn toggle(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, label: &str, on: bool, enabled: bool) -> bool {
+    if is_hidden(&id) {
+        return false;
+    }
+    SKIP_TIP.with(|t| t.set(false));
     let id = Id::unique(id);
     let w = ui.available_width();
     // The name wraps under itself when the panel is narrow, rather than being cut or running off the edge.
@@ -294,6 +344,9 @@ pub fn toggle(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, 
 
 /// A labelled row of choices, one picked (`Choice`). Says which was clicked.
 pub fn choice(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, label: &str, options: &[&str], selected: usize, enabled: bool) -> Option<usize> {
+    if is_hidden(&id) {
+        return None;
+    }
     head(ui, s, label, None);
     ui.add_space(4.0);
     choice_row(ui, s, id, options, selected, enabled)
@@ -302,6 +355,9 @@ pub fn choice(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, 
 /// The same with more choices than fit in a row: rows of `per_row`, one of them holding the pick.
 #[allow(clippy::too_many_arguments)]
 pub fn choice_rows(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, label: &str, options: &[&str], selected: usize, enabled: bool, per_row: usize) -> Option<usize> {
+    if is_hidden(&id) {
+        return None;
+    }
     head(ui, s, label, None);
     let mut picked = None;
     for (k, chunk) in options.chunks(per_row.max(1)).enumerate() {
@@ -507,7 +563,7 @@ mod segment_tests {
 
 #[cfg(test)]
 mod focus_tests {
-    use super::opened_now;
+    use super::{hidden_in, hiding, is_hidden, opened_now};
 
     #[test]
     fn a_box_takes_the_keyboard_only_when_it_first_shows() {
@@ -515,5 +571,26 @@ mod focus_tests {
         assert!(!opened_now(Some(9), 10), "shown last pass: it has had its chance, clicking away lets it go");
         assert!(!opened_now(Some(10), 10), "a second look in the same pass");
         assert!(opened_now(Some(4), 10), "shown again after it was closed");
+    }
+
+    #[test]
+    fn a_hidden_control_is_found_by_its_id_or_the_first_part_of_a_pair() {
+        assert!(hidden_in(&["tool-brush-size"], "\"tool-brush-size\""));
+        assert!(hidden_in(&["tool-stabilizer"], "(\"tool-stabilizer\", \"pencil\")"));
+        assert!(!hidden_in(&["tool-brush-size"], "\"tool-brush-sizes\""));
+        assert!(!hidden_in(&["pencil"], "(\"tool-stabilizer\", \"pencil\")"));
+        assert!(!hidden_in(&[], "\"x\""));
+    }
+
+    #[test]
+    fn hiding_lasts_only_as_long_as_the_closure() {
+        assert!(!is_hidden(&"a"));
+        hiding(&["a"], || {
+            assert!(is_hidden(&"a"));
+            assert!(!is_hidden(&"b"));
+            hiding(&["b"], || assert!(!is_hidden(&"a") && is_hidden(&"b")));
+            assert!(is_hidden(&"a"));
+        });
+        assert!(!is_hidden(&"a"));
     }
 }
