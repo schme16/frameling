@@ -295,7 +295,10 @@ fn scripted_plugins_make_the_app_do_what_they_did_in_typescript() {
         let show = "const show = (label, v) => console.log(label + ' ' + JSON.stringify(v, (k, x) => (x === undefined ? '[undefined]' : typeof x === 'number' && !isFinite(x) ? '[nan]' : x)));\nconst attempt = async (label, f) => { try { show(label, { ok: await f() }); } catch (e) { show(label, { error: String(e && e.message || e) }); } };\n";
         let code = format!("{show}{}", s["code"].as_str().unwrap());
         let mut rt = PluginRuntime::start(manifest, granted, &code, Box::new(rec), RuntimeOptions { script: true }, false, Arc::new(|| {}));
-        drive(&mut rt, &log, &mut |_| true, Duration::from_millis(120));
+        // Wait for the plugin to have started (or to have said why it could not), not just for a quiet spell: on a busy machine the
+        // engine can take longer than the quiet spell to start, and the stop at the end would interrupt it mid-start.
+        let started = log.clone();
+        drive(&mut rt, &log, &mut |_| started.borrow().iter().any(|e| e["h"] == "loaded" || (e["h"] == "problem" && e["loading"] == true)), Duration::from_millis(120));
         let mut outcomes: Vec<Value> = Vec::new();
         for st in list(&s["steps"]) {
             match st["do"].as_str().unwrap() {
