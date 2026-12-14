@@ -432,6 +432,15 @@ pub struct EmitterBox {
 }
 
 /// `emitterBox`: the emitter's own box on the stage, for selecting and moving it (never smaller than `min`).
+/// The emitter's box before its own transform (centred on its position) and the matrix that puts it on the stage.
+pub fn emitter_own_box(s: &Value, min_size: f64) -> (EmitterBox, Mat) {
+    let m = emitter_matrix(s.get("transform").unwrap_or(&Value::Null));
+    let width = if s_of(s, "emitter") == Some("point") { 0.0 } else { f_or(s, "width", 0.0) };
+    let height = if s_of(s, "emitter") == Some("area") { f_or(s, "height", 0.0) } else { 0.0 };
+    let (hw, hh) = (max(min_size, width) / 2.0, max(min_size, height) / 2.0);
+    (EmitterBox { x: -hw, y: -hh, w: hw * 2.0, h: hh * 2.0 }, m)
+}
+
 pub fn emitter_box(s: &Value, min_size: f64) -> EmitterBox {
     let m = emitter_matrix(s.get("transform").unwrap_or(&Value::Null));
     let width = if s_of(s, "emitter") == Some("point") { 0.0 } else { f_or(s, "width", 0.0) };

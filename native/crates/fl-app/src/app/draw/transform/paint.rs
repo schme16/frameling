@@ -28,8 +28,7 @@ impl Draw {
         };
         if picked.len() > 1 {
             for sh in &picked {
-                let b = fl_doc::shape_geom::shape_bounds(store.doc(), &self.kinds, sh);
-                let c: Vec<Pos2> = [(b.x, b.y), (b.x + b.w, b.y), (b.x + b.w, b.y + b.h), (b.x, b.y + b.h)].iter().map(|p| to_win(fl_geom::matrix::apply(&f.m, p.0, p.1))).collect();
+                let c: Vec<Pos2> = fl_doc::shape_geom::shape_quad(store.doc(), &self.kinds, sh).iter().map(|p| to_win(fl_geom::matrix::apply(&f.m, p.0, p.1))).collect();
                 poly(painter, &c, Stroke::new(1.0, with_alpha(ink, 0.5)));
             }
         }

@@ -3,7 +3,7 @@
 
 use super::maths::*;
 use fl_doc::edit_ops::Rect;
-use fl_geom::matrix::{apply, Matrix};
+use fl_geom::matrix::{apply, Matrix, IDENTITY};
 use serde_json::{json, Value};
 use std::io::Read;
 
@@ -33,7 +33,7 @@ fn pt(v: &Value) -> Pt {
 }
 
 fn frames(g: &Value) -> Vec<Frame> {
-    g["frames"].as_array().unwrap().iter().map(|f| Frame { r0: rect(&f["r0"]), m: matrix(&f["m"]), pivot: pt(&f["pivot"]) }).collect()
+    g["frames"].as_array().unwrap().iter().map(|f| Frame { r0: rect(&f["r0"]), m: matrix(&f["m"]), pivot: pt(&f["pivot"]), base: IDENTITY }).collect()
 }
 
 /// Equal to within a hair, scaled by the numbers' size.
@@ -580,4 +580,104 @@ fn skewing_about_the_pivot_with_alt_keeps_the_pivot_still() {
     let p = apply(&m, 120.0, 210.0);
     near(p.0, 120.0, "pivot x");
     near(p.1, 210.0, "pivot y");
+}
+
+// ---------------------------------------------------------------- a box that lies along a turned item
+
+/// A box 120 by 40 that sits turned 30 degrees about its top left, at (300, 200): what the frame of one turned item looks like.
+fn turned_frame() -> (Frame, f64, f64) {
+    let (c, s) = (30f64.to_radians().cos(), 30f64.to_radians().sin());
+    let base: Matrix = [c, s, -s, c, 300.0, 200.0];
+    (frame_turned(Rect { x: 0.0, y: 0.0, w: 120.0, h: 40.0 }, base), c, s)
+}
+
+#[test]
+fn a_turned_frames_corners_and_knob_lie_along_its_own_sides() {
+    let (f, c, s) = turned_frame();
+    let q = corners(&f);
+    near(q[0].0, 300.0, "nw x");
+    near(q[0].1, 200.0, "nw y");
+    near(q[1].0, 300.0 + 120.0 * c, "ne x");
+    near(q[1].1, 200.0 + 120.0 * s, "ne y");
+    // The knob is out past the middle of the top side, along the way that side faces (up and to the right of a clockwise turn).
+    let (stem, knob) = rotate_knob(&f, 1.0);
+    near(stem.0, 300.0 + 60.0 * c, "stem x");
+    near(knob.0 - stem.0, s * 28.0, "knob out along the box's up, x");
+    near(knob.1 - stem.1, -c * 28.0, "knob out along the box's up, y");
+    let r = readout(&f);
+    near(r.turn, 30.0, "turn");
+    near(r.w, 120.0, "width");
+    near(r.h, 40.0, "height");
+}
+
+#[test]
+fn stretching_from_a_turned_edge_resizes_along_the_items_own_axis() {
+    let (f, c, s) = turned_frame();
+    let east = place(&f, (120.0, 20.0));
+    // Drag the east handle 30 further along the box's own x: the width grows to 150, the height stays, the west side stays put.
+    let to = (east.0 + 30.0 * c, east.1 + 30.0 * s);
+    let m = stretch_box(&f, Handle::E, to, false, false);
+    let moved = Frame { m, ..f };
+    let q = corners(&moved);
+    near(q[0].0, 300.0, "west stays x");
+    near(q[0].1, 200.0, "west stays y");
+    let side = |a: Pt, b: Pt| (b.0 - a.0).hypot(b.1 - a.1);
+    near(side(q[0], q[1]), 150.0, "width");
+    near(side(q[1], q[2]), 40.0, "height");
+    near(readout(&moved).turn, 30.0, "still at 30");
+    // The change itself is only the stretch, carried to the page: it is what lands on the item (not the whole placement).
+    let on_item = apply(&m, q[0].0, q[0].1);
+    near(on_item.0, q[0].0, "the fixed side is fixed in the change too");
+    // Dragging across the box's own y does nothing to an east handle.
+    let same = stretch_box(&f, Handle::E, (east.0 - 20.0 * s, east.1 + 20.0 * c), false, false);
+    near(side(corners(&Frame { m: same, ..f })[0], corners(&Frame { m: same, ..f })[1]), 120.0, "width unchanged by a sideways pull");
+}
+
+#[test]
+fn a_corner_stretch_of_a_turned_box_keeps_its_angle_and_shift_keeps_the_proportions() {
+    let (f, c, s) = turned_frame();
+    let se = place(&f, (120.0, 40.0));
+    let to = (se.0 + 120.0 * c, se.1 + 120.0 * s);
+    let m = stretch_box(&f, Handle::Se, to, true, false);
+    let r = readout(&Frame { m, ..f });
+    near(r.w, 240.0, "twice as wide");
+    near(r.h, 80.0, "twice as tall");
+    near(r.turn, 30.0, "same angle");
+    near(r.slant, 0.0, "no slant added");
+}
+
+#[test]
+fn skewing_a_turned_box_slides_along_its_own_side_and_keeps_its_angle() {
+    let (f, c, s) = turned_frame();
+    let top = place(&f, (60.0, 0.0));
+    // Slide the top side 20 along its own direction.
+    let m = skew_box(&f, Handle::N, top, (top.0 + 20.0 * c, top.1 + 20.0 * s), false, false);
+    let moved = Frame { m, ..f };
+    let r = readout(&moved);
+    near(r.turn, 30.0, "angle kept");
+    assert!(r.slant.abs() > 1.0, "a slant was made: {r:?}");
+    // The bottom side did not move.
+    let (sw, se) = (place(&moved, (0.0, 40.0)), place(&moved, (120.0, 40.0)));
+    let (osw, ose) = (place(&f, (0.0, 40.0)), place(&f, (120.0, 40.0)));
+    near(sw.0, osw.0, "sw x");
+    near(se.1, ose.1, "se y");
+}
+
+#[test]
+fn turning_a_turned_box_snaps_its_own_angle_and_a_move_keeps_its_shape() {
+    let (f, c, s) = turned_frame();
+    let centre = pivot_point(&f);
+    let start = angle_from_pivot(&f, (centre.0 + 100.0, centre.1));
+    // A pointer turn of 5 degrees with snapping lands the box back on 30, not 35.
+    let to = (centre.0 + 100.0 * 5f64.to_radians().cos(), centre.1 + 100.0 * 5f64.to_radians().sin());
+    let m = turn_box(&f, start, to, true);
+    near(readout(&Frame { m, ..f }).turn, 30.0, "5 degrees snaps back to 30");
+    let to = (centre.0 + 100.0 * 20f64.to_radians().cos(), centre.1 + 100.0 * 20f64.to_radians().sin());
+    let m = turn_box(&f, start, to, true);
+    near(readout(&Frame { m, ..f }).turn, 45.0, "a 20 degree pull lands on 45");
+    // Moving carries the box without touching its angle.
+    let moved = Frame { m: move_box(&f, 40.0, -10.0), ..f };
+    near(readout(&moved).turn, 30.0, "angle");
+    near(corners(&moved)[0].0, 340.0, "x");
+    let _ = (c, s);
 }

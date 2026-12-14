@@ -26,6 +26,10 @@ pub fn particles_kind() -> ShapeKind {
             ShapeBox { x: b.x, y: b.y, w: b.w, h: b.h }
         }),
         transform: Box::new(transform_placed),
+        own_box: Some(Box::new(|s| {
+            let (b, m) = crate::model::emitter_own_box(s, 24.0);
+            Some((ShapeBox { x: b.x, y: b.y, w: b.w, h: b.h }, m))
+        })),
         moving: Some(Box::new(|_| true)),
         pose: Some(Box::new(|doc, s, local, env| {
             let sym = if s.get("sprite").and_then(Value::as_str) == Some("symbol") { s.get("symbolId").and_then(Value::as_str).and_then(|id| env.symbol(id)) } else { None };

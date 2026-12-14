@@ -149,6 +149,7 @@ fn test_kinds() -> Kinds {
             let q = apply(m, f(sh, "x"), f(sh, "y"));
             with(&with(&with(sh, "x", num(q.0)), "y", num(q.1)), "r", num(f(sh, "r") * matrix_scale(m)))
         }),
+        own_box: None,
         moving: Some(Box::new(|sh| jv::has(sh, "moves"))),
         pose: Some(Box::new(|_doc, sh, local, env| {
             let mut out = with(&with(sh, "x", num(f(sh, "x") + local * 2.0)), "y", num(f(sh, "y") + sin(local)));

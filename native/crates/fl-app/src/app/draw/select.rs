@@ -10,6 +10,7 @@ use super::edit::{active_drawing, active_layer};
 use super::handles::{angle_from_centre, hit_handle, rect_from_points, rotate_matrix_for_handle, scale_matrix_for_handle, Handle};
 use super::hit::HitIndex;
 use super::pending::Then;
+use super::turned::Turned;
 use super::pick::{add_picks, pick_scoped, picked_bounds, transform_picked, with_groups, Area, PartMap, Scope, ScopedPick};
 use super::{Cx, Draw, Live};
 use crate::app::snap::{angle_steps, move_pulls, pt_pulls, snap_move_with, snap_pt_with, PtPulls, SnapCx};
@@ -93,6 +94,8 @@ struct Gesture {
     drawing_id: String,
     originals: Rc<Vec<Value>>,
     bounds: Option<ShapeBox>,
+    /// The box lying along the items' own turn, when they all have one: the handles and the turn are on it, not on `bounds`.
+    turned: Option<Turned>,
     handle: Option<Handle>,
     start_angle: f64,
     /// Shift+click on something already selected: it comes off the selection if the click turns out not to be a drag.
@@ -183,7 +186,10 @@ struct BaseKey {
 struct OverlayBase {
     count: usize,
     b0: Option<ShapeBox>,
-    each: Vec<ShapeBox>,
+    /// The thin box round each of several shapes, along its own turn when it has one.
+    each: Vec<[Pt; 4]>,
+    /// The box along the items' own turn, when they all have one.
+    turned: Option<Turned>,
     points: Vec<Pt>,
 }
 
@@ -200,7 +206,7 @@ fn pick_ids(shapes: &[Value], base: &[String], pick: &ScopedPick) -> Vec<String>
 /// A gesture's own fields as a copy (a box that is concluding keeps its base while the pick looks at the drawing).
 fn clone_base(g: &Gesture) -> Gesture {
     Gesture {
-        mode: g.mode, start: g.start, cur: g.cur, drawing_id: g.drawing_id.clone(), originals: Rc::new(Vec::new()), bounds: None, handle: None, start_angle: 0.0, toggle_off_on_click: None,
+        mode: g.mode, start: g.start, cur: g.cur, drawing_id: g.drawing_id.clone(), originals: Rc::new(Vec::new()), bounds: None, turned: None, handle: None, start_angle: 0.0, toggle_off_on_click: None,
         base: g.base.clone(), moved: false, lasso: None, open: false, marks: Vec::new(), poly: false, m: None, hide: None, serial: 0, page: None, parts: PartMap::new(), base_pick: g.base_pick.clone(), mag: None, shared: None, pulls: RefCell::new([None, None]),
             corner_pulls: RefCell::new([None, None]),
     }
@@ -373,6 +379,7 @@ impl Draw {
             drawing_id: did.clone(),
             originals,
             bounds,
+            turned: None,
             handle: None,
             start_angle: 0.0,
             toggle_off_on_click: None,
@@ -393,7 +400,19 @@ impl Draw {
             pulls: RefCell::new([None, None]),
             corner_pulls: RefCell::new([None, None]),
         };
-        if let Some(b) = bounds {
+        // Items turned by a transform of their own (turned text, symbols) have the box along their own sides.
+        let turned = if parts.is_empty() && cut.is_none() { Turned::of(cx.store.doc(), &self.kinds, originals.iter()) } else { None };
+        if let (Some(b), Some(t)) = (bounds, turned) {
+            if let Some(h) = t.hit(e.x, e.y, zoom) {
+                let mut g = base(Some(b), originals);
+                g.turned = Some(t);
+                g.mode = if h == Handle::Rotate { Mode::Rotate } else { Mode::Scale };
+                g.handle = Some(h);
+                g.start_angle = t.start_angle((e.x, e.y));
+                self.sel.g = Some(g);
+                return;
+            }
+        } else if let Some(b) = bounds {
             // Handles sit round the picked points, not on them, so a corner you picked can still be grabbed.
             let bx = handle_box(b, &parts, zoom);
             if let Some(h) = hit_handle(&bx, e.x, e.y, zoom) {
@@ -609,6 +628,24 @@ impl Draw {
                 }
                 translate(dx, dy)
             }
+            Mode::Scale if g.turned.is_some() => match (g.turned, g.handle) {
+                (Some(t), Some(h)) if h != Handle::Rotate => {
+                    let p = if snap {
+                        let slot = usize::from(g.cur.modifier);
+                        let mut pulls = g.corner_pulls.borrow_mut();
+                        let pp = pulls[slot].get_or_insert_with(|| pt_pulls(&sc, g.cur.modifier, true));
+                        snap_pt_with(pp, self.snap.snap_distance, (g.cur.x, g.cur.y), zoom, None).0
+                    } else {
+                        (g.cur.x, g.cur.y)
+                    };
+                    t.scale(h, p, g.cur.shift, g.cur.alt)
+                }
+                _ => IDENTITY,
+            },
+            Mode::Rotate if g.turned.is_some() => match g.turned {
+                Some(t) => t.turn(g.start_angle, (g.cur.x, g.cur.y), g.cur.shift && angle_steps(&sc)),
+                None => IDENTITY,
+            },
             Mode::Scale => match (g.bounds, g.handle) {
                 (Some(b), Some(h)) if h != Handle::Rotate => {
                     let p = if snap {
@@ -982,7 +1019,24 @@ impl Draw {
         let cut = self.pending_cut(cx.store).map(|c| c.lifted.clone());
         let sel = cut.clone().unwrap_or_else(|| selected_on(&d, &selection));
         let parts = if cut.is_some() { PartMap::new() } else { self.sel.current_parts(&did, &selection) };
-        if let Some(b) = if cut.is_some() { shapes_bounds(cx.store.doc(), &self.kinds, &sel) } else { picked_bounds(cx.store.doc(), &self.kinds, &sel, &parts) } {
+        let turned = if parts.is_empty() && cut.is_none() { Turned::of(cx.store.doc(), &self.kinds, sel.iter()) } else { None };
+        if let Some(t) = turned {
+            use super::transform::maths::Handle as BH;
+            let f = t.frame();
+            match t.hit(e.x, e.y, cx.zoom) {
+                Some(Handle::Rotate) => return Cursor::Grab,
+                Some(h) => {
+                    let bh = match h {
+                        Handle::Nw => BH::Nw,
+                        Handle::Ne => BH::Ne,
+                        Handle::Se => BH::Se,
+                        _ => BH::Sw,
+                    };
+                    return super::transform::arrow_for(&f, bh, false);
+                }
+                None => {}
+            }
+        } else if let Some(b) = if cut.is_some() { shapes_bounds(cx.store.doc(), &self.kinds, &sel) } else { picked_bounds(cx.store.doc(), &self.kinds, &sel, &parts) } {
             let bx = handle_box(b, &parts, cx.zoom);
             match hit_handle(&bx, e.x, e.y, cx.zoom) {
                 Some(Handle::Nw | Handle::Se) => return Cursor::ResizeNwse,
@@ -1189,9 +1243,10 @@ impl Draw {
                     }
                 },
             };
-            let each = if sel.len() > 1 { sel.iter().filter(|v| !parts_now.contains_key(s(v, "id").unwrap_or(""))).map(|v| fl_doc::shape_geom::shape_bounds(store.doc(), &self.kinds, v)).collect() } else { Vec::new() };
+            let each = if sel.len() > 1 { sel.iter().filter(|v| !parts_now.contains_key(s(v, "id").unwrap_or(""))).map(|v| fl_doc::shape_geom::shape_quad(store.doc(), &self.kinds, v)).collect() } else { Vec::new() };
             let points = sel.iter().flat_map(|v| parts_now.get(s(v, "id").unwrap_or("")).map(|keys| super::pick::shape_points(v).into_iter().filter(|p| keys.contains(&p.0)).map(|p| (p.1, p.2)).collect::<Vec<_>>()).unwrap_or_default()).collect();
-            self.sel.base = Some((key, OverlayBase { count: sel.len(), b0, each, points }));
+            let turned = if parts_now.is_empty() { Turned::of(store.doc(), &self.kinds, sel.iter().copied()) } else { None };
+            self.sel.base = Some((key, OverlayBase { count: sel.len(), b0, each, turned, points }));
         }
         let base = &self.sel.base.as_ref().expect("just made").1;
         let (b0, count) = (base.b0, base.count);
@@ -1203,8 +1258,15 @@ impl Draw {
         let in_gesture = in_gesture.is_some_and(|g| g.mode == Mode::Scale || g.mode == Mode::Rotate);
         let b = if in_gesture { b0 } else { handle_box(b0, parts, zoom) };
         let m = g.filter(|g| g.mode != Mode::Marquee && g.moved).and_then(|g| g.m).unwrap_or(IDENTITY);
-        let each = base.each.iter().map(|b| quad(b, &m)).collect();
+        let each = base.each.iter().map(|q| q.map(|p| apply(&m, p.0, p.1))).collect();
         let points = base.points.iter().map(|p| apply(&m, p.0, p.1)).collect();
+        if let Some(t) = base.turned {
+            let q = t.corners();
+            let (stem, knob) = t.knob(zoom);
+            let at = |p: Pt| apply(&m, p.0, p.1);
+            out.frame = Some(SelectionFrame { corners: q.map(at), stem: (at(stem), at(knob)), handles: q.map(at), each, points });
+            return out;
+        }
         use super::handles::{handle_point, Handle as H};
         let hp = |h| handle_point(&b, h, zoom);
         let top = apply(&m, hp(H::Rotate).0, b.y);

@@ -298,6 +298,87 @@ fn stroke_box(sh: &Value) -> ShapeBox {
     }
 }
 
+// ---------------------------------------------------------------- a box at the shape's own angle
+
+/// A shape's own box and the matrix that puts it on the page, for the shapes that sit by a transform of their own (text, particles, symbol
+/// instances). The box round one of these can lie at its angle. None for strokes, fills and paths (their points are the picture, so they
+/// have no angle of their own), and for an empty or unreadable one.
+pub fn own_box(doc: &Value, kinds: &ShapeKinds, sh: &Value) -> Option<(ShapeBox, Matrix)> {
+    let (b, m) = if s(sh, "type") == Some("instance") {
+        let sid = s(sh, "symbolId").unwrap_or("");
+        let c = symbol_content(doc, sid)?;
+        let r = symbol_bounds_at(doc, kinds, sid, 0)?;
+        (r, transform_matrix(&sh["transform"], origin_of(c.def)))
+    } else {
+        (kinds.kind_of(sh)?.own_box.as_ref()?)(sh)?
+    };
+    let ok = m.iter().chain([b.x, b.y, b.w, b.h].iter()).all(|v| v.is_finite()) && (m[0] * m[3] - m[1] * m[2]).abs() > 1e-12;
+    ok.then_some((b, m))
+}
+
+/// The four corners (clockwise from the top left) of the thin box drawn round one shape: lying along its own turn when it has one,
+/// otherwise the upright box.
+pub fn shape_quad(doc: &Value, kinds: &ShapeKinds, sh: &Value) -> [Pt; 4] {
+    match own_box(doc, kinds, sh) {
+        Some((b, m)) => [apply(&m, b.x, b.y), apply(&m, b.x + b.w, b.y), apply(&m, b.x + b.w, b.y + b.h), apply(&m, b.x, b.y + b.h)],
+        None => {
+            let b = shape_bounds(doc, kinds, sh);
+            [(b.x, b.y), (b.x + b.w, b.y), (b.x + b.w, b.y + b.h), (b.x, b.y + b.h)]
+        }
+    }
+}
+
+/// A unit-length column, or the zero one when there is no length.
+fn unit(x: f64, y: f64) -> (f64, f64) {
+    let l = x.hypot(y);
+    if l < 1e-12 { (0.0, 0.0) } else { (x / l, y / l) }
+}
+
+/// The box a selection of shapes is drawn with when they are all turned the same way: `(box, base)` such that the box on the page is `base`
+/// carrying `box`. One shape gives its own box and matrix exactly. Several give the box round all of them in the first one's turned and
+/// slanted space, but only when every one is turned and slanted alike (their sizes and places may differ). None when they are not (then the
+/// upright box is the right one), and None when they sit upright anyway, so the common case is left as it was.
+pub fn common_turn(items: &[(ShapeBox, Matrix)]) -> Option<(ShapeBox, Matrix)> {
+    let (b0, m0) = *items.first()?;
+    let dir = |m: &Matrix| {
+        let (a, b) = unit(m[0], m[1]);
+        let (c, d) = unit(m[2], m[3]);
+        [a, b, c, d]
+    };
+    let d0 = dir(&m0);
+    // Upright (just stretched or flipped): the plain box is already tight.
+    if d0[1].abs() < 1e-9 && d0[2].abs() < 1e-9 {
+        return None;
+    }
+    if items.len() == 1 {
+        return Some((b0, m0));
+    }
+    if !items.iter().all(|(_, m)| dir(m).iter().zip(d0.iter()).all(|(x, y)| (x - y).abs() < 1e-6)) {
+        return None;
+    }
+    // The turn and slant of the first, without its size, at its place.
+    let base: Matrix = [d0[0], d0[1], d0[2], d0[3], m0[4], m0[5]];
+    let inv = crate::symbols::invert(&base);
+    let pts: Vec<Pt> = items
+        .iter()
+        .flat_map(|(b, m)| {
+            let to = multiply(&inv, m);
+            [apply(&to, b.x, b.y), apply(&to, b.x + b.w, b.y), apply(&to, b.x + b.w, b.y + b.h), apply(&to, b.x, b.y + b.h)]
+        })
+        .collect();
+    Some((bounds_of_points(&pts)?, base))
+}
+
+/// The box a selection is drawn with when its shapes all have a turned box of their own, as `common_turn`: None when any shape is a plain
+/// stroke, fill or path, or the selection is empty.
+pub fn turned_selection_box<'a>(doc: &Value, kinds: &ShapeKinds, shapes: impl IntoIterator<Item = &'a Value>) -> Option<(ShapeBox, Matrix)> {
+    let mut items = Vec::new();
+    for sh in shapes {
+        items.push(own_box(doc, kinds, sh)?);
+    }
+    common_turn(&items)
+}
+
 /// `shapesBounds`.
 pub fn shapes_bounds(doc: &Value, kinds: &ShapeKinds, shapes: &[Value]) -> Option<ShapeBox> {
     let boxes: Vec<ShapeBox> = shapes.iter().map(|sh| shape_bounds(doc, kinds, sh)).collect();

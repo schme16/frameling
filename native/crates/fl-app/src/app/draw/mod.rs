@@ -54,6 +54,7 @@ pub mod text_ops;
 pub mod swap_ui;
 pub mod tile;
 pub mod transform;
+pub mod turned;
 
 #[cfg(test)]
 mod tests;

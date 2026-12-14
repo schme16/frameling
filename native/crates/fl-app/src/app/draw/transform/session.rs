@@ -4,7 +4,7 @@
 //! everything back by just letting go of it, and the whole session lands as ONE undo step however many drags it took. Landing reuses what the
 //! typed numbers use: `land_matrix` for shapes and the pixel block commit for pixels.
 
-use super::maths::{frame_of, is_identity, to_art, Frame};
+use super::maths::{frame_turned, is_identity, to_art, Frame};
 use super::{PICK_LAYER, PICK_PIXELS};
 use crate::app::draw::dab::session::{trim_pixels, Block, Session as DabSession};
 use crate::app::draw::dab::{block_of, pixel_grid};
@@ -16,9 +16,9 @@ use crate::app::draw::select::{hide_of, selected_on, vector_drawing, MatrixFor};
 use crate::app::draw::{Cx, Draw, Live};
 use fl_doc::edit_ops::Rect;
 use fl_doc::jv::{f_or, list, s};
-use fl_doc::shape_geom::shapes_bounds;
+use fl_doc::shape_geom::{shapes_bounds, turned_selection_box};
 use fl_doc::shape_kinds::ShapeBox;
-use fl_geom::matrix::Matrix;
+use fl_geom::matrix::{Matrix, IDENTITY};
 use fl_pixel::mask::{clear_pixels, extract_pixels, mask_bounds, mask_from_alpha, mask_to_image, overlay_pixels, Box4, Mask};
 use fl_pixel::resample::{is_lossless, is_square, resample_pixels, Img, Resample, Upscaled};
 use serde_json::Value;
@@ -121,7 +121,7 @@ pub struct Xform {
     pub(super) says: bool,
     /// The box round the picked shapes, kept while the drawing, the layer, the frame and the selection are what they were (working shapes'
     /// outlines out is real work, and the overlay, the options and the pointer all ask every frame).
-    box_cache: RefCell<Option<(BoxKey, Option<Rect>)>>,
+    box_cache: RefCell<Option<(BoxKey, Option<(Rect, Matrix)>)>>,
 }
 
 type BoxKey = (u64, u64, String, u64, Vec<String>);
@@ -136,6 +136,8 @@ impl Xform {
 pub(super) struct BoxOf {
     pub pixel: bool,
     pub r0: Rect,
+    /// Where `r0` lies: the identity for an upright box, or the own turn and slant of the item (or items turned alike) it is round.
+    pub base: Matrix,
 }
 
 /// The active pixel layer, with the grid it paints on.
@@ -170,20 +172,26 @@ impl Draw {
             let b = mask_bounds(&m)?;
             let sz = f_or(&layer, "pixelSize", 1.0).max(1.0);
             let (x0, y0, x1, y1) = (b.x0 as f64, b.y0 as f64, b.x1 as f64, b.y1 as f64);
-            return Some(BoxOf { pixel: true, r0: Rect { x: x0 * sz, y: y0 * sz, w: (x1 - x0 + 1.0) * sz, h: (y1 - y0 + 1.0) * sz } });
+            return Some(BoxOf { pixel: true, r0: Rect { x: x0 * sz, y: y0 * sz, w: (x1 - x0 + 1.0) * sz, h: (y1 - y0 + 1.0) * sz }, base: IDENTITY });
         }
         let key: BoxKey = (store.doc_version, store.loads, store.ui().active_layer_id.clone().unwrap_or_default(), store.ui().frame.to_bits(), store.ui().selection.clone());
         if let Some((k, r0)) = &*self.xf.box_cache.borrow() {
             if *k == key && self.sel.cut.is_none() {
-                return r0.map(|r0| BoxOf { pixel: false, r0 });
+                return r0.map(|(r0, base)| BoxOf { pixel: false, r0, base });
             }
         }
-        let r0 = self.xf_vector_target(store).and_then(|(originals, _, _)| shapes_bounds(store.doc(), &self.kinds, &originals)).map(|b| Rect { x: b.x, y: b.y, w: b.w, h: b.h });
+        // Text, particles and symbols that are turned or slanted get a box lying along their own sides; anything else the upright one.
+        let r0 = self.xf_vector_target(store).and_then(|(originals, _, _)| {
+            if let Some((b, base)) = turned_selection_box(store.doc(), &self.kinds, &originals) {
+                return Some((Rect { x: b.x, y: b.y, w: b.w, h: b.h }, base));
+            }
+            shapes_bounds(store.doc(), &self.kinds, &originals).map(|b| (Rect { x: b.x, y: b.y, w: b.w, h: b.h }, IDENTITY))
+        });
         // A lifted part of a merged shape changes what is picked without changing the key, so that is never kept.
         if self.sel.cut.is_none() {
             *self.xf.box_cache.borrow_mut() = Some((key, r0));
         }
-        r0.map(|r0| BoxOf { pixel: false, r0 })
+        r0.map(|(r0, base)| BoxOf { pixel: false, r0, base })
     }
 
     /// The selected shapes on the active vector layer (part of a merged shape picked with a box counts as that part), the drawing's id and the
@@ -202,7 +210,7 @@ impl Draw {
     pub(super) fn xf_current_frame(&self, store: &Store) -> Option<Frame> {
         match &self.xf.s {
             Some(s) => Some(s.f),
-            None => self.xf_selection_box(store).map(|b| frame_of(b.r0)),
+            None => self.xf_selection_box(store).map(|b| frame_turned(b.r0, b.base)),
         }
     }
 
@@ -274,7 +282,7 @@ impl Draw {
             let serial = if page.is_some() { self.live_gen } else { named };
             Part::Vector(VecPart { drawing_id: did, originals: Rc::new(originals), hide, serial, page })
         };
-        let f = frame_of(sel.r0);
+        let f = frame_turned(sel.r0, sel.base);
         self.xf.s = Some(Session { part, layer_id, frame: ui.frame, doc_version: cx.store.doc_version, selection: ui.selection, f, used: Vec::new() });
         self.live_changed = true;
         Some(f)
