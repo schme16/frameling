@@ -114,6 +114,9 @@ impl Slot {
 #[derive(Clone, Debug, Default)]
 pub struct SizeLink {
     last: Option<Vec<f64>>,
+    /// The vector brush and the pixel brush, but for their size, last frame: when one of these changes with its size, a whole brush
+    /// was picked (a preset), and its size stays its own.
+    rest: Option<(fl_format::types::BrushSettings, serde_json::Value)>,
 }
 
 fn same(a: f64, b: f64) -> bool {
@@ -124,8 +127,13 @@ impl SizeLink {
     /// Given every size now (in the order of `limits`), the ones to change, as (place, new size). The first frame only takes note, and
     /// so does any frame with `on` false. When two sizes moved in the same frame the tool in hand (`active`) wins, else the first.
     pub fn step(&mut self, now: &[f64], limits: &[Limit], active: Option<usize>, on: bool) -> Vec<(usize, f64)> {
+        self.step_with(now, limits, active, on, &[])
+    }
+
+    /// `step`, where the places in `picked` had a whole brush picked this frame (a preset): their size is noted and not passed on.
+    pub fn step_with(&mut self, now: &[f64], limits: &[Limit], active: Option<usize>, on: bool, picked: &[usize]) -> Vec<(usize, f64)> {
         let moved: Vec<usize> = match (&self.last, on) {
-            (Some(last), true) if last.len() == now.len() => (0..now.len()).filter(|&i| !same(last[i], now[i])).collect(),
+            (Some(last), true) if last.len() == now.len() => (0..now.len()).filter(|&i| !same(last[i], now[i]) && !picked.contains(&i)).collect(),
             _ => Vec::new(),
         };
         let Some(&first) = moved.first() else {
@@ -202,13 +210,40 @@ fn write(st: &mut ToolState, slot: Slot, n: f64) -> Option<f64> {
     None
 }
 
+/// The vector brush and the pixel brush with their size left out.
+fn brush_rest(store: &Store, st: &ToolState) -> (fl_format::types::BrushSettings, serde_json::Value) {
+    let mut v = store.ui().brush.clone();
+    v.size = 0.0;
+    let mut p = st.brush.clone();
+    if let Some(o) = p.as_object_mut() {
+        o.shift_remove("size");
+    }
+    (v, p)
+}
+
 /// Once a frame, before the tool state goes out to the drawing tools: lets a changed size spread to the others.
 pub fn sync(link: &mut SizeLink, store: &mut Store, st: &mut ToolState, on: bool, on_pixel: bool) {
     let slots = Slot::all();
     let limits: Vec<Limit> = slots.iter().map(|s| s.limit()).collect();
     let now = read(store, st, &slots);
     let active = Slot::of_tool(&store.ui().tool, on_pixel, st.dry.medium).and_then(|a| slots.iter().position(|s| *s == a));
-    let changes = link.step(&now, &limits, active, on);
+    // A brush preset keeps its own size (the answer to `q-preset-size-link`): a brush that changed more than its size was picked whole.
+    let rest = brush_rest(store, st);
+    let picked: Vec<usize> = match &link.rest {
+        Some((v, p)) => {
+            let mut out = Vec::new();
+            if !fl_doc::brush_library::same_brush(v, &rest.0) {
+                out.extend(slots.iter().position(|s| *s == Slot::VBrush));
+            }
+            if *p != rest.1 {
+                out.extend(slots.iter().position(|s| *s == Slot::PBrush));
+            }
+            out
+        }
+        None => Vec::new(),
+    };
+    link.rest = Some(rest);
+    let changes = link.step_with(&now, &limits, active, on, &picked);
     if changes.is_empty() {
         return;
     }
@@ -247,6 +282,16 @@ mod tests {
         assert_eq!(c, vec![(1, 12.0), (2, 12.0)]);
         // The next frame sees them all the same and has nothing to do: no ping-pong.
         assert!(l.step(&[12.0, 12.0, 12.0], &lim(), Some(0), true).is_empty());
+    }
+
+    /// A brush preset keeps its own size: picking one notes its size, and the other tools keep theirs. The next change on it spreads.
+    #[test]
+    fn a_picked_preset_keeps_its_size_to_itself() {
+        let mut l = SizeLink::default();
+        l.step(&[5.0, 5.0, 5.0], &lim(), Some(0), true);
+        assert!(l.step_with(&[30.0, 5.0, 5.0], &lim(), Some(0), true, &[0]).is_empty(), "the preset's 30 stays with it");
+        assert!(l.step(&[30.0, 5.0, 5.0], &lim(), Some(0), true).is_empty(), "and is not taken for a change next frame");
+        assert_eq!(l.step(&[32.0, 5.0, 5.0], &lim(), Some(0), true), vec![(1, 24.0), (2, 32.0)], "changing it after does spread");
     }
 
     #[test]
