@@ -109,6 +109,9 @@ pub struct VectorStroke {
     /// A stamp line's stamps as far as they are settled, and the pieces the canvas made of them (`live_lines`).
     stamps: std::cell::RefCell<fl_geom::stamp_live::LiveStamps>,
     stamp_flat: std::rc::Rc<std::cell::RefCell<fl_render::LiveStampFlat>>,
+    /// A bristle line's hairs as far as they are settled, and the outlines the canvas made of them (`live_lines`).
+    bristles: std::cell::RefCell<fl_geom::bristle_live::LiveBristles>,
+    bristle_flat: std::rc::Rc<std::cell::RefCell<fl_render::LiveBristleFlat>>,
 }
 
 /// What a mirror reflection of a growing line keeps between frames, as the line itself does (`grown`, `flat`, `stamps`, `stamp_flat`).
@@ -118,6 +121,8 @@ struct Kept {
     flat: std::rc::Rc<std::cell::RefCell<fl_render::LiveFlat>>,
     stamps: fl_geom::stamp_live::LiveStamps,
     stamp_flat: std::rc::Rc<std::cell::RefCell<fl_render::LiveStampFlat>>,
+    bristles: fl_geom::bristle_live::LiveBristles,
+    bristle_flat: std::rc::Rc<std::cell::RefCell<fl_render::LiveBristleFlat>>,
 }
 
 /// A number the way the document keeps it: whole numbers as integers (what JSON written by JavaScript has).
@@ -136,7 +141,7 @@ pub fn norm(v: Value) -> Value {
 impl VectorStroke {
     /// `brush` is the brush with the dynamics' thinning already in it (what `vectorDynamics` hands back as `.brush`).
     pub fn new(brush: BrushSettings, color: &str, dynamics: VectorDynamics, sc: &SnapCx) -> VectorStroke {
-        VectorStroke { points: Vec::new(), strengths: Vec::new(), from_pen: false, brush, color: color.to_string(), dynamics, snap: EndSnap::new(sc), tooth_seed: (rand_seed() % 1000) as u32, line_seed: 1.0 + (rand_seed() % (1 << 30)) as f64, sheet_paper: fl_dab::paper::PaperKind::Medium, hold: None, clean: None, grown: Default::default(), copies: Default::default(), last_line: Default::default(), held: Default::default(), flat: Default::default(), stamps: Default::default(), stamp_flat: Default::default() }
+        VectorStroke { points: Vec::new(), strengths: Vec::new(), from_pen: false, brush, color: color.to_string(), dynamics, snap: EndSnap::new(sc), tooth_seed: (rand_seed() % 1000) as u32, line_seed: 1.0 + (rand_seed() % (1 << 30)) as f64, sheet_paper: fl_dab::paper::PaperKind::Medium, hold: None, clean: None, grown: Default::default(), copies: Default::default(), last_line: Default::default(), held: Default::default(), flat: Default::default(), stamps: Default::default(), stamp_flat: Default::default(), bristles: Default::default(), bristle_flat: Default::default() }
     }
 
     fn point(&mut self, e: &ToolPointer) -> Point {
@@ -285,8 +290,11 @@ impl VectorStroke {
     pub fn seed_renderer(&self, shapes: &[Value], mirror: Mirror) {
         // Most often the line is the one the last live picture was made of, so there is nothing to work out again.
         if let Some(line) = self.live_lines(mirror) {
-            for (l, shape) in line.all().zip(shapes).filter(|(l, _)| l.stamps.is_none()) {
-                fl_render::seed_plain_stroke(shape, &l.outline, l.layout.as_ref(), &mut l.flat.borrow_mut());
+            for (l, shape) in line.all().zip(shapes) {
+                // Stamp and bristle lines are not drawn from an outline.
+                if l.stamps.is_none() && l.bristles.is_none() {
+                    fl_render::seed_plain_stroke(shape, &l.outline, l.layout.as_ref(), &mut l.flat.borrow_mut());
+                }
             }
         }
     }
@@ -302,9 +310,11 @@ impl VectorStroke {
     /// `live_line`, and with mirror drawing on (the mirror, the document and the kinds of shape) each reflection as a line of its own,
     /// laid as `fl_doc::shape_geom::transform_shape` would lay it.
     pub fn live_lines(&self, mirror: Mirror) -> Option<std::rc::Rc<super::live::LiveLine>> {
-        // A stamp tip is laid a bit at a time too; the other tips, and a stamp line that would be spread over its stamps' cap, go the whole way.
+        // A stamp tip and a bristle tip are laid a bit at a time too; the other tips, and a stamp line that would be spread over its stamps' cap,
+        // go the whole way.
         let stamped = self.brush.tip.as_ref().is_some_and(|t| t.kind.as_str() == "stamp");
-        if self.points.is_empty() || self.clean.is_some() || (self.brush.tip.is_some() && !stamped) || self.hold.as_ref().is_some_and(|h| h.shape.is_some()) {
+        let bristled = self.brush.tip.as_ref().is_some_and(|t| t.kind.as_str() == "bristle");
+        if self.points.is_empty() || self.clean.is_some() || (self.brush.tip.is_some() && !stamped && !bristled) || self.hold.as_ref().is_some_and(|h| h.shape.is_some()) {
             return None;
         }
         // The same line again (asked for twice in a frame, or at the lift): what was made for the last picture.
@@ -318,6 +328,8 @@ impl VectorStroke {
         let meta = self.shape_with("live".to_string(), Vec::new());
         let mut line = if stamped {
             stamp_line_of(&mut self.stamps.borrow_mut(), self.stamp_flat.clone(), input, meta)?
+        } else if bristled {
+            bristle_line_of(&mut self.bristles.borrow_mut(), self.bristle_flat.clone(), input, meta)?
         } else {
             line_of(&mut self.grown.borrow_mut(), self.flat.clone(), input, meta)?
         };
@@ -337,7 +349,7 @@ impl VectorStroke {
                         o.remove(k);
                     }
                 }
-                let copy = if stamped { stamp_line_of(&mut kept.stamps, kept.stamp_flat.clone(), input, meta)? } else { line_of(&mut kept.grown, kept.flat.clone(), input, meta)? };
+                let copy = if stamped { stamp_line_of(&mut kept.stamps, kept.stamp_flat.clone(), input, meta)? } else if bristled { bristle_line_of(&mut kept.bristles, kept.bristle_flat.clone(), input, meta)? } else { line_of(&mut kept.grown, kept.flat.clone(), input, meta)? };
                 line.bounds = (line.bounds.0.min(copy.bounds.0), line.bounds.1.min(copy.bounds.1), line.bounds.2.max(copy.bounds.2), line.bounds.3.max(copy.bounds.3));
                 line.copies.push(copy);
             }
@@ -421,7 +433,7 @@ fn line_of(grown: &mut fl_geom::outline::LiveOutline, flat: std::rc::Rc<std::cel
     }
     let reach = meta["brush"]["size"].as_f64().unwrap_or(8.0) * 2.0 + meta["brush"]["tip"]["size"].as_f64().unwrap_or(0.0);
     let layout = grown.layout();
-    Some(super::live::LiveLine { meta, input, outline, bounds: b, reach, layout, flat, stamps: None, copies: Vec::new() })
+    Some(super::live::LiveLine { meta, input, outline, bounds: b, reach, layout, flat, stamps: None, bristles: None, copies: Vec::new() })
 }
 
 /// One stamp line as the canvas draws it: its stamps, the settled ones kept in `stamps` between calls (and the pieces of them in `flat`). None
@@ -434,5 +446,18 @@ fn stamp_line_of(stamps: &mut fl_geom::stamp_live::LiveStamps, flat: std::rc::Rc
         b = (b.0.min(p[0]), b.1.min(p[1]), b.2.max(p[0]), b.3.max(p[1]));
     }
     let reach = meta["brush"]["size"].as_f64().unwrap_or(8.0) * 2.0 + meta["brush"]["tip"]["size"].as_f64().unwrap_or(0.0);
-    Some(super::live::LiveLine { meta, input, outline: Vec::new(), bounds: b, reach, layout: None, flat: Default::default(), stamps: Some(flat), copies: Vec::new() })
+    Some(super::live::LiveLine { meta, input, outline: Vec::new(), bounds: b, reach, layout: None, flat: Default::default(), stamps: Some(flat), bristles: None, copies: Vec::new() })
+}
+
+/// One bristle line as the canvas draws it: its hairs, the settled ones kept in `bristles` between calls (and the outlines of them in `flat`). None
+/// when the line has no hairs to lay a bit at a time (`fl_geom::bristle_live::LiveBristles::update`): the caller shows it the whole way.
+fn bristle_line_of(bristles: &mut fl_geom::bristle_live::LiveBristles, flat: std::rc::Rc<std::cell::RefCell<fl_render::LiveBristleFlat>>, input: Vec<[f64; 3]>, meta: Value) -> Option<super::live::LiveLine> {
+    let shape: fl_format::types::StrokeShape = serde_json::from_value(meta.clone()).ok()?;
+    flat.borrow_mut().take(bristles.update(&shape, &input)?);
+    let mut b = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for p in &input {
+        b = (b.0.min(p[0]), b.1.min(p[1]), b.2.max(p[0]), b.3.max(p[1]));
+    }
+    let reach = meta["brush"]["size"].as_f64().unwrap_or(8.0) * 2.0 + meta["brush"]["tip"]["size"].as_f64().unwrap_or(0.0);
+    Some(super::live::LiveLine { meta, input, outline: Vec::new(), bounds: b, reach, layout: None, flat: Default::default(), stamps: None, bristles: Some(flat), copies: Vec::new() })
 }

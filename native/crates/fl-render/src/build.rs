@@ -11,6 +11,7 @@ use fl_doc::pose::{pose_at, Kinds};
 use fl_format::load::Blobs;
 use fl_format::types::{FillShape, Gradient as FGradient, GradientKind, LineCap, LineJoin, PathShape, PathStroke, StrokeShape, SubPath};
 use fl_geom::bezier::sp_points;
+use fl_geom::bristle_live::BristlesNow;
 use fl_geom::line_style::{dash_offset_px, dash_px, expand_stroke, has_line_style, ExpandOptions};
 use fl_geom::outline::compute_outline;
 use rayon::prelude::*;
@@ -1216,6 +1217,141 @@ pub fn stamp_ops(stamps: &mut LiveStampFlat, color: &str, opacity: f64, view: &V
     for end in &stamps.tail_ends {
         ops.extend(stamp_fill(&stamps.tail[from..*end], &m, w, h, Fill::EvenOdd, c));
         from = *end;
+    }
+    ops
+}
+
+/// The hairs of a growing bristle line (`fl_geom::bristle_live::LiveBristles`) as outlines in the view: the settled pieces stroked once and kept
+/// from frame to frame (in blocks, each its own fill), the last stretch stroked again each frame (`bristle_ops`).
+#[derive(Default)]
+pub struct LiveBristleFlat {
+    epoch: Option<u64>,
+    /// Every settled piece given so far, and the ones after them as of the last frame.
+    pieces: Vec<fl_geom::bristle_live::Piece>,
+    tail: Vec<fl_geom::bristle_live::Piece>,
+    /// The colour of each shade, and how wide a hair's stroke is (coarse, fine).
+    colours: Vec<String>,
+    widths: [f64; 2],
+    /// What the kept outlines were made for: the view, the fade and how finely they were cut.
+    made_for: Option<([f64; 6], u32, u32, u64, u64)>,
+    /// How many of `pieces` are stroked.
+    done: usize,
+    /// For each bucket (`Piece::bucket`): the fills of its sealed blocks, and the outline not yet sealed (in the view, cut into straight pieces).
+    sealed: Vec<Vec<Op>>,
+    pending: Vec<Vec<kurbo::PathEl>>,
+}
+
+/// How many pieces of path a block of outline has before it is sealed into a fill of its own.
+const BRISTLE_BLOCK: usize = 4096;
+
+impl LiveBristleFlat {
+    /// Takes in the bristles as they are now: the newly settled pieces are added, the tail is taken as it is.
+    pub fn take(&mut self, now: BristlesNow) {
+        if self.epoch != Some(now.epoch) {
+            *self = LiveBristleFlat { epoch: Some(now.epoch), ..Default::default() };
+        }
+        self.pieces.extend(now.fresh);
+        self.tail = now.tail;
+        self.colours = now.colours;
+        self.widths = now.widths;
+    }
+
+    /// How many hair pieces there are, settled or not.
+    pub fn len(&self) -> usize {
+        self.pieces.len() + self.tail.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// One piece of hair as outline in the view, cut into straight pieces and pushed on `to`: the round stroke of its polyline, as the finished line's
+/// hairs are stroked (`Builder::line_kept`) and then moved and cut (`to_view`).
+fn stroke_hair(pts: &[[f64; 2]], style: &Stroke, tol: f64, m: &Affine, flatten: f64, to: &mut Vec<kurbo::PathEl>) {
+    let Some(first) = pts.first() else { return };
+    let mut path = BezPath::new();
+    path.move_to((first[0], first[1]));
+    for p in &pts[1..] {
+        path.line_to((p[0], p[1]));
+    }
+    let outline = kurbo::stroke(path.iter(), style, &StrokeOpts::default(), tol);
+    kurbo::flatten((*m * &outline).iter(), flatten, |el| to.push(el));
+}
+
+/// The fill of outline pieces already in the view; None where none of it shows.
+fn outline_fill(els: Vec<kurbo::PathEl>, w: f64, h: f64, paint: AlphaColor<Srgb>) -> Option<Op> {
+    if els.is_empty() {
+        return None;
+    }
+    let path = BezPath::from_vec(els);
+    let bb = path.control_box();
+    if bb.x1 < -2.0 || bb.y1 < -2.0 || bb.x0 > w + 2.0 || bb.y0 > h + 2.0 {
+        return None;
+    }
+    Some(Op::Fill { path: SharedPath::from(path), rule: Fill::NonZero, paint: Paint::Solid(paint) })
+}
+
+/// The ops a growing bristle line is laid down as: for each colour and width the fill of all its hairs' round strokes, as the finished line has
+/// them (one shape for each, in the same order), the settled hairs' kept from frame to frame while the view stays. Where the line is see-through
+/// each is a layer of full strength fills that is laid on at that fade, so hairs that cross do not show darker, as in the one fill the finished
+/// line has. `flatten` is `RenderOptions::flatten`.
+pub fn bristle_ops(f: &mut LiveBristleFlat, opacity: f64, view: &View, flatten: f64) -> Vec<Op> {
+    let m = Affine::new(view.transform);
+    let (w, h) = (view.width as f64, view.height as f64);
+    if f.is_empty() || f.colours.is_empty() || !(opacity > 0.0) {
+        return Vec::new();
+    }
+    let tol = 0.02 / scale_of(&m).max(1e-9);
+    let key = (view.transform, view.width, view.height, opacity.to_bits(), tol.to_bits());
+    if f.made_for != Some(key) {
+        f.made_for = Some(key);
+        f.done = 0;
+    }
+    let buckets = f.colours.len() * 2;
+    if f.done == 0 || f.sealed.len() != buckets {
+        f.sealed = vec![Vec::new(); buckets];
+        f.pending = vec![Vec::new(); buckets];
+        f.done = 0;
+    }
+    let styles: Vec<Stroke> = f.widths.iter().map(|w| Stroke::new(*w).with_join(Join::Round).with_caps(Cap::Round).with_miter_limit(10.0)).collect();
+    // A hair's colour: the colour itself laid on at the fade, or (see-through) at full strength inside a layer that has the fade.
+    let paints: Vec<AlphaColor<Srgb>> = f.colours.iter().map(|c| colour(c, opacity)).collect();
+    let layered = |c: &AlphaColor<Srgb>| c.components[3] < 1.0;
+    let solid = |c: &AlphaColor<Srgb>| if layered(c) { AlphaColor::<Srgb>::new([c.components[0], c.components[1], c.components[2], 1.0]) } else { *c };
+    for i in f.done..f.pieces.len() {
+        let p = &f.pieces[i];
+        let to = &mut f.pending[p.bucket];
+        stroke_hair(&p.pts, &styles[p.bucket & 1], tol, &m, flatten, to);
+        if to.len() >= BRISTLE_BLOCK {
+            let els = std::mem::take(to);
+            let paint = solid(&paints[p.bucket / 2]);
+            f.sealed[p.bucket].extend(outline_fill(els, w, h, paint));
+        }
+    }
+    f.done = f.pieces.len();
+    let mut ops = Vec::new();
+    for b in 0..buckets {
+        let paint = paints[b / 2];
+        if paint.components[3] <= 0.0 {
+            continue;
+        }
+        let mut els = f.pending[b].clone();
+        for p in f.tail.iter().filter(|p| p.bucket == b) {
+            stroke_hair(&p.pts, &styles[b & 1], tol, &m, flatten, &mut els);
+        }
+        let last = outline_fill(els, w, h, solid(&paint));
+        if f.sealed[b].is_empty() && last.is_none() {
+            continue;
+        }
+        if layered(&paint) {
+            ops.push(Op::PushLayer { clip: None, blend: BlendMode::default(), alpha: paint.components[3] });
+        }
+        ops.extend(f.sealed[b].iter().cloned());
+        ops.extend(last);
+        if layered(&paint) {
+            ops.push(Op::PopLayer);
+        }
     }
     ops
 }

@@ -324,3 +324,144 @@ fn stamp_costs() {
         println!("   stamp_ops {:.3} ms", ms(t));
     }
 }
+
+/// A bristle line grown a point at a time and laid from its hairs (`bristle_ops`) is the picture the finished line has: the same hairs, each
+/// colour and width one fill (a layer of them where the line is see-through), the same to the pixel but for the edge pixels where two lengths
+/// of one hair meet.
+#[test]
+fn a_growing_bristle_line_is_the_picture_the_finished_line_has() {
+    use fl_geom::bristle_live::LiveBristles;
+    use fl_render::{bristle_ops, render_cpu, CpuOptions, LiveBristleFlat};
+    let opts = RenderOptions { background: false, include_hidden: false, camera: false, dither: false, ..RenderOptions::default() };
+    let views = [
+        View { width: 500, height: 400, transform: [1.0, 0.0, 0.0, 1.0, 40.0, 30.0] },
+        View { width: 320, height: 240, transform: [1.7, 0.0, 0.0, 1.7, -120.0, -30.5] },
+        View { width: 500, height: 500, transform: [0.8, 0.6, -0.6, 0.8, 120.0, 10.0] },
+        View { width: 100, height: 100, transform: [1.0, 0.0, 0.0, 1.0, 5000.0, 5000.0] },
+    ];
+    for (k, (tip, size, opacity, n)) in [(json!({}), 9.0, 1.0, 220usize), (json!({"tone": 0.8, "amount": 0.5, "stiffness": 0.3}), 14.0, 1.0, 260), (json!({"tone": 0.6, "body": 0.5}), 12.0, 0.5, 200), (json!({"count": 8}), 5.0, 0.8, 220)].into_iter().enumerate() {
+        let pts = line(n, 0.3 * k as f64);
+        let mut t = json!({"kind": "bristle", "seed": 5});
+        for (kk, v) in tip.as_object().unwrap() {
+            t[kk] = v.clone();
+        }
+        let brush = json!({"size": size, "thinning": 0.5, "smoothing": 0.5, "streamline": 0.5, "taperStart": 0, "taperEnd": 0, "capStart": true, "capEnd": true, "tip": t});
+        let meta = json!({"id": "live", "type": "stroke", "points": [], "brush": brush, "color": "#336699", "opacity": opacity});
+        let typed: fl_format::types::StrokeShape = serde_json::from_value(meta.clone()).unwrap();
+        let (mut hairs, mut flat) = (LiveBristles::new(), LiveBristleFlat::default());
+        let mut view_checks = 0;
+        for i in 2..=pts.len() {
+            let now = hairs.update(&typed, &pts[..i]).expect("laid out");
+            assert!(!now.past_cap, "case {k} stays under the finished line's cap");
+            flat.take(now);
+            // The ops are asked for as the line grows, in a view now and then (the kept outlines must follow the view and the line).
+            if i % 37 == 0 {
+                let _ = bristle_ops(&mut flat, opacity, &views[i / 37 % 3], opts.flatten);
+                view_checks += 1;
+            }
+        }
+        let mut shape = meta.clone();
+        shape["points"] = json!(pts.iter().map(|p| json!({"x": p[0], "y": p[1], "p": p[2]})).collect::<Vec<_>>());
+        let doc = doc_with(shape);
+        for (v, view) in views.iter().enumerate() {
+            let scene = build_scene_blobs(&doc, &Default::default(), 0.0, &opts, view);
+            let got = bristle_ops(&mut flat, opacity, view, opts.flatten);
+            // Whether it shows at all (layers aside).
+            let shows = |ops: &[fl_render::Op]| ops.iter().any(|o| matches!(o, fl_render::Op::Fill { .. }));
+            assert_eq!(shows(&got), shows(&scene.ops), "case {k}, view {v}: it shows or it does not");
+            if !shows(&got) {
+                continue;
+            }
+            let (a, b) = (render_cpu(&fl_render::Scene { ops: got, width: view.width, height: view.height, ..Default::default() }, CpuOptions::default()).unwrap(), render_cpu(&scene, CpuOptions::default()).unwrap());
+            let (mut worst, mut off, mut inked) = (0i32, 0usize, 0usize);
+            for (x, y) in a.rgba.iter().zip(&b.rgba) {
+                let d = (*x as i32 - *y as i32).abs();
+                worst = worst.max(d);
+                off += (d > 3) as usize;
+                inked += (*y > 0) as usize;
+            }
+            eprintln!("bristle case {k} view {v}: worst channel difference {worst}, {off} values over 3 of {} ({inked} inked)", a.rgba.len());
+            assert!(off * 400 < a.rgba.len().max(1) + inked, "case {k}, view {v}: {off} values differ");
+        }
+        assert!(view_checks > 0);
+    }
+}
+
+/// What one frame of a 5,000 point bristle line costs, step by step (`cargo test --release -p fl-render --test live_stroke bristle_costs -- --ignored --nocapture`).
+#[test]
+#[ignore]
+fn bristle_costs() {
+    use fl_geom::bristle_live::LiveBristles;
+    use fl_render::{bristle_ops, LiveBristleFlat};
+    use std::time::Instant;
+    let pts: Vec<[f64; 3]> = (0..5000).map(|i| {
+        let i = i as f64;
+        [(300.0 + 250.0 * (i / 37.0).sin() + 60.0 * (i / 5.0).sin()).floor(), (330.0 + 120.0 * (i / 23.0).cos() + 40.0 * (i / 3.0).cos()).floor(), 0.5]
+    }).collect();
+    let view = View { width: 768, height: 502, transform: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0] };
+    for (name, size, opacity) in [("size 8", 8.0, 1.0), ("size 8, see-through", 8.0, 0.6)] {
+        let brush = json!({"size": size, "thinning": 0.5, "smoothing": 0.5, "streamline": 0.5, "taperStart": 0, "taperEnd": 0, "capStart": true, "capEnd": true, "tip": {"kind": "bristle", "seed": 5}});
+        let meta = json!({"id": "live", "type": "stroke", "points": [], "brush": brush, "color": "#336699", "opacity": opacity});
+        let typed: fl_format::types::StrokeShape = serde_json::from_value(meta).unwrap();
+        let (mut hairs, mut flat) = (LiveBristles::new(), LiveBristleFlat::default());
+        let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
+        let (mut u, mut k, mut o) = (0.0, 0.0, 0.0);
+        let mut n = 0;
+        for i in 2..=pts.len() {
+            let t = Instant::now();
+            let now = hairs.update(&typed, &pts[..i]).unwrap();
+            u += ms(t);
+            let t = Instant::now();
+            flat.take(now);
+            k += ms(t);
+            let t = Instant::now();
+            let _ = bristle_ops(&mut flat, opacity, &view, 0.03);
+            o += ms(t);
+            n += 1;
+        }
+        let ops = bristle_ops(&mut flat, opacity, &view, 0.03);
+        let els: usize = ops.iter().map(|o| if let fl_render::Op::Fill { path, .. } = o { path.elements().len() } else { 0 }).sum();
+        println!("{name}: per frame over {n} frames, update {:.3} ms, take {:.3} ms, bristle_ops {:.3} ms, {} pieces at the end, {} fills of {} path pieces in all", u / n as f64, k / n as f64, o / n as f64, flat.len(), ops.len(), els);
+    }
+}
+
+/// What the page costs the first time it is drawn with a 5,000 point stamp line in it, step by step (`cargo test --release -p fl-render --test
+/// live_stroke stamp_lift_costs -- --ignored --nocapture`).
+#[test]
+#[ignore]
+fn stamp_lift_costs() {
+    use std::time::Instant;
+    let pts = line(5000, 0.7);
+    let view = View { width: 768, height: 502, transform: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0] };
+    let opts = RenderOptions { background: false, include_hidden: false, camera: false, dither: false, ..RenderOptions::default() };
+    let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
+    for (name, spacing, opacity) in [("default stamps (2,880 of them)", None, 1.0), ("spacing 3", Some(3.0), 1.0), ("see-through", Some(3.0), 0.5)] {
+        let mut tip = json!({"kind": "stamp", "shape": "leaf", "seed": 5});
+        if let Some(s) = spacing {
+            tip["spacing"] = json!(s);
+        }
+        let brush = json!({"size": 8, "thinning": 0.5, "smoothing": 0.5, "streamline": 0.5, "taperStart": 0, "taperEnd": 0, "capStart": true, "capEnd": true, "tip": tip});
+        let shape = json!({"id": format!("s{}", name.len()), "type": "stroke", "points": pts.iter().map(|p| json!({"x": p[0], "y": p[1], "p": p[2]})).collect::<Vec<_>>(), "brush": brush, "color": "#336699", "opacity": opacity});
+        let typed: fl_format::types::StrokeShape = serde_json::from_value(shape.clone()).unwrap();
+        println!("{name}:");
+        let t = Instant::now();
+        let tipr = fl_geom::tip::resolve_tip(typed.brush.tip.as_ref().unwrap());
+        let list = fl_geom::tip_shapes::stamp_list(&typed, &tipr);
+        println!("   stamp_list ({} stamps) {:.3} ms", list.len(), ms(t));
+        let t = Instant::now();
+        let vals: Vec<Value> = list.iter().map(|f| serde_json::to_value(fl_format::types::Shape::Fill(f.clone())).unwrap()).collect();
+        println!("   to_value of each {:.3} ms ({} values)", ms(t), vals.len());
+        let doc = doc_with(shape.clone());
+        let t = Instant::now();
+        let scene = build_scene_blobs(&doc, &Default::default(), 0.0, &opts, &view);
+        println!("   page scene, first time {:.3} ms ({} ops)", ms(t), scene.ops.len());
+        let t = Instant::now();
+        let _ = build_scene_blobs(&doc, &Default::default(), 0.0, &opts, &view);
+        println!("   page scene, again {:.3} ms", ms(t));
+        let mut other = shape.clone();
+        other["id"] = json!("other");
+        let t = Instant::now();
+        let _ = build_scene_blobs(&doc_with(other), &Default::default(), 0.0, &opts, &view);
+        println!("   page scene, same line under another name {:.3} ms", ms(t));
+    }
+}

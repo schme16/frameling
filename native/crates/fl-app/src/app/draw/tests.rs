@@ -742,6 +742,50 @@ fn a_finished_plain_line_leaves_its_outline_in_the_renderers_cache() {
 }
 
 #[test]
+fn a_bristle_line_is_shown_from_its_hairs_and_stands_for_the_shape_the_old_way_showed() {
+    let doc = scenes()[0]["doc"].clone();
+    for mode in [mirror::Mode::Off, mirror::Mode::Across] {
+        let mut run = Run::new(&doc);
+        run.draw.mirror.mode = mode;
+        run.draw.mirror.axis_x = Some(210.5);
+        let brush = json!({"size": 7, "thinning": 0.5, "smoothing": 0.5, "streamline": 0.5, "taperStart": 0, "taperEnd": 0, "capStart": true, "capEnd": true, "tip": {"kind": "bristle", "tone": 0.5}});
+        run.store.set_ui_with(|ui| ui.brush = serde_json::from_value(brush).unwrap());
+        let pts: Vec<ToolPointer> = (0..160)
+            .map(|i| {
+                let t = i as f64;
+                ptr(&json!({"x": 30.0 + t * 1.7 + 6.0 * (t / 3.0).sin(), "y": 80.0 + 40.0 * (t / 11.0).sin(), "pressure": 0.5, "hasPressure": false, "shift": false, "alt": false, "mod": false, "button": 0, "pointerType": "mouse", "time": t * 8.0}))
+            })
+            .collect();
+        {
+            let (mut cx, draw) = run.cx(1.0);
+            draw.down(Tool::Brush, &pts[0], &mut cx);
+        }
+        let mut checked = 0;
+        for (i, p) in pts[1..].iter().enumerate() {
+            {
+                let (mut cx, draw) = run.cx(1.0);
+                draw.move_to(p, &mut cx);
+            }
+            let live = run.draw.live(run.store_ref());
+            // A line too short for any hair is shown the old way.
+            let Some(Live::Line(line)) = &live else { continue };
+            for l in line.all() {
+                assert!(l.bristles.as_ref().expect("laid from its hairs").borrow().len() > 0, "{} points", i + 2);
+                checked += 1;
+            }
+            if i % 7 == 0 {
+                let old = {
+                    let (_, st) = run.draw.stroke.as_ref().unwrap();
+                    run.draw.live_with_mirrors(run.store_ref(), st.live_shape().unwrap())
+                };
+                assert_eq!(line.shapes(), old, "{} points", i + 2);
+            }
+        }
+        assert!(checked > 100, "most of the line is laid from its hairs ({checked})");
+    }
+}
+
+#[test]
 fn the_tool_commands_pick_the_tool_the_way_the_rail_does() {
     let doc = scenes()[0]["doc"].clone();
     let store = std::rc::Rc::new(std::cell::RefCell::new(Store::new(doc)));
