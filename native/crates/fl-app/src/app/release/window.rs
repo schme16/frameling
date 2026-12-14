@@ -22,6 +22,12 @@ pub enum Mode {
     Crash(CrashNotes),
 }
 
+/// The report for a crash, built the same way the window builds it for you to read: the same words, whichever button sent it.
+pub fn crash_report_for(notes: &CrashNotes, prefs: &Prefs, graphics: Option<String>) -> IngestReport {
+    let machine = prefs.beta_machine.then(|| report::machine_facts(graphics));
+    report::crash_report(notes, report::env_facts(&[]), &prefs.beta_contact, machine)
+}
+
 /// What the window needs from the app to build a report, asked only when a report is built.
 pub struct Facts<'a> {
     /// The open drawing's shape (never what is in it).
@@ -74,7 +80,7 @@ impl ReportWindow {
     fn build(&self, prefs: &Prefs, facts: &Facts) -> IngestReport {
         let machine = prefs.beta_machine.then(|| report::machine_facts(facts.graphics.clone()));
         match &self.mode {
-            Some(Mode::Crash(notes)) => report::crash_report(notes, report::env_facts(&[]), &prefs.beta_contact, machine),
+            Some(Mode::Crash(notes)) => crash_report_for(notes, prefs, facts.graphics.clone()),
             _ => report::build_report(&Parts { note: self.note.clone(), contact: prefs.beta_contact.clone(), place: self.place.clone(), env: report::env_facts(&[]), shape: (facts.shape)(), machine, problems: facts.problems.clone() }),
         }
     }
@@ -134,7 +140,7 @@ impl ReportWindow {
         let crash = matches!(self.mode, Some(Mode::Crash(_)));
         let title = if crash { "Frameling stopped last time" } else { "Tell the makers what happened" };
         let mut close = false;
-        egui::Window::new(title).id(Id::unique("release-report-window")).collapsible(false).resizable(true).default_size(vec2(580.0, 560.0)).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).frame(frame).show(ctx, |ui| {
+        egui::Window::new(title).id(Id::unique("release-report-window")).order(egui::Order::Foreground).collapsible(false).resizable(true).default_size(vec2(580.0, 560.0)).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).frame(frame).show(ctx, |ui| {
             ui.visuals_mut().override_text_color = Some(pal.text);
             ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
                 self.body(ui, pal, prefs, facts, &mut out, &mut close, crash);

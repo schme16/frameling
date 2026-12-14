@@ -12,6 +12,7 @@
 
 pub mod card;
 pub mod crash;
+pub mod offer;
 pub mod report;
 pub mod update;
 pub mod window;
@@ -86,7 +87,11 @@ pub struct Release {
     /// The crash note waiting to be shown, once the start screen has had a moment.
     crash_note: Option<CrashNotes>,
     crash_card: Option<CrashNotes>,
+    /// Quill's offer after a crash (the card is for when he is switched off).
+    offer: Option<offer::Offer>,
     win: ReportWindow,
+    /// Quill's offer is waiting while the report window shows what would go.
+    reading: bool,
     graphics: Option<String>,
     /// Set by "Restart now": the new copy is started when this one has closed.
     restart: Option<(update::Target, Instant)>,
@@ -142,7 +147,9 @@ impl Release {
             last_input: 0.0,
             crash_note,
             crash_card: None,
+            offer: None,
             win: ReportWindow::default(),
+            reading: false,
             graphics,
             restart: None,
         };
@@ -241,7 +248,7 @@ impl Release {
             ctx.request_repaint_after(Duration::from_secs_f64(crash::BEAT_SECS));
         }
         self.update_frame(ctx, shell, inp, pointer_down);
-        self.crash_frame(ctx, inp);
+        self.crash_frame(ctx, shell, inp);
         self.draw(ctx, shell, inp);
     }
 
@@ -254,6 +261,11 @@ impl Release {
                 None => Self::toast(shell, None, "Nothing to send: Frameling closed properly the last time it was used."),
                 Some(_) if !shell.prefs.beta_reports && report::can_send() => {
                     Self::toast(shell, None, "Reports to the makers are switched off. You can turn them on in Preferences, Diagnostics.");
+                }
+                // Quill comes back with the same notes, whatever was said before.
+                Some(last) if report::can_send() && offer::face_for(shell.prefs.show_quill) == offer::Face::Quill => {
+                    self.crash_card = None;
+                    self.offer = Some(offer::Offer::new(last.notes, offer::Words::Ask));
                 }
                 Some(last) => self.win.open(Mode::Crash(last.notes)),
             },
@@ -456,14 +468,19 @@ impl Release {
 
     // ---------------------------------------------------------------- the crash note
 
-    fn crash_frame(&mut self, ctx: &Context, inp: &Inputs) {
+    fn crash_frame(&mut self, ctx: &Context, shell: &Shell, inp: &Inputs) {
         // A moment after the start screen has found any work the last run left. It is a corner card, so it can sit beside the start screen.
         // Nothing else asks for a frame while the window is still, so the wait asks for one.
         if self.crash_note.is_some() && inp.now < 2.0 {
             ctx.request_repaint_after(Duration::from_millis(500));
         }
         if self.crash_note.is_some() && self.crash_card.is_none() && (inp.now >= 2.0 || self.quiet_demo) {
-            self.crash_card = self.crash_note.take();
+            let notes = self.crash_note.take();
+            // Quill tells you, or the plain card when he is switched off.
+            match (offer::face_for(shell.prefs.show_quill), notes) {
+                (offer::Face::Quill, Some(n)) => self.offer = Some(offer::Offer::new(n, offer::words_for(report::can_send(), shell.prefs.beta_reports))),
+                (_, n) => self.crash_card = n,
+            }
             crash::mark_offered(&self.dir);
         }
     }
@@ -514,6 +531,7 @@ impl Release {
                 }
             }
         }
+        self.offer_frame(ctx, shell, inp);
         if self.win.open {
             let facts = Facts { shape: inp.shape, graphics: self.graphics.clone(), problems: crash_problems(&self.dir, self.pid) };
             let out = self.win.show(ctx, &pal, look, &mut shell.prefs, &facts);
@@ -523,6 +541,44 @@ impl Release {
             if let Some((good, msg)) = out.toast {
                 Self::toast(shell, Some(good), &msg);
             }
+            // Sent from the report window: Quill is back to say thanks.
+            if out.crash_sent {
+                if let Some(o) = &mut self.offer {
+                    o.phase = offer::Phase::Sent;
+                    self.reading = false;
+                }
+            }
+        }
+        if self.reading && !self.win.open {
+            self.reading = false;
+        }
+    }
+
+    /// Quill's offer, while there is one. It steps aside while the report window is open, so what would go is all you see.
+    fn offer_frame(&mut self, ctx: &Context, shell: &mut Shell, inp: &Inputs) {
+        let Some(o) = &mut self.offer else { return };
+        if self.reading {
+            return;
+        }
+        o.poll(ctx);
+        match offer::show(ctx, shell, o, &inp.found) {
+            offer::Answer::Nothing => {}
+            offer::Answer::Send => {
+                let report = window::crash_report_for(&o.notes, &shell.prefs, self.graphics.clone());
+                o.start_send(report, ctx);
+            }
+            offer::Answer::Read => {
+                self.win.open(Mode::Crash(o.notes.clone()));
+                self.reading = true;
+            }
+            offer::Answer::Learn => shell.open_help(Some("crash-notes"), None, None),
+            offer::Answer::No { remember } => {
+                if let Some(v) = offer::remembered_for(remember) {
+                    shell.prefs_win.choices.set_choice(CRASH_CHOICE, Some(v));
+                }
+                self.offer = None;
+            }
+            offer::Answer::Close => self.offer = None,
         }
     }
 }

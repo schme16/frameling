@@ -456,7 +456,8 @@ pub fn show(ctx: &Context, cx: &mut Cx, s: &mut Sheet, found: Option<&Found>, tz
             // ---- the head: Quill (96, with a negative margin so he takes 84 x 72) or the logo (64), then the words
             let (icon_w, row_h) = if qx.here { (84.0, 72.0) } else { (64.0, 64.0) };
             let head = ui.allocate_exact_size(vec2(width, 22.0 + row_h + 8.0), Sense::hover()).0;
-            if qx.here {
+            // The dazed Quill after a crash is on screen: there is only one of him, so the head shows the logo and the layout stays.
+            if qx.here && !crate::app::release::offer::is_up(ctx) {
                 qx.q.paint(ui.painter(), pos2(head.left() + 16.0, head.top() + 10.0), &scripts::held_then_idle("wave", 2480.0), 96.0);
             } else if let Some(t) = &s.logo {
                 ui.painter().image(t.id(), Rect::from_min_size(pos2(head.left() + 24.0, head.top() + 22.0), vec2(64.0, 64.0)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);

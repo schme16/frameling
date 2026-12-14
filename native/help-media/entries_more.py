@@ -61,7 +61,8 @@ ENTRIES = [
     C("remote-door", [("wait", 3.0)], run=["remote.settings"], crop="full"),
     P("templates-yours", args=["--show", "new"]),
     P("beta-reports", run=["help.sendReport"]),
-    C("crash-notes", [("wait", 0.5), ("run", "help.sendCrashNotes", 1.5), ("move_abs", (5, 790), 0.3), ("wait", 0.8)], crop=[320, 100, 640, 690], still=True, settle=3, prefs={"betaReports": True},
+    # Quill after a crash: the build has to have been made with FRAMELING_INGEST_KEY (set it to anything), or the command opens the plain report window.
+    C("crash-notes", [("wait", 0.5), ("run", "help.sendCrashNotes", 1.5), ("move_abs", (5, 790), 0.3), ("wait", 0.8)], crop=[340, 250, 600, 305], still=True, settle=3, prefs={"betaReports": True},
       files={"last-crash.json": {"offered": True, "notes": {"how": "killed", "startedAt": 1766000000000, "version": "0.2.0", "platform": "linux x86_64", "events": [],
                                                            "facts": {"ranMinutes": 42, "peakMB": 1400, "lowestFreeMB": 2100, "restarted": False}}}}),
     P("updates", run=["help.checkUpdates"]),
