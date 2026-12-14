@@ -10,6 +10,8 @@ To change the words later, **double-click** the text, or click it with the Text 
 
 Select the text and open the **Text** panel. Change the font, weight, size, colour, line up (left, middle or right), line spacing (leading) and letter spacing (tracking). The Text tool's options set what new text starts with.
 
+**Outline** puts a line round the letters (a stroke): drag it for how thick, then pick its colour. Colour B in the **Colours** panel sets it too, and **None** there takes it off. It sits outside the letters, so thin words stay readable.
+
 **Nunito** and **Inter** come with Frameling, so they look the same on every computer and in every export. In the desktop app you can also pick fonts installed on your computer. A file that uses one shows it with a stand-in font on a computer that doesn't have it, so **convert it to shapes** before sending the file to someone else.
 
 Text is a shape like any other: move it, stretch it, turn it and flip it with the **Select** tool.

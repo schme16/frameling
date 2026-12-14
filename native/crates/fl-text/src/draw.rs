@@ -188,11 +188,22 @@ fn corners(b: &Rect) -> [(f64, f64); 4] {
     [(b.x, b.y), (b.x + b.w, b.y), (b.x, b.y + b.h), (b.x + b.w, b.y + b.h)]
 }
 
+/// The outline round a text's letters, when it has one: how far it reaches outside them (in the text's own units) and its colour.
+pub fn outline_of(shape: &Value) -> Option<(f64, String)> {
+    let w = shape.get("outlineWidth").and_then(Value::as_f64).filter(|w| w.is_finite() && *w > 0.0)?;
+    let c = shape.get("outlineColor").and_then(Value::as_str).unwrap_or("#000000").to_string();
+    Some((w.min(500.0), c))
+}
+
 /// `textBounds`: the text's box on the stage.
 pub fn bounds(shape: &Value) -> Rect {
     let p = prepared(shape);
     let m = text_matrix(shape);
-    let pts = corners(&p.layout.bbox).map(|(x, y)| (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]));
+    let mut b = p.layout.bbox;
+    if let Some((w, _)) = outline_of(shape) {
+        b = Rect { x: b.x - w, y: b.y - w, w: b.w + 2.0 * w, h: b.h + 2.0 * w };
+    }
+    let pts = corners(&b).map(|(x, y)| (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]));
     let x = pts.iter().fold(f64::INFINITY, |a, p| a.min(p.0));
     let y = pts.iter().fold(f64::INFINITY, |a, p| a.min(p.1));
     let x1 = pts.iter().fold(f64::NEG_INFINITY, |a, p| a.max(p.0));
@@ -217,4 +228,22 @@ pub fn hit(shape: &Value, x: f64, y: f64, tol: f64) -> bool {
         return hit_glyphs(&p.layout, lx, ly, t);
     }
     lx >= b.x - t && lx <= b.x + b.w + t && ly >= b.y - t && ly <= b.y + b.h + t
+}
+
+#[cfg(test)]
+mod outline_bounds_tests {
+    use super::*;
+
+    #[test]
+    fn an_outline_widens_the_text_box_by_its_width_each_side() {
+        let plain = serde_json::json!({"type": "text", "text": "Hi", "font": "Nunito", "size": 40, "transform": {"x": 0, "y": 0, "rotation": 0, "scaleX": 1, "scaleY": 1}});
+        let mut lined = plain.clone();
+        lined["outlineWidth"] = serde_json::json!(5);
+        assert_eq!(outline_of(&plain), None);
+        assert_eq!(outline_of(&lined), Some((5.0, "#000000".to_string())));
+        let (a, b) = (bounds(&plain), bounds(&lined));
+        if a.w.is_finite() {
+            assert!((b.w - a.w - 10.0).abs() < 1e-6 && (b.h - a.h - 10.0).abs() < 1e-6 && (a.x - b.x - 5.0).abs() < 1e-6, "{a:?} {b:?}");
+        }
+    }
 }

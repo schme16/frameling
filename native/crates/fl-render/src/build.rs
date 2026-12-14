@@ -530,6 +530,14 @@ impl Builder<'_> {
         let c = full.as_coeffs();
         let axis_aligned = c[1].abs() < 1e-9 && c[2].abs() < 1e-9;
         let pieces = fl_text::draw::pieces(sh);
+        // An outline goes under the letters, twice its width wide so `outlineWidth` of it shows outside them.
+        if let Some((ow, oc)) = fl_text::draw::outline_of(sh) {
+            let style = Stroke::new(ow * 2.0).with_join(Join::Round).with_caps(Cap::Round);
+            for p in &pieces {
+                let ring = kurbo::stroke(p.path.elements().iter().copied(), &style, &Default::default(), 0.05);
+                self.fill(&ring.transformed(&full), Fill::NonZero, Paint::Solid(colour(&oc, p.alpha)), m);
+            }
+        }
         let opaque = pieces.iter().all(|p| p.alpha >= 1.0);
         let mut joined = BezPath::new();
         for p in pieces {

@@ -167,6 +167,28 @@ fn is_fill_or_path(sh: &Value) -> bool {
     matches!(s(sh, "type"), Some("fill") | Some("path"))
 }
 
+/// Does a text have an outline round its letters (its colour B)?
+fn text_outlined(sh: &Value) -> bool {
+    sh.get("outlineWidth").and_then(Value::as_f64).is_some_and(|w| w > 0.0)
+}
+
+/// Colour B on a text is its outline: a colour gives it one (2 px when it had none), and no colour takes it away.
+pub fn set_text_outline(sh: &mut Value, c: Option<&str>) {
+    match c {
+        Some(c) => {
+            if !text_outlined(sh) {
+                sh["outlineWidth"] = json!(2);
+            }
+            sh["outlineColor"] = json!(c);
+        }
+        None => {
+            if let Some(o) = sh.as_object_mut() {
+                o.remove("outlineWidth");
+            }
+        }
+    }
+}
+
 fn truthy_str(v: Option<&Value>) -> bool {
     v.and_then(Value::as_str).is_some_and(|t| !t.is_empty())
 }
@@ -183,6 +205,7 @@ fn colour_of(sh: &Value, w: Well) -> Option<String> {
     } else {
         match t {
             Some("path") => sh.get("stroke").filter(|x| !x.is_null()).and_then(|x| x.get("color")).and_then(Value::as_str),
+            Some("text") if text_outlined(sh) => s(sh, "outlineColor"),
             _ => None,
         }
     };
@@ -234,7 +257,20 @@ impl Ctx<'_> {
         if self.pixel_wells {
             return Vec::new();
         }
-        self.selected().into_iter().filter(|x| s(x, "type") == Some("path") && if w.is_a() { !truthy_str(x.get("fill")) } else { x.get("stroke").is_none_or(Value::is_null) }).collect()
+        self.selected()
+            .into_iter()
+            .filter(|x| match s(x, "type") {
+                Some("path") => {
+                    if w.is_a() {
+                        !truthy_str(x.get("fill"))
+                    } else {
+                        x.get("stroke").is_none_or(Value::is_null)
+                    }
+                }
+                Some("text") => !w.is_a() && !text_outlined(x),
+                _ => false,
+            })
+            .collect()
     }
 
     /// The gradient in a box, or None when it holds a plain colour (or none).
@@ -317,6 +353,7 @@ impl Ctx<'_> {
                     }
                 } else {
                     match (t.as_deref(), &b) {
+                        (Some("text"), c) => set_text_outline(sh, c.as_deref()),
                         (Some("path"), None) => sh["stroke"] = Value::Null,
                         (Some("path"), Some(c)) => {
                             if sh.get("stroke").is_some_and(|k| !k.is_null()) {
@@ -411,6 +448,7 @@ impl Ctx<'_> {
                             sh["stroke"]["color"] = json!(c);
                         }
                     }
+                    Some("text") if !w.is_a() => set_text_outline(sh, Some(&c)),
                     Some("fill") | Some("text") | Some("stroke") => sh["color"] = json!(c),
                     _ => {}
                 }
@@ -432,8 +470,10 @@ impl Ctx<'_> {
         let (label, key) = (if w.is_a() { "Change colour A" } else { "Change colour B" }, coalesce.unwrap_or_else(|| format!("recolour-{}-{}", w.id(), self.wells.borrow().gesture)));
         let c = c.to_string();
         self.edit_shapes(label, key, move |shapes| {
-            for sh in shapes.iter_mut().filter(|x| s(x, "type") == Some("path") && ids.iter().any(|i| Some(i.as_str()) == s(x, "id"))) {
-                if w.is_a() {
+            for sh in shapes.iter_mut().filter(|x| matches!(s(x, "type"), Some("path" | "text")) && ids.iter().any(|i| Some(i.as_str()) == s(x, "id"))) {
+                if s(sh, "type") == Some("text") {
+                    set_text_outline(sh, Some(&c));
+                } else if w.is_a() {
                     sh["fill"] = json!(c);
                 } else {
                     sh["stroke"] = json!({"color": c, "width": 2, "join": "round", "cap": "round"});
@@ -1163,5 +1203,25 @@ mod tests {
         t.store.set_ui_with(|u| u.tool = "select".into());
         t.ctx().follow_tool(&mut last);
         assert_eq!(t.store.ui().active_well, "fill");
+    }
+}
+
+#[cfg(test)]
+mod text_outline_tests {
+    use super::*;
+
+    #[test]
+    fn colour_b_gives_text_an_outline_changes_it_and_takes_it_away() {
+        let mut t = json!({"type": "text", "color": "#ff0000"});
+        assert_eq!(colour_of(&t, Well::Fill), None, "no outline yet");
+        set_text_outline(&mut t, Some("#00ff00"));
+        assert_eq!((t["outlineWidth"].as_f64(), t["color"].as_str()), (Some(2.0), Some("#ff0000")), "a 2 px outline; the letters keep their colour");
+        assert_eq!(colour_of(&t, Well::Fill).as_deref(), Some("#00ff00"));
+        t["outlineWidth"] = json!(9);
+        set_text_outline(&mut t, Some("#0000ff"));
+        assert_eq!((t["outlineWidth"].as_f64(), t["outlineColor"].as_str()), (Some(9.0), Some("#0000ff")), "a thicker outline keeps its width");
+        set_text_outline(&mut t, None);
+        assert!(t.get("outlineWidth").is_none());
+        assert_eq!(colour_of(&t, Well::Fill), None);
     }
 }

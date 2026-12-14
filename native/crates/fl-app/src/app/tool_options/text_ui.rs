@@ -240,6 +240,38 @@ impl super::ToolOptionsPanel {
             say(cx, ops::update_texts(&mut cx.store.borrow_mut(), "Text letter spacing", Some(format!("text-ls-{id}")), None, move |t| t["letterSpacing"] = json!(v)));
         }
         ui.add_space(GAP);
+        // An outline round the letters (a stroke): how thick, and in what colour.
+        let ow = f_or(&t, "outlineWidth", 0.0);
+        let shown = if ow > 0.0 { format!("{}px", fmt(ow)) } else { "None".to_string() };
+        let o = slider(ui, sk, "text-outline", "Outline", ow, &SliderSpec::new(0.0, 40.0).step(0.5), &shown, true);
+        if let Some(v) = o.value {
+            let v = (v * 2.0).round() / 2.0;
+            say(
+                cx,
+                ops::update_texts(&mut cx.store.borrow_mut(), "Text outline", Some(format!("text-ow-{id}")), None, move |t| {
+                    if v > 0.0 {
+                        t["outlineWidth"] = json!(v);
+                        if t.get("outlineColor").and_then(Value::as_str).is_none() {
+                            t["outlineColor"] = json!("#000000");
+                        }
+                    } else if let Some(o) = t.as_object_mut() {
+                        o.remove("outlineWidth");
+                    }
+                }),
+            );
+        }
+        if ow > 0.0 {
+            ui.add_space(4.0);
+            let hex = s(&t, "outlineColor").unwrap_or("#000000").to_string();
+            controls::head(ui, sk, "Outline colour", Some(&hex));
+            ui.add_space(2.0);
+            let field = controls::ColourField { id: egui::Id::unique(("text-outline-colour", &id)), label: "Outline colour", value: &hex, alpha: false, why: "", size: 26.0, ring: false, square: false, edge: 1.0, quick: true };
+            if let Some(v) = controls::colour_field(ui, sk, &field).changed {
+                let v = fl_doc::colour::solid_of(&v);
+                say(cx, ops::update_texts(&mut cx.store.borrow_mut(), "Text outline colour", None, None, move |t| t["outlineColor"] = json!(v)));
+            }
+        }
+        ui.add_space(GAP);
         self.text_path_fields(ui, cx, sk, &t);
         self.text_animators(ui, cx, sk, &t);
         if controls::button(ui, sk, "text-convert", "Convert to shapes", true, true).clicked() {

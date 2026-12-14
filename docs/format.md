@@ -440,7 +440,9 @@ when comparing two drawings for "same look" (as `id` is ignored).
   amount}`, `play: 'loop' | 'once' | 'single'`, `firstFrame`. `Transform2D` is `{x, y, scaleX, scaleY, rotation,
   skew}`, applied translate, rotate, skew, scale around the symbol's origin.
 - `TextShape` (`type: 'text'`, `46a6fbb`): `text`, `font`, `size`, `weight` (100..900), `italic?`, `color`, `align`,
-  `lineHeight?` (missing 1.2), `letterSpacing?`, `opacity`, `transform`, `animators?: TextAnimator[]`. A
+  `lineHeight?` (missing 1.2), `letterSpacing?`, `opacity`, `transform`, `animators?: TextAnimator[]`,
+  `outlineWidth?` and `outlineColor?` (15 Dec 2026: a line round the letters, drawn under them, `outlineWidth` of it showing
+  outside; missing or 0 is none, clamped to 500, a bad colour reads as black). A
   `TextAnimator` is `{id, kind: fade|slide|scale|rotate|typewriter|wave, by: letter|word|line, direction?, start,
   duration, stagger, order?, amount, angle?, ease?, seed?, on?}`.
   `onPath?: TextOnPath` runs the words along a curve (text on a path): `{curve: SubPath, source?, side?, flip?, start?,

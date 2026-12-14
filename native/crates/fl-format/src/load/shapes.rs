@@ -748,6 +748,12 @@ pub fn read_text_shape(s: &Obj) -> Option<Obj> {
     out.insert("lineHeight".into(), n(clampv(s.get("lineHeight"), 1.2, 0.3, 10.0)));
     out.insert("letterSpacing".into(), n(clampv(s.get("letterSpacing"), 0.0, -500.0, 5000.0)));
     out.insert("opacity".into(), n(clampv(s.get("opacity"), 1.0, 0.0, 1.0)));
+    // An outline round the letters (optional: none when it is missing or 0 wide).
+    let ow = clampv(s.get("outlineWidth"), 0.0, 0.0, 500.0);
+    if ow > 0.0 {
+        out.insert("outlineWidth".into(), n(ow));
+        out.insert("outlineColor".into(), Value::String(colour(s.get("outlineColor"), "#000000")));
+    }
     out.insert("transform".into(), read_transform(s.get("transform")));
     if !animators.is_empty() {
         out.insert("animators".into(), Value::Array(animators));
@@ -1123,5 +1129,34 @@ mod flat_nib_tests {
         assert!(oval.get("flat").is_none());
         let wrong = read_tip(Some(&json!({"kind": "nib", "flat": "yes"}))).unwrap();
         assert!(wrong.get("flat").is_none(), "only a true counts");
+    }
+}
+
+#[cfg(test)]
+mod text_outline_tests {
+    use super::*;
+
+    fn read(v: serde_json::Value) -> Obj {
+        read_text_shape(v.as_object().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_text_outline_is_kept_cleaned_or_left_off() {
+        let base = || serde_json::json!({"id": "t", "type": "text", "text": "Hi"});
+        let mut v = base();
+        v["outlineWidth"] = serde_json::json!(4);
+        v["outlineColor"] = serde_json::json!("#123456");
+        let o = read(v);
+        assert_eq!((o["outlineWidth"].as_f64(), o["outlineColor"].as_str()), (Some(4.0), Some("#123456")));
+        let o = read(base());
+        assert!(o.get("outlineWidth").is_none() && o.get("outlineColor").is_none(), "older text has none");
+        let mut v = base();
+        v["outlineWidth"] = serde_json::json!(99999);
+        v["outlineColor"] = serde_json::json!("not a colour");
+        let o = read(v);
+        assert_eq!((o["outlineWidth"].as_f64(), o["outlineColor"].as_str()), (Some(500.0), Some("#000000")));
+        let mut v = base();
+        v["outlineWidth"] = serde_json::json!(-3);
+        assert!(read(v).get("outlineWidth").is_none());
     }
 }
