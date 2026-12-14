@@ -126,6 +126,8 @@ pub struct Pixel {
     pub swapped: bool,
     /// This right-click stroke erases, because colour B is none (and the remembered answer says to).
     pub erase_right: bool,
+    /// A right drag with the pencil or the brush rubs out at this size (the tool's own), not the eraser's.
+    pub erase_as: Option<f64>,
     /// The lasso being drawn is lasso fill's: closing it paints the inside rather than selecting it (`lasso_fill.rs`).
     pub fill_loop: bool,
     /// The clock the spray seeds itself from (milliseconds); tests set it, otherwise the real one is read.
@@ -258,7 +260,7 @@ impl Draw {
             None => stroke.begin(here),
         }
         let size = match t {
-            Tool::Eraser => self.px.opts.eraser_size,
+            Tool::Eraser => self.px.erase_as.unwrap_or(self.px.opts.eraser_size),
             Tool::Dither => self.px.opts.dither_size,
             _ => self.px.opts.brush_size,
         };
@@ -285,7 +287,7 @@ impl Draw {
                 };
                 (c, self.px.view_size(o.brush_size), o.perfect, None, "Draw pixels")
             }
-            Inked::Eraser => ([0, 0, 0, 0], self.px.view_size(o.eraser_size), false, None, "Erase pixels"),
+            Inked::Eraser => ([0, 0, 0, 0], self.px.view_size(self.px.erase_as.unwrap_or(o.eraser_size)), false, None, "Erase pixels"),
             Inked::Shade => {
                 let p = edit::doc_palette(cx.store.doc());
                 if p.colors.len() < 2 {

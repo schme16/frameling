@@ -1745,7 +1745,7 @@ impl App {
         let select_tool = self.registry.get_tool(&tool).is_some_and(|t| t.group.as_deref() == Some("select"));
         // In tile mode a right-click on one of the copies round the drawing is for choosing what that copy shows, not for painting with colour B.
         let slot_click = ctx.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary).then(|| i.pointer.interact_pos()).flatten()).filter(|p| rect.contains(*p) && ctx.layer_id_at(*p).is_none_or(|l| l.order == egui::Order::Background)).and_then(|p| canvas.tile_slot_at(&self.store.borrow(), p, rect).map(|n| (n, p)));
-        let cx = crate::app::pen::ProcessCtx { tool: &tool, zoom: canvas.zoom(), effect: pen_effect.as_ref(), hover_drag: false, paint_wells: self.draw.px.opts.paint_wells && !(picked && select_tool) && slot_click.is_none(), hand, alt_press, modifiers };
+        let cx = crate::app::pen::ProcessCtx { tool: &tool, zoom: canvas.zoom(), effect: pen_effect.as_ref(), hover_drag: false, paint_wells: (self.draw.px.opts.paint_wells || crate::app::draw::right_erases(&tool)) && !(picked && select_tool) && slot_click.is_none(), hand, alt_press, modifiers };
         self.pen.process(&cx, &|p| canvas.window_to_art(p, rect));
         // A right-click the tools had no use for, with something picked: the menu for what is picked, where it was clicked. A selection tool
         // takes it anywhere; with another tool in hand it has to land on the picked things. In the pixel workspace a right-click paints with
@@ -1766,6 +1766,14 @@ impl App {
             }
         }
         self.draw_frame(ctx, frame);
+        // A right-click with the pencil or the brush that was not a drag: the menu for what is picked under it, else the page's own.
+        if std::mem::take(&mut self.draw.right_menu) {
+            if let Some(at) = ctx.input(|i| i.pointer.interact_pos().or(i.pointer.latest_pos())) {
+                let art = self.canvas.window_to_art(at, rect);
+                let kind = self.draw.menu_kind_at(&self.store.borrow(), false, (art.0, art.1)).unwrap_or(crate::app::draw::sel_menu::Kind::Canvas);
+                self.sel_menu = Some(crate::app::draw::sel_menu::SelMenu::open(at, kind));
+            }
+        }
         // Check my pen takes the raw readings too.
         let raw = self.pen.frame().raw.clone();
         self.pass6.pen_check.feed(&raw, ctx.input(|i| i.time));

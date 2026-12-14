@@ -23,4 +23,4 @@ You can also find these in the command palette (**Ctrl+K**, then type *neighbour
 - A tileset tile keeps its own picks too. Open it again later and its neighbours are still there.
 - A slot that shows another artboard is only a view. Drawing on it still lands on your own drawing, in the matching place.
 - If you delete an artboard that a slot was showing, that slot shows your drawing again.
-- In tile mode, right-clicking a copy opens this menu instead of painting with colour B. Right-click in the middle to paint with colour B as before.
+- In tile mode, right-clicking a copy opens this menu instead. Right-click in the middle works as it always does.

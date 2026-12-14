@@ -17,6 +17,8 @@ pub enum Kind {
     Shapes,
     Tiles,
     Bone,
+    /// Nothing picked: a right-click with the pencil or the brush.
+    Canvas,
 }
 
 /// The rows, as command ids ("-" a line). Submenus are (their words, their ids).
@@ -54,11 +56,19 @@ const BONE: Layout = Layout {
     end: &["rig.deleteBone", "rig.deleteBranch"],
 };
 
+/// The page itself, with nothing picked: a right-click with the pencil or the brush (a right drag rubs out instead).
+const CANVAS: Layout = Layout {
+    top: &["edit.undo", "edit.redo", "-", "edit.paste", "select.all"],
+    subs: &[],
+    end: &["colors.swap", "view.fit"],
+};
+
 pub fn layout(kind: Kind) -> &'static Layout {
     match kind {
         Kind::Shapes => &SHAPES,
         Kind::Tiles => &TILES,
         Kind::Bone => &BONE,
+        Kind::Canvas => &CANVAS,
     }
 }
 
@@ -159,7 +169,7 @@ mod tests {
     #[test]
     fn every_command_the_menu_names_is_a_real_one() {
         let reg = crate::app::shell::data::load_registry();
-        for kind in [Kind::Shapes, Kind::Tiles, Kind::Bone] {
+        for kind in [Kind::Shapes, Kind::Tiles, Kind::Bone, Kind::Canvas] {
             for id in offered(kind) {
                 assert!(reg.get_command(id).is_some(), "{id} is not a command ({kind:?})");
             }
@@ -186,7 +196,7 @@ mod tests {
 
     #[test]
     fn a_menu_row_is_never_a_command_twice() {
-        for kind in [Kind::Shapes, Kind::Tiles, Kind::Bone] {
+        for kind in [Kind::Shapes, Kind::Tiles, Kind::Bone, Kind::Canvas] {
             let mut ids = offered(kind);
             let n = ids.len();
             ids.sort();

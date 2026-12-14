@@ -404,6 +404,10 @@ pub struct Draw {
     pub pressing: std::rc::Rc<std::cell::Cell<bool>>,
     /// The press was called off: the rest of it (its moves and its lift) is let go by, up to the next press.
     dropped: bool,
+    /// A right press with the pencil or the brush, not yet moved far enough to be a drag: a drag rubs out, a click opens the menu.
+    right_wait: Option<RightWait>,
+    /// A right-click with the pencil or the brush ended without a drag: the host opens the right-click menu (taken when read).
+    pub right_menu: bool,
     /// The other boards a pixel stroke has reached, while the press lasts (`across.rs`).
     pub(crate) across: across::Across,
     /// The colour the eyedropper ended on, for the host to put in the recent colours.
@@ -475,6 +479,8 @@ impl Default for Draw {
             held_mods: None,
             pressing: std::rc::Rc::default(),
             dropped: false,
+            right_wait: None,
+            right_menu: false,
             across: Default::default(),
             picked: None,
         }
@@ -538,6 +544,11 @@ impl Draw {
         match o {
             Out::Down { ptr, tool, right_click, .. } => {
                 self.held_mods = Some((ptr.shift, ptr.alt, ptr.modifier));
+                // The pencil and the brush: a right press waits to see whether it is a drag (rub out) or a click (the menu).
+                if *right_click && right_erases(tool) {
+                    self.right_wait = Some(RightWait { at: *ptr, tool: tool.clone() });
+                    return;
+                }
                 // A right-click in the Pixel workspace paints with colour B for that one stroke (B stands in for A, and goes back after).
                 self.px.swapped = *right_click && self.px.opts.paint_wells && self.pixel_swap(tool, cx);
                 // Colour B is none and a right-click erases: the eraser takes this one stroke.
@@ -551,11 +562,24 @@ impl Draw {
             }
             Out::Move { ptr, .. } => {
                 self.held_mods = Some((ptr.shift, ptr.alt, ptr.modifier));
+                if let Some(w) = &self.right_wait {
+                    if !is_drag(w.at, *ptr, cx.zoom) {
+                        return;
+                    }
+                    let w = self.right_wait.take().expect("checked");
+                    self.right_erase_down(&w, cx);
+                }
                 self.move_to(ptr, cx)
             }
             // The keys are read once a frame, not with each sample, so a Shift or Alt let go in the same instant as the button (a quick
             // hand, or a test driver) would already be up when the last sample is handled. The press ends as the keys were held in it.
             Out::Up { ptr, .. } => {
+                if self.right_wait.take().is_some() {
+                    self.held_mods = None;
+                    self.right_menu = true;
+                    return;
+                }
+                self.px.erase_as = None;
                 let mut p = *ptr;
                 if let Some((shift, alt, modifier)) = self.held_mods.take() {
                     (p.shift, p.alt, p.modifier) = (shift, alt, modifier);
@@ -564,11 +588,27 @@ impl Draw {
                 self.pixel_unswap(cx);
             }
             Out::Cancel { .. } => {
+                self.right_wait = None;
+                self.px.erase_as = None;
                 self.cancel(cx);
                 self.pixel_unswap(cx);
             }
             Out::Hover { ptr, .. } => self.hover_to(ptr, cx),
             _ => {}
+        }
+    }
+
+    /// A right drag with the pencil or the brush: the same tool rubs out, as wide as it paints. On a pixel layer the pixel eraser takes the
+    /// stroke at the tool's own size; on a vector layer the eraser does. Whatever colour B is.
+    fn right_erase_down(&mut self, w: &RightWait, cx: &mut Cx) {
+        if on_pixel_layer(cx.store) {
+            self.px.erase_as = Some(match w.tool.as_str() {
+                "pencil" => self.px.opts.brush_size,
+                _ => self.dab.brush.size.max(1.0),
+            });
+        }
+        if self.begin_stroke("eraser", cx) {
+            self.down(Tool::Eraser, &w.at, cx);
         }
     }
 
@@ -1385,4 +1425,21 @@ pub(super) fn merge_values(have: &Shapes, incoming: &Shapes, merged: &[fl_geom::
     // `settle` writes anything it does not know out afresh; the incoming stroke is known to `incoming`.
     let first = have.settle(merged, cache);
     merged.iter().zip(first).map(|(it, v)| if incoming.items.iter().any(|x| Rc::ptr_eq(x, it)) { incoming.values(std::slice::from_ref(it)).remove(0) } else { v }).collect()
+}
+
+/// A right press with the pencil or the brush, held until it moves.
+struct RightWait {
+    at: ToolPointer,
+    tool: String,
+}
+
+/// The tools whose right drag rubs out (and whose right-click opens the menu).
+pub fn right_erases(tool: &str) -> bool {
+    matches!(tool, "pencil" | "brush" | "pixel-brush")
+}
+
+/// Has the press moved far enough to be a drag? About 4 screen pixels, whatever the zoom.
+fn is_drag(from: ToolPointer, to: ToolPointer, zoom: f64) -> bool {
+    let (dx, dy) = (to.x - from.x, to.y - from.y);
+    (dx * dx + dy * dy).sqrt() * zoom.max(1e-6) >= 4.0
 }

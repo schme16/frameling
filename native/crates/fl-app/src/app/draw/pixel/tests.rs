@@ -864,3 +864,51 @@ fn a_pixel_rectangle_is_filled_with_a_and_outlined_with_b() {
     let run = draw(true, Some("#0000ff"), "line");
     assert_eq!(colour_at(&run, 6, 6), RED, "a line is drawn in A");
 }
+
+// With the pencil or the brush, a right drag rubs out at the tool's own size whatever colour B is, and a right-click that does not move
+// paints nothing and asks for the right-click menu.
+#[test]
+fn a_right_drag_with_the_pencil_rubs_out_and_a_right_click_asks_for_the_menu() {
+    use fl_pen::stream::Out;
+    let doc = json!({"format": "frameling", "version": 5, "id": "d", "name": "T", "width": 16, "height": 16, "fps": 12, "length": 2, "background": "#ffffff",
+        "layers": [{"id": "l1", "name": "Pixels", "kind": "pixel", "pixelSize": 1, "visible": true, "locked": false, "opacity": 1, "cels": []}],
+        "drawings": {}, "clips": [], "markers": [], "swatches": []});
+    let mk = |x: f64, y: f64, t: f64| ToolPointer { x, y, pressure: 0.5, has_pressure: false, shift: false, alt: false, modifier: false, button: 2, pointer_type: PointerType::Mouse, time: t, tilt_x: None, tilt_y: None, twist: None };
+    let colour_at = |run: &Run, x: usize, y: usize| {
+        let grid = base64_grid(&run.cels()[0]["grid"]);
+        let i = (y * 16 + x) * 4;
+        [grid[i], grid[i + 1], grid[i + 2], grid[i + 3]]
+    };
+    let mut run = Run::new(&doc);
+    run.draw.px.opts.paint_wells = true;
+    run.draw.px.opts.perfect = false;
+    run.store.set_ui_with(|ui| {
+        ui.active_layer_id = Some("l1".into());
+        ui.color = "#ff0000".into();
+        ui.fill_color = Some("#0000ff".into());
+        ui.stroke_on = true;
+    });
+    // A red line along row 5, with the left button.
+    let left = |x: f64, t: f64| ToolPointer { button: 0, ..mk(x, 5.5, t) };
+    run.stroke("pencil", &[left(1.5, 0.0), left(8.5, 1.0), left(14.5, 2.0)], false);
+    assert_eq!(colour_at(&run, 6, 5), [255, 0, 0, 255]);
+    let mut feed = |run: &mut Run, outs: Vec<Out>| {
+        let mut cx = Cx { store: &mut run.store, choices: &run.choices, pen: &run.pen, zoom: 10.0, camera: false };
+        run.draw.apply(&outs, &mut cx);
+    };
+    let down = |p: ToolPointer| Out::Down { ptr: p, tool: "pencil".into(), restore: None, pick: false, right_click: true, filtered: false, meaning: None };
+    // A right-click that does not move: nothing painted (B is not used), and the menu is asked for.
+    feed(&mut run, vec![down(mk(6.5, 5.5, 3.0)), Out::Move { ptr: mk(6.52, 5.5, 3.1), catch_up: false }, Out::Up { ptr: mk(6.52, 5.5, 3.2), tool: "pencil".into(), restore: None }]);
+    assert!(std::mem::take(&mut run.draw.right_menu), "a click asks for the menu");
+    assert_eq!(colour_at(&run, 6, 5), [255, 0, 0, 255], "a click paints nothing");
+    // A right drag across the line: it is rubbed out, though colour B is blue.
+    feed(&mut run, vec![down(mk(4.5, 5.5, 4.0)), Out::Move { ptr: mk(7.5, 5.5, 4.1), catch_up: false }, Out::Move { ptr: mk(10.5, 5.5, 4.2), catch_up: false }, Out::Up { ptr: mk(10.5, 5.5, 4.3), tool: "pencil".into(), restore: None }]);
+    assert!(!run.draw.right_menu, "a drag is not a click");
+    for x in 4..=10 {
+        assert_eq!(colour_at(&run, x, 5)[3], 0, "pixel {x} is rubbed out");
+    }
+    assert_eq!(colour_at(&run, 2, 5), [255, 0, 0, 255], "the rest of the line stays");
+    assert_eq!(colour_at(&run, 13, 5), [255, 0, 0, 255]);
+    let ui = run.store.ui();
+    assert_eq!((ui.color.as_str(), ui.fill_color.as_deref()), ("#ff0000", Some("#0000ff")), "A and B are as they were");
+}
