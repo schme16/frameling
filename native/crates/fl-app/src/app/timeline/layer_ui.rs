@@ -58,7 +58,8 @@ pub struct SideState {
     folder_edit: Option<String>,
     buf: String,
     box_key: Option<String>,
-    last_click: Option<(f64, Node)>,
+    /// When and where the last press on a row was, and whether it was on the name.
+    last_click: Option<(f64, Node, bool)>,
 }
 
 impl SideState {
@@ -348,13 +349,22 @@ impl TimelinePanel {
                 if let Some((id, other)) = pick {
                     Self::pick_row_layer(store, &id, other.as_deref());
                 }
-                let again = name && self.side.last_click.as_ref().is_some_and(|(t, n)| *n == node && now - *t < 0.45);
+                let twice = |side: &SideState, on_name: bool| side.last_click.as_ref().is_some_and(|(t, n, was)| *n == node && *was == on_name && now - *t < 0.45);
+                let again = name && twice(&self.side, true);
+                // Twice on a layer's row, off the name: its Layer window (name, see-through, blend and effects).
+                let window = !name && matches!(node, Node::Layer(_)) && twice(&self.side, false);
                 if again {
                     self.side.last_click = None;
                     self.side.press = None;
                     self.begin_rename(&node);
+                } else if window {
+                    self.side.last_click = None;
+                    self.side.press = None;
+                    if let (Node::Layer(id), Some(hub)) = (&node, self.hub.clone()) {
+                        hub.open_layer_window(id);
+                    }
                 } else {
-                    self.side.last_click = name.then(|| (now, node.clone()));
+                    self.side.last_click = Some((now, node.clone(), name));
                     self.side.press = Some(Press { part: if name { Part::Name } else { Part::Row }, node, at: pt });
                 }
             }

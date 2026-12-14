@@ -21,7 +21,7 @@ use egui::{pos2, vec2, Color32, CornerRadius, Id, Rect, Sense, Stroke, StrokeKin
 use fl_doc::tl::blend::{Target, BLEND_MODES};
 use fl_doc::tl::effects_edit::{self as fx, Drop, Node};
 use fl_doc::tl::ops::is_solo;
-use rows::{drop_at, pair_name, rows as make_rows, LayerRow, Row};
+use rows::{double_click_goes, drop_at, pair_name, rows as make_rows, DoubleClick, LayerRow, Row};
 use serde_json::Value;
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -59,6 +59,10 @@ enum Act {
     Opacity(String, f64),
     Blend(String, String),
     Command(&'static str),
+    /// Turn one effect on or off for a layer (a row of the menu's Effects list).
+    FxToggle(String, &'static str),
+    /// Open the Layer window for a layer.
+    LayerWindow(String),
 }
 
 struct Edit {
@@ -80,6 +84,8 @@ pub struct LayersPanel {
     menu: Option<Menu>,
     /// The menu open is a pair row's.
     menu_pair: bool,
+    /// The Effects list in the menu is unfolded.
+    menu_fx: bool,
     hub: Rc<Hub>,
     height: f32,
     /// How tall the picked layer's settings came out last frame, so they always fit, whatever the look and the words.
@@ -88,7 +94,7 @@ pub struct LayersPanel {
 
 impl LayersPanel {
     pub fn new(hub: Rc<Hub>) -> LayersPanel {
-        LayersPanel { closed: HashSet::new(), editing: None, drag: None, menu: None, menu_pair: false, hub, height: 300.0, foot_need: FOOT_H }
+        LayersPanel { closed: HashSet::new(), editing: None, drag: None, menu: None, menu_pair: false, menu_fx: false, hub, height: 300.0, foot_need: FOOT_H }
     }
 }
 
@@ -370,6 +376,7 @@ impl LayersPanel {
         // The name, or the box it is being renamed in.
         let name_r = Rect::from_min_max(pos2(x, r.top() + 4.0), pos2(names_right - mark_w, r.bottom() - 4.0));
         let renaming = self.editing.as_ref().is_some_and(|e| matches!(&e.node, Node::Layer(i) if *i == l.id));
+        let mut name_hit: Option<Rect> = None;
         if renaming {
             self.rename_box(ui, s, name_r, acts);
         } else {
@@ -381,6 +388,7 @@ impl LayersPanel {
             job.wrap = egui::text::TextWrapping { max_width: name_r.width().max(10.0), max_rows: 1, break_anywhere: false, overflow_character: Some('…') };
             let g = p.layout_job(job);
             p.galley(pos2(name_r.left(), cy - g.size().y / 2.0), g.clone(), Color32::PLACEHOLDER);
+            name_hit = Some(Rect::from_min_size(pos2(name_r.left(), cy - g.size().y / 2.0), g.size()).expand2(vec2(4.0, 3.0)));
             if !tag.is_empty() {
                 let at = pos2(name_r.left() + g.size().x.min(name_r.width()) + 6.0 + 7.0, cy);
                 cx.shell.icons_mut().paint_at(ui, "mask", at, 13.0, s.pal.muted);
@@ -389,10 +397,14 @@ impl LayersPanel {
             }
             let _ = layout_fit;
         }
-        // Clicking the row picks the layer; double-clicking the name renames it; dragging moves it.
+        // Clicking the row picks the layer; double-clicking the name renames it and double-clicking the rest of the row opens the Layer window;
+        // dragging moves it.
         if !hit_button && !renaming {
             if resp.double_clicked() {
-                self.editing = Some(Edit { node: Node::Layer(l.id.clone()), text: l.name.clone(), pair: false });
+                match double_click_goes(name_hit, ui.input(|i| i.pointer.interact_pos())) {
+                    DoubleClick::Rename => self.editing = Some(Edit { node: Node::Layer(l.id.clone()), text: l.name.clone(), pair: false }),
+                    DoubleClick::Window => acts.push(Act::LayerWindow(l.id.clone())),
+                }
                 acts.push(Act::Pick(l.id.clone()));
             } else if resp.clicked() {
                 acts.push(Act::Pick(l.id.clone()));
@@ -523,17 +535,22 @@ impl LayersPanel {
         let pair = pair_name(&l.name);
         let name_r = Rect::from_min_max(pos2(x, r.top() + 4.0), pos2((chips_left - 6.0).max(x + 20.0), r.bottom() - 4.0));
         let renaming = self.editing.as_ref().is_some_and(|e| matches!(&e.node, Node::Layer(i) if *i == l.id));
+        let mut name_hit: Option<Rect> = None;
         if renaming {
             self.rename_box(ui, s, name_r, acts);
         } else {
             let mut job = egui::text::LayoutJob::simple_singleline(pair.clone(), font(s.look, 800, s.look.metrics().fs), with_alpha(s.pal.text, dim));
             job.wrap = egui::text::TextWrapping { max_width: name_r.width().max(10.0), max_rows: 1, break_anywhere: false, overflow_character: Some('\u{2026}') };
             let g = p.layout_job(job);
+            name_hit = Some(Rect::from_min_size(pos2(name_r.left(), cy - g.size().y / 2.0), g.size()).expand2(vec2(4.0, 3.0)));
             p.galley(pos2(name_r.left(), cy - g.size().y / 2.0), g, Color32::PLACEHOLDER);
         }
         if !hit_button && !renaming {
             if resp.double_clicked() {
-                self.editing = Some(Edit { node: Node::Layer(l.id.clone()), text: pair, pair: true });
+                match double_click_goes(name_hit, ui.input(|i| i.pointer.interact_pos())) {
+                    DoubleClick::Rename => self.editing = Some(Edit { node: Node::Layer(l.id.clone()), text: pair, pair: true }),
+                    DoubleClick::Window => acts.push(Act::LayerWindow(l.id.clone())),
+                }
                 acts.push(Act::Pick(l.id.clone()));
             } else if resp.clicked() {
                 // Stay on the half you are on, else go to the top one.
@@ -687,7 +704,7 @@ impl LayersPanel {
                 _ => (false, false, 0),
             }
         };
-        let (name, visible, locked, onion, solo, total, index) = {
+        let (name, visible, locked, onion, solo, total, index, fx_layer) = {
             let st = cx.store.borrow();
             let doc = st.doc();
             let ls = doc.get("layers").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -696,9 +713,11 @@ impl LayersPanel {
                 return;
             };
             let l = &ls[i];
-            (l.get("name").and_then(Value::as_str).unwrap_or("").to_string(), l.get("visible").and_then(Value::as_bool).unwrap_or(false), l.get("locked").and_then(Value::as_bool).unwrap_or(false), l.get("onion").and_then(Value::as_bool) != Some(false), is_solo(doc, &id), ls.len(), i)
+            (l.get("name").and_then(Value::as_str).unwrap_or("").to_string(), l.get("visible").and_then(Value::as_bool).unwrap_or(false), l.get("locked").and_then(Value::as_bool).unwrap_or(false), l.get("onion").and_then(Value::as_bool) != Some(false), is_solo(doc, &id), ls.len(), i, l.clone())
         };
-        let items: Vec<(&str, String, bool, bool)> = if pair_menu {
+        let fx_rows = crate::app::effects::menu::rows(&fx_layer);
+        let fx_head = crate::app::effects::menu::heading(&fx_layer);
+        let mut items: Vec<(&str, String, bool, bool)> = if pair_menu {
             vec![
                 ("rename", "Rename the pair".into(), true, false),
                 ("duplicate", "Duplicate the pair".into(), true, false),
@@ -726,11 +745,24 @@ impl LayersPanel {
             ("onion", if onion { "Leave out of the onion skin".into() } else { "Show in the onion skin".into() }, true, false),
             ("solo", if solo { "Show the other layers again".into() } else { "Show only this layer (solo)".into() }, true, false),
             ("-", String::new(), true, false),
+            ("fx-head", fx_head.clone(), true, false),
+            ("fx-edit", "Edit effects...".into(), true, false),
+            ("-", String::new(), true, false),
             ("addv", "Add a vector layer above".into(), true, false),
             ("addp", "Add a pixel layer above".into(), true, false),
             ("addt", "Add a tile layer above".into(), true, false),
             ]
         };
+        // The Effects list, unfolded under its heading: one row for each effect, ticked when it is on.
+        if self.menu_fx && !pair_menu {
+            if let Some(at) = items.iter().position(|i| i.0 == "fx-head") {
+                let rows = fx_rows.iter().map(|(info, st)| (info.kind, if *st == crate::app::effects::menu::State::Paused { format!("{} (off for now)", info.label) } else { info.label.to_string() }, true, false));
+                let tail = items.split_off(at + 1);
+                items.extend(rows);
+                items.extend(tail);
+            }
+        }
+        let fx_open = self.menu_fx;
         let w = 250.0;
         let h = 30.0 + items.iter().map(|i| if i.0 == "-" { 9.0 } else { 28.0 }).sum::<f32>() + 8.0;
         let mut choose: Option<&str> = None;
@@ -766,16 +798,33 @@ impl LayersPanel {
                     ui.painter().rect_filled(row, 4.0, s.pal.hover_bg);
                 }
                 let ink = if *danger { s.pal.danger } else { s.pal.text };
+                // An effect's row is set in a little and ticked when it is on; the Effects heading has a chevron for folding.
+                let fx_state = fx_rows.iter().find(|r| r.0.kind == *key).map(|r| r.1);
+                let indent = if fx_state.is_some() { 26.0 } else { 8.0 };
                 let g = layout(ui.painter(), label, font(s.look, 400, s.look.metrics().fs), with_alpha(ink, if *enabled { 1.0 } else { 0.4 }));
-                ui.painter().galley(pos2(row.left() + 8.0, row.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+                ui.painter().galley(pos2(row.left() + indent, row.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+                if fx_state == Some(crate::app::effects::menu::State::On) {
+                    cx.shell.icons_mut().paint_at(ui, "check", pos2(row.left() + 14.0, row.center().y), 13.0, s.pal.text);
+                }
+                if *key == "fx-head" {
+                    cx.shell.icons_mut().paint_at(ui, if fx_open { "chevron-down" } else { "chevron-right" }, pos2(row.right() - 14.0, row.center().y), 13.0, s.pal.muted);
+                }
                 if *enabled && resp.clicked() {
                     choose = Some(key);
                 }
             }
             });
         });
-        if let Some(k) = choose {
+        // Turning an effect on or off leaves the menu open, so several can be set in a row.
+        if let Some(k) = choose.filter(|k| fl_doc::effects::is_effect_kind(k)) {
+            if let Some(info) = fl_doc::effects::info(k) {
+                acts.push(Act::FxToggle(id.clone(), info.kind));
+            }
+        } else if choose == Some("fx-head") {
+            self.menu_fx = !self.menu_fx;
+        } else if let Some(k) = choose {
             match k {
+                "fx-edit" => acts.push(Act::LayerWindow(id.clone())),
                 "rename" => self.editing = Some(Edit { node: Node::Layer(id.clone()), text: name.clone(), pair: self.menu_pair }),
                 "duplicate" => acts.push(Act::Duplicate(id.clone())),
                 "delete" => acts.push(Act::Delete(id.clone())),
@@ -843,6 +892,8 @@ impl LayersPanel {
                 Act::Solo(id) => hub.run(&mut st, |o| o.toggle_solo(&id, &mut hub.solo.borrow_mut())),
                 Act::Opacity(id, v) => drop(hub.run_say(&mut st, |o| o.set_layer_opacity(&id, v))),
                 Act::Blend(id, mode) => drop(hub.run(&mut st, |o| o.set_blend(Target::Layer(&id), &mode))),
+                Act::FxToggle(id, kind) => crate::app::effects::menu::toggle(&mut st, &hub, &id, kind),
+                Act::LayerWindow(id) => hub.open_layer_window(&id),
                 Act::Command(_) => {}
             }
         }

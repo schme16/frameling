@@ -9190,6 +9190,27 @@
   "hasChecked": false
  },
  {
+  "id": "layers.settings",
+  "label": "Layer settings...",
+  "category": "Layers",
+  "description": "Open a window for this layer: its name, how see-through it is, how it blends, and its effects with their settings. Double-click a layer to open it too.",
+  "help": "layer-settings",
+  "keywords": [
+   "layer effects",
+   "layer style",
+   "layer properties",
+   "effects",
+   "opacity",
+   "blend",
+   "glow",
+   "shadow",
+   "outline"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
   "id": "layers.clipToBelow",
   "label": "Clip to the layer below",
   "category": "Effects",

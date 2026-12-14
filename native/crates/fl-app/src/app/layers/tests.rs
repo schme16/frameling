@@ -183,3 +183,23 @@ fn add_buttons_keep_their_words_only_while_they_fit() {
     assert!(super::add_buttons_fit(&words, 229.0));
     assert!(!super::add_buttons_fit(&words, 228.0));
 }
+
+#[test]
+fn double_clicking_the_row_opens_the_layer_window_and_double_clicking_the_name_renames() {
+    let h = hub();
+    let mut r = Rig::new();
+    let mut p = LayersPanel::new(h.clone());
+    r.settle(&mut p);
+    let y = AREA.top() + TOOLS_H + ROW_H / 2.0;
+    // Off the name (the grip at the left): the window, for the top layer.
+    r.click(&mut p, pos2(12.0, y));
+    r.click(&mut p, pos2(12.0, y));
+    assert_eq!(h.take_layer_windows(), vec!["c".to_string()]);
+    assert!(p.editing.is_none());
+    // On the name: the name box, and no window.
+    r.time += 2.0;
+    r.click(&mut p, pos2(60.0, y));
+    r.click(&mut p, pos2(60.0, y));
+    assert!(p.editing.is_some(), "the name box opens");
+    assert!(h.take_layer_windows().is_empty());
+}
