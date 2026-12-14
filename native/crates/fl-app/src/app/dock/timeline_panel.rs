@@ -70,6 +70,8 @@ mod tests {
     #[test]
     fn only_the_blank_page_the_app_starts_with_hides_the_timeline() {
         assert!(is_placeholder(&blank_doc()), "the start page has nothing to show");
+        // It has no timeline, so it is a still picture: one frame, no frame keys, no playback, no frame in the status bar.
+        assert!(!fl_doc::animation::is_animated(&blank_doc()) && !fl_export::plan::is_animated(&blank_doc()), "the start page is not an animation");
         // A new drawing from the start screen's cards has no file yet, and it is a real drawing: its timeline shows.
         for p in PRESETS.iter() {
             let doc = doc_from_preset(p);

@@ -26,7 +26,7 @@ use crate::app::dock::timeline_panel::TimelineDock;
 /// A page with nothing on it, for before a file is opened.
 pub fn blank_doc() -> serde_json::Value {
     json!({
-        "format": "frameling", "version": 5, "id": "d_blank", "name": "Untitled", "width": 1280, "height": 720, "fps": 12, "length": 24,
+        "format": "frameling", "version": 5, "id": "d_blank", "name": "Untitled", "width": 1280, "height": 720, "fps": 12, "length": 1,
         "background": "#ffffff", "layers": [], "drawings": {}, "clips": [], "markers": [], "swatches": []
     })
 }
@@ -1371,8 +1371,9 @@ impl eframe::App for App {
         // The shell first: it reads the keys, runs what they and the palette asked for, and lays its theme on egui.
         {
             let store = self.store.borrow();
-            // `isAnimated`: the drawing's own say, else more than one frame.
-            self.shell.env.animated = fl_export::plan::is_animated(store.doc());
+            // `isAnimated`: the drawing's own say, else more than one frame. The blank start page is never an animation: it has no
+            // timeline, so frames, playback and the frame keys stay off there.
+            self.shell.env.animated = !crate::app::dock::timeline_panel::is_placeholder(store.doc()) && fl_export::plan::is_animated(store.doc());
             self.shell.env.reasons = reason_cx(&store);
         }
         // A still picture keeps its timeline put away; animation brings it back (`dock::still_timeline`). Not on the blank start page,
