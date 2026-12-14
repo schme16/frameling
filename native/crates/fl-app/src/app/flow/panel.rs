@@ -358,7 +358,11 @@ impl FlowPanel {
             ui.horizontal(|ui| {
                 let resp = controls::text_box(ui, sk, Id::unique(("fl-in-name", &name)), &mut txt, 110.0, false, false, true);
                 self.typed.insert(format!("in-{name}"), txt.clone());
-                if resp.lost_focus() && !txt.trim().is_empty() && txt != name {
+                let keep = resp.lost_focus() && (ui.input(|i| i.key_pressed(egui::Key::Enter)) || crate::app::controls::away_keeps());
+                if resp.lost_focus() && !keep {
+                    self.typed.remove(&format!("in-{name}"));
+                }
+                if keep && !txt.trim().is_empty() && txt != name {
                     acts.push(Act::EditInput(name.clone(), InputPatch { name: Some(txt.clone()), ..Default::default() }, None));
                     self.typed.remove(&format!("in-{name}"));
                 }

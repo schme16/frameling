@@ -28,7 +28,7 @@ pub fn icons() -> Vec<(&'static str, String)> {
 
 /// The remembered answers only the native app asks.
 pub fn choices() -> Vec<ChoiceDef> {
-    vec![crate::app::timers::next_choice(), backdrop_choice(), artboards_export_as_choice(), cowork_choice(), sounds_choice(), weather_choice(), personality_choice()]
+    vec![crate::app::timers::next_choice(), backdrop_choice(), crate::app::controls::away_choice(), artboards_export_as_choice(), cowork_choice(), sounds_choice(), weather_choice(), personality_choice()]
 }
 
 /// What a press on the dim area beside a dialog does (`ui.backdropClick`, `src/ui/backdropClick.ts`). Closing the question leaves things open.

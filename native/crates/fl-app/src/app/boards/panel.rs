@@ -327,10 +327,10 @@ impl Panel for ArtboardsPanel {
                         crate::app::controls::focus_when_opened(&child, &tr);
                         self.renaming = Some((rid.clone(), text.clone()));
                         let (enter, esc) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
-                        if enter || (tr.lost_focus() && !esc) {
+                        if enter || (tr.lost_focus() && !esc && crate::app::controls::away_keeps()) {
                             acts.push(Act::Rename(rid, text));
                             self.renaming = None;
-                        } else if esc {
+                        } else if esc || tr.lost_focus() {
                             self.renaming = None;
                         }
                     } else {
@@ -437,7 +437,10 @@ impl ArtboardsPanel {
         controls::head(ui, s, label, None);
         let resp = controls::text_box(ui, s, id, &mut text, width, false, false, true);
         entry.1 = text.clone();
-        let done = resp.lost_focus();
+        let done = resp.lost_focus() && !ui.input(|i| i.key_pressed(egui::Key::Escape)) && (ui.input(|i| i.key_pressed(egui::Key::Enter)) || crate::app::controls::away_keeps());
+        if resp.lost_focus() && !done {
+            entry.1 = now.to_string();
+        }
         if !hint.is_empty() {
             resp.clone().tip(hint);
         }

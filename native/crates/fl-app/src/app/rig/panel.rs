@@ -312,7 +312,8 @@ impl RigPanel {
         let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
         if escape || r.lost_focus() {
             let n = self.naming.take().unwrap();
-            if !escape && !n.text.trim().is_empty() {
+            let keep = !escape && (ui.input(|i| i.key_pressed(egui::Key::Enter)) || crate::app::controls::away_keeps());
+            if keep && !n.text.trim().is_empty() {
                 if bone {
                     self.acts.rename_bone_of(&n.id, &n.text);
                 } else {

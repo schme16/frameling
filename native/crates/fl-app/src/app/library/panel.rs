@@ -242,7 +242,7 @@ fn row(ui: &mut Ui, cx: &mut PanelCx<'_>, sk: Skin, r: &Row, tex: Option<&Textur
             let resp = child.add(te);
             crate::app::controls::focus_when_opened(&child, &resp);
             let (enter, esc) = ui.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape)));
-            if esc {
+            if esc || (!enter && resp.lost_focus() && !crate::app::controls::away_keeps()) {
                 *renaming = None;
             } else if enter || resp.lost_focus() {
                 acts.push(Act::Rename(r.id.clone(), text.clone()));

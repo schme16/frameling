@@ -622,7 +622,7 @@ impl LayersPanel {
         let resp = controls::text_box(&mut child, s, Id::unique("layers-rename"), &mut e.text, r.width(), false, false, true);
         crate::app::controls::focus_when_opened(&child, &resp);
         let (enter, esc) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
-        if esc {
+        if esc || (!enter && resp.lost_focus() && !crate::app::controls::away_keeps()) {
             self.editing = None;
         } else if enter || resp.lost_focus() {
             let (node, text) = (e.node.clone(), e.text.clone());

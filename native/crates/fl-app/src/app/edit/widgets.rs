@@ -69,6 +69,9 @@ pub fn num_box(ui: &mut Ui, s: Skin, id: Id, label: &str, text: &str, suffix: &s
         // Enter finishes the box and goes no further: the page behind would take it for Play.
         ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter));
     }
+    if resp.lost_focus() && out.is_none() && !ui.input(|i| i.key_pressed(Key::Enter)) && !crate::app::controls::away_keeps() {
+        draft = None;
+    }
     if resp.lost_focus() && out.is_none() {
         if let Some(t) = draft.take() {
             let t = t.trim();

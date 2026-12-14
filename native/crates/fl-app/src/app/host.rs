@@ -527,6 +527,7 @@ impl App {
         }
         // Every dialog follows "Pressing beside a dialog" (`ui.backdropClick`).
         crate::app::files::ui::set_backdrop_choices(app.shell.prefs_win.choices.clone());
+        crate::app::controls::set_away_choices(app.shell.prefs_win.choices.clone());
         // A scripted pen for pictures and timing of the pixel brush (`FRAMELING_DAB_DEMO`, see `draw/dab/demo.rs`).
         app.draw.dab.demo = crate::app::draw::dab::demo::Demo::from_env(&mut app.store.borrow_mut(), &mut app.draw);
         if args.shot.is_some() || args.scrub_dir.is_some() || args.perf || app.draw.dab.demo.is_some() || app.pen_script.is_some() {

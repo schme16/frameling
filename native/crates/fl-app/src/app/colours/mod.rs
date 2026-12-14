@@ -500,7 +500,7 @@ impl ColoursPanel {
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(r.left() + 10.0, r.top() + 26.0), vec2(170.0, 30.0))));
             let resp = controls::text_box(&mut child, s, Id::unique("swatch-name"), &mut m.name, 170.0, true, false, true);
             crate::app::controls::focus_when_opened(&child, &resp);
-            let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let enter = resp.lost_focus() && !ui.input(|i| i.key_pressed(egui::Key::Escape)) && (ui.input(|i| i.key_pressed(egui::Key::Enter)) || crate::app::controls::away_keeps());
             let rm = Rect::from_min_size(pos2(r.left() + 10.0, r.top() + 64.0), vec2(170.0, 30.0));
             let rr = ui.interact(rm, Id::unique("swatch-remove"), Sense::click()).hand();
             if rr.hovered() {

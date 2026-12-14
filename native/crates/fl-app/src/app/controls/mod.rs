@@ -182,11 +182,11 @@ pub(crate) fn value_box(ui: &mut Ui, s: Skin, id: Id, vr: Rect, value: f64, spec
             focus_when_opened(&child, &r);
             // A click anywhere else keeps what was typed, the way losing the keyboard does, even if the box never had it.
             let away = child.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !box_r.contains(p)));
-            if r.lost_focus() || away {
-                done = true;
-            }
-            if child.input(|i| i.key_pressed(egui::Key::Escape)) {
-                cancel = true;
+            let (enter, escape, tab) = child.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape), i.key_pressed(egui::Key::Tab)));
+            match leave_of(enter, escape, tab, r.lost_focus(), away).keep(away_keeps) {
+                Some(true) => done = true,
+                Some(false) => cancel = true,
+                None => {}
             }
         }
         if cancel {
@@ -644,5 +644,122 @@ mod typing_tests {
         assert!(!open || !open2, "a click away closes it");
         assert_eq!(out.value.or(out2.value), Some(12.0), "and keeps what was typed");
         for _ in 0..3 { assert!(!step(away, vec![]).0, "and it stays closed"); }
+    }
+}
+
+/// What clicking away from a box you were typing in does (`ui.textClickAway`): asked the first time it happens, then remembered.
+pub const AWAY_CHOICE: &str = "ui.textClickAway";
+
+thread_local! {
+    /// The remembered answers, for `away_keeps`. Set once when the app starts.
+    static AWAY_CHOICES: std::cell::RefCell<Option<fl_doc::choices::Choices>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Hands over the book of remembered answers, so every text box follows `ui.textClickAway`.
+pub fn set_away_choices(c: fl_doc::choices::Choices) {
+    AWAY_CHOICES.with(|x| *x.borrow_mut() = Some(c));
+}
+
+/// The question, for the book of choices.
+pub fn away_choice() -> fl_doc::choices::ChoiceDef {
+    use fl_doc::choices::{ChoiceDef, ChoiceOption};
+    let mut keep = ChoiceOption::new("keep", "Keep what I typed");
+    keep.detail = Some("Clicking away finishes the box, the same as Enter.".into());
+    let mut back = ChoiceOption::new("discard", "Put it back as it was");
+    back.detail = Some("Clicking away leaves things as they were, the same as Escape. Only Enter keeps what you typed.".into());
+    let mut d = ChoiceDef::new(
+        AWAY_CHOICE,
+        "Clicking away from a box you're typing in",
+        "You clicked away from a box you were typing in, and what you typed was kept. From now on, what should clicking away do?",
+        vec![keep, back],
+        "keep",
+        "Typing",
+    );
+    d.dismiss = Some("keep".into());
+    d.help = Some("behaviour#typing".into());
+    d
+}
+
+/// What a remembered answer means: None when there is none yet.
+pub fn away_rule(remembered: Option<&str>) -> Option<bool> {
+    remembered.map(|v| v != "discard")
+}
+
+/// Whether clicking away keeps what was typed. The first time, it keeps it and asks what to do from then on.
+pub fn away_keeps() -> bool {
+    let Some(choices) = AWAY_CHOICES.with(|c| c.borrow().clone()) else { return true };
+    if let Some(keep) = away_rule(choices.remembered_choice(AWAY_CHOICE).as_deref()) {
+        return keep;
+    }
+    let _ = choices.with_choice(AWAY_CHOICE, |_| {}, &Default::default());
+    true
+}
+
+/// How typing in a box ended this frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Leave {
+    /// Still typing.
+    Still,
+    /// Enter or Tab: keep it.
+    Keep,
+    /// Escape: put it back.
+    Cancel,
+    /// A click somewhere else, or the keyboard taken by something else.
+    Away,
+}
+
+impl Leave {
+    /// What to do with the text: Some(true) keep it, Some(false) put it back, None go on typing. `away_keeps` decides `Away`.
+    pub fn keep(self, away_keeps: impl FnOnce() -> bool) -> Option<bool> {
+        match self {
+            Leave::Still => None,
+            Leave::Keep => Some(true),
+            Leave::Cancel => Some(false),
+            Leave::Away => Some(away_keeps()),
+        }
+    }
+}
+
+/// How typing ended: from the keys this frame, whether the box let go, and whether a press landed outside `rect` (the box itself
+/// only lets go on the click's release).
+pub fn leave_of(enter: bool, escape: bool, tab: bool, lost: bool, pressed_away: bool) -> Leave {
+    if escape {
+        Leave::Cancel
+    } else if enter || tab {
+        Leave::Keep
+    } else if lost || pressed_away {
+        Leave::Away
+    } else {
+        Leave::Still
+    }
+}
+
+#[cfg(test)]
+mod away_tests {
+    use super::*;
+
+    #[test]
+    fn enter_and_tab_keep_escape_puts_back_and_a_click_away_follows_the_choice() {
+        assert_eq!(leave_of(false, false, false, false, false), Leave::Still);
+        assert_eq!(leave_of(true, false, false, true, false), Leave::Keep);
+        assert_eq!(leave_of(false, false, true, true, false), Leave::Keep);
+        assert_eq!(leave_of(true, true, false, true, false), Leave::Cancel);
+        assert_eq!(leave_of(false, false, false, true, false), Leave::Away);
+        assert_eq!(leave_of(false, false, false, false, true), Leave::Away);
+        assert_eq!(Leave::Away.keep(|| true), Some(true));
+        assert_eq!(Leave::Away.keep(|| false), Some(false));
+        assert_eq!(Leave::Keep.keep(|| false), Some(true));
+        assert_eq!(Leave::Cancel.keep(|| true), Some(false));
+        assert_eq!(Leave::Still.keep(|| true), None);
+    }
+
+    #[test]
+    fn nothing_remembered_yet_means_ask_and_keep_this_time() {
+        assert_eq!(away_rule(None), None);
+        assert_eq!(away_rule(Some("keep")), Some(true));
+        assert_eq!(away_rule(Some("discard")), Some(false));
+        let d = away_choice();
+        assert_eq!((d.default.as_str(), d.dismiss.as_deref()), ("keep", Some("keep")));
+        assert!(!d.question.contains('\u{2014}'));
     }
 }

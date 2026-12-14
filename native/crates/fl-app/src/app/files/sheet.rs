@@ -723,8 +723,8 @@ fn fav_tools(ui: &mut Ui, cx: &mut Cx, r: Rect, fi: usize, s: &mut Sheet) -> Opt
         let resp = ui::input(&mut child, cx, rid, text, box_r.width(), "");
         crate::app::controls::focus_when_opened(&child, &resp);
         let (enter, esc) = ui.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape)));
-        // Enter or moving away keeps the name; only Escape puts it back.
-        if esc {
+        // Enter keeps the name, Escape puts it back, and moving away does what "Clicking away from a box" says.
+        if esc || (!enter && resp.lost_focus() && !crate::app::controls::away_keeps()) {
             s.renaming = None;
         } else if enter || resp.lost_focus() {
             let text = s.renaming.take().unwrap().1;
