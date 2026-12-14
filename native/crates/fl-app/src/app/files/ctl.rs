@@ -83,6 +83,8 @@ pub enum After {
 /// What the window itself has to do (Files cannot reach it).
 pub enum HostAction {
     OpenDialog,
+    /// A new drawing from a template is in: start it plainly (tile mode off) with the tool it wants (`new_doc::fresh_tool`).
+    Fresh,
     Open(PathBuf),
     Hint(String),
     Quit,
@@ -858,6 +860,7 @@ impl Files {
                 self.store.borrow_mut().load(doc, blobs, None, None);
                 self.modal = Modal::None;
                 self.modal_closed = true;
+                acts.push(HostAction::Fresh);
                 acts.push(HostAction::Hint(format!("A fresh {label} is ready. Have fun!")));
             }
             After::CloseDrawing => self.close_front_tab(acts),

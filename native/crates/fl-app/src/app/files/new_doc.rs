@@ -234,6 +234,14 @@ pub const WAYS: [WayInfo; 4] = [
 /// The sizes the chips offer.
 pub const SIZE_CHOICES: [(f64, f64); 5] = [(16.0, 16.0), (24.0, 24.0), (32.0, 32.0), (48.0, 48.0), (64.0, 64.0)];
 
+/// The tool a new drawing starts with: the pencil when it is pixel art (its first pixel layer has chunky pixels), else the brush, for
+/// drawing and painting alike.
+pub fn fresh_tool(doc: &Value) -> &'static str {
+    let layers = doc.get("layers").and_then(Value::as_array).cloned().unwrap_or_default();
+    let chunky = layers.iter().find(|l| l.get("kind").and_then(Value::as_str) == Some("pixel")).is_some_and(|l| l.get("pixelSize").and_then(Value::as_f64).unwrap_or(1.0) > 1.0);
+    if chunky { "pencil" } else { "brush" }
+}
+
 /// Document pixels in one art pixel, so a sprite fills about 512 document pixels whatever its size.
 pub fn pixel_size_for(width: f64, height: f64) -> f64 {
     1f64.max((512.0 / 1f64.max(width).max(height)).floor())
@@ -540,5 +548,19 @@ mod tests {
             let bytes = fl_format::save::save_file(&doc, &blobs, "t", "2026-12-01T00:00:00.000Z", &Default::default()).unwrap();
             std::fs::write(std::path::Path::new(&dir).join(format!("{name}.frameling")), bytes).unwrap();
         }
+    }
+
+    #[test]
+    fn a_new_drawing_starts_with_the_pencil_for_pixel_art_and_the_brush_for_the_rest() {
+        let mut blobs = Blobs::new();
+        let sprite = new_sprite_doc(Way::Sheet, 16.0, 16.0, &mut blobs).unwrap();
+        assert_eq!(fresh_tool(&sprite), "pencil");
+        for p in PRESETS.iter() {
+            let d = doc_from_preset(p);
+            let want = if fresh_tool(&d) == "pencil" { "pixel art" } else { "drawing" };
+            eprintln!("{}: {} ({want})", p.title, fresh_tool(&d));
+        }
+        assert_eq!(fresh_tool(&json!({"layers": [{"kind": "vector"}]})), "brush");
+        assert_eq!(fresh_tool(&json!({"layers": [{"kind": "pixel", "pixelSize": 1}]})), "brush", "a painting");
     }
 }

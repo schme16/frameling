@@ -732,6 +732,14 @@ impl App {
                 HostAction::OpenDialog => self.open_dialog(&ctx),
                 HostAction::Open(p) => self.open(p, &ctx),
                 HostAction::Hint(h) => self.canvas.hint(h),
+                HostAction::Fresh => {
+                    // A new drawing starts plainly: tile mode off, and the pencil for pixel art, the brush for the rest.
+                    let mut o = self.overlays.opts.get();
+                    o.tile_mode = false;
+                    self.overlays.opts.set(o);
+                    let tool = crate::app::files::new_doc::fresh_tool(self.store.borrow().doc());
+                    self.store.borrow_mut().set_ui(fl_doc::store::UiPatch { tool: Some(tool.to_string()), ..Default::default() });
+                }
                 HostAction::Quit => {
                     if crate::app::help_cmds::RESTARTING.load(Ordering::SeqCst) {
                         crate::app::perf::report::RESTART.store(true, Ordering::SeqCst);
