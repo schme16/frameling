@@ -1,10 +1,10 @@
 Swap tools without going anywhere. Hold the **backtick** key (the one under Esc, left of 1), or a button on your pen, and a ring of twelve places opens round your pointer.
 
-**Flick.** Move toward the place you want and let go of the key. That's it. Only the direction counts, never how far, so it's a flick of the wrist, not careful aiming. The place you're heading for lights up with a honey edge and its round outline wiggles, the wiggly circle in the middle shows its name, and a line under the ring says what it will do. The tool you have in hand is the one in your accent colour, with its line running to the middle. Pick another and it fades into the accent.
+**Flick.** Move toward the place you want and let go of the key. That's it. Only the direction counts, never how far, so it's a flick of the wrist, not careful aiming. The place you're heading for lights up with a honey edge and its round outline wiggles, the wiggly circle in the middle shows its name, and a line under the ring says what it will do. The tool you have in hand is the one in your accent colour, with its line running to the middle. Pick another and it flies over the middle and takes its place.
 
 **Tap.** Tap the key quickly without moving and the ring stays open. Aim at a place and click it. Press **Esc**, or click the middle, to put it away.
 
-It opens where your pointer is, but never over a panel, and never while you're in the middle of a stroke. The places pop open one after another; with **Reduce motion** on, the ring just appears and nothing wiggles or fades.
+It opens where your pointer is, but never over a panel, and never while you're in the middle of a stroke. The middle fades in, then the places fan out from it, all in a flash. When you pick one, the others fan back in and the one you picked slides over the middle and becomes the tool in hand. Esc fans everything back in with nothing picked. With **Reduce motion** on, the ring just appears and goes, and nothing fans, flies, wiggles or fades.
 
 ## What's on it
 

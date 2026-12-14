@@ -5,10 +5,12 @@
 //!
 //! - `ring.rs`: which place a movement picks, where the chips sit, and the hold, flick, tap and aim rules (pure, tested).
 //! - `places.rs`: what can sit on the wheel, the usual twelve, and `wheel.json`.
+//! - `motion.rs`: how it fans open and shut, and how the picked place flies to the middle (pure timing maths, tested).
 //! - `paint.rs`: the picture. `wiggle.rs`: the wiggled circles it is made of (pure shape maths, tested).
 //! - this file: reads the frame's pen samples, runs the ring, and says which place was picked. The window does what a pick means by
 //!   running its command (`host.rs`).
 
+pub mod motion;
 pub mod paint;
 pub mod places;
 pub mod ring;
@@ -56,6 +58,8 @@ pub struct Wheel {
     just_closed: bool,
     /// How the ring last went away, so its picture can finish (the picked one settling into the accent colour) after the ring is gone.
     pub bye: Option<Bye>,
+    /// The places and the tool in hand as the ring last drew them, so its goodbye shows what was there (not what a pick has just changed).
+    pub last_look: Option<(Vec<Option<paint::Chip>>, Option<paint::Chip>)>,
 }
 
 /// A ring that has just gone: where it was, which opening it was, which place was picked (None if it was put away), and when.
@@ -69,7 +73,7 @@ pub struct Bye {
 
 impl Wheel {
     pub fn new(prefs: Prefs) -> Wheel {
-        Wheel { ring: Ring::default(), prefs, kind: Kind::Vector, ask: Rc::new(Cell::new(false)), touching: false, barrel: false, last_pos: None, just_closed: false, bye: None }
+        Wheel { ring: Ring::default(), prefs, kind: Kind::Vector, ask: Rc::new(Cell::new(false)), touching: false, barrel: false, last_pos: None, just_closed: false, bye: None, last_look: None }
     }
 
     /// Up, or went away this frame: the pen's presses are not the page's (a stroke is never started by a click on the wheel).

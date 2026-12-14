@@ -1785,17 +1785,23 @@ impl App {
         }
         let (pal, look, calm) = (self.shell.palette().clone(), self.shell.look(), self.shell.prefs.reduce_motion);
         let pointer = self.wheel.pointer(egui_pointer);
-        // Up, or just gone and melting away (not with Reduce motion on: it goes at once).
-        let scene = paint::Scene::up(&self.wheel.ring, pointer, now).or_else(|| self.wheel.bye.as_ref().filter(|_| !calm).and_then(|b| paint::Scene::leaving(b, now)));
+        // Up, or just gone and fanning back in (not with Reduce motion on: it goes at once).
+        let slow = paint::slow_motion();
+        let scene = paint::Scene::up(&self.wheel.ring, pointer, now).or_else(|| self.wheel.bye.as_ref().filter(|_| !calm).and_then(|b| paint::Scene::leaving(b, now, slow)));
         if let Some(scene) = scene {
-            let tool = self.store.borrow().ui().tool.clone();
-            let chips: Vec<Option<paint::Chip>> = (0..crate::app::wheel::ring::SLOTS).map(|s| self.wheel.prefs.id(kind, s).and_then(|id| self.wheel_chip(id, &tool, kind))).collect();
-            let in_hand = self.wheel_chip(&format!("tools.{tool}"), &tool, kind);
-            let skin = paint::Skin { pal: &pal, look, calm, now };
-            paint::paint(ctx, &scene, &chips, in_hand.as_ref(), self.shell.icons_mut(), &skin);
-            // While it is up it follows the pen, which egui does not hear about; once it is going it only repaints while it moves.
+            let skin = paint::Skin { pal: &pal, look, calm, now, slow };
             if scene.gone.is_none() {
+                let tool = self.store.borrow().ui().tool.clone();
+                let chips: Vec<Option<paint::Chip>> = (0..crate::app::wheel::ring::SLOTS).map(|s| self.wheel.prefs.id(kind, s).and_then(|id| self.wheel_chip(id, &tool, kind))).collect();
+                let in_hand = self.wheel_chip(&format!("tools.{tool}"), &tool, kind);
+                paint::paint(ctx, &scene, &chips, in_hand.as_ref(), self.shell.icons_mut(), &skin);
+                self.wheel.last_look = Some((chips, in_hand));
+                // While it is up it follows the pen, which egui does not hear about.
                 ctx.request_repaint();
+            } else if let Some((chips, in_hand)) = self.wheel.last_look.take() {
+                // Going: it draws what it showed, and only repaints while it moves.
+                paint::paint(ctx, &scene, &chips, in_hand.as_ref(), self.shell.icons_mut(), &skin);
+                self.wheel.last_look = Some((chips, in_hand));
             }
         }
     }
@@ -1803,16 +1809,16 @@ impl App {
     /// What a place says on the ring: its name, what it does, and whether it is what is in hand. `None` for something that is no longer there.
     fn wheel_chip(&self, id: &str, tool: &str, kind: crate::app::wheel::places::Kind) -> Option<crate::app::wheel::paint::Chip> {
         use crate::app::wheel::places;
-        let chip = |label: &str, tip: &str, icon: &str, on: bool| Some(crate::app::wheel::paint::Chip { label: places::chip_label(label).into(), tip: tip.into(), icon: icon.into(), hue: places::hue_of(id), on });
+        let chip = |label: &str, tip: &str, icon: &str, on: bool, tool: bool| Some(crate::app::wheel::paint::Chip { label: places::chip_label(label).into(), tip: tip.into(), icon: icon.into(), hue: places::hue_of(id), on, tool });
         if let Some(p) = places::extras(kind).into_iter().find(|p| p.id == id) {
-            return chip(&p.label, &p.tip, places::icon_of(id), false);
+            return chip(&p.label, &p.tip, places::icon_of(id), false, false);
         }
         if let Some(t) = id.strip_prefix("tools.") {
             let t = self.shell.registry.get_tool(t)?;
-            return chip(&t.label, &format!("Take the {} tool", t.label.to_lowercase()), &t.icon, t.id == tool);
+            return chip(&t.label, &format!("Take the {} tool", t.label.to_lowercase()), &t.icon, t.id == tool, true);
         }
         let c = self.shell.registry.get_command(id)?;
-        chip(c.label.trim_end_matches("..."), c.description.as_deref().unwrap_or(""), places::icon_of(id), false)
+        chip(c.label.trim_end_matches("..."), c.description.as_deref().unwrap_or(""), places::icon_of(id), false, false)
     }
 
     /// What a pick on the wheel does: a tool or a command runs as if chosen from the menu (and says why if it can't), and the two size
