@@ -139,7 +139,9 @@ impl Draw {
         let (block, from) = block_of(drawing, &cx.store.blobs, fresh);
         let ps = f_or(layer, "pixelSize", 1.0).max(1.0);
         let mut raw = Session::new(w, h, ps, block);
-        let brush = self.dab.brush.clone();
+        // The size counts page pixels, as a vector brush's does; the session paints art pixels, each `ps` wide.
+        let mut brush = self.dab.brush.clone();
+        brush.size = (brush.size / ps).max(1.0);
         let mut p = DabParams::new(brush.clone(), colour, edge_for(brush.aliased));
         p.back = back;
         p.wrap = self.px.opts.tile_mode;

@@ -153,6 +153,11 @@ pub struct Pixel {
 /// How much a pixel brush size is scaled to come out the size you see (`cameraSizeFactor`, `src/tools/view-size.ts`): 1 unless the canvas is
 /// looking through a camera that is zoomed, and then the layer's own camera matrix decides, since a layer at another depth moves at another speed.
 /// The pen modifier's size factor (`pen_size_factor`) multiplies it once pen modifiers are there to ask.
+/// How many page pixels wide one art pixel of the layer is (1 for a layer that isn't pixels).
+pub fn layer_pixel_size(doc: &Value, layer_id: Option<&str>) -> f64 {
+    fl_doc::doc::find_layer(doc, layer_id).filter(|l| l.get("kind").and_then(Value::as_str) == Some("pixel")).map_or(1.0, |l| f_or(l, "pixelSize", 1.0).max(1.0))
+}
+
 pub fn camera_size_factor(doc: &Value, frame: f64, layer_id: Option<&str>, through: bool) -> f64 {
     if !through || !list(doc, "editing").is_empty() {
         return 1.0;
@@ -257,9 +262,12 @@ impl Draw {
         true
     }
 
-    /// Sets the size factor from the camera, so a pixel brush comes out the size it looks.
+    /// Sets the size factor from the camera and the layer's pixels, so a pixel tool comes out the size it looks: a size counts page
+    /// pixels, as a vector tool's does, so 16 is 2 art pixels on a layer whose pixels are 8 wide (whole pixels, never less than 1).
     pub(super) fn sync_view_factor(&mut self, cx: &Cx) {
-        self.px.opts.view_factor = camera_size_factor(cx.store.doc(), cx.store.ui().frame, cx.store.ui().active_layer_id.as_deref(), cx.camera);
+        let (doc, ui) = (cx.store.doc(), cx.store.ui());
+        let layer = ui.active_layer_id.as_deref();
+        self.px.opts.view_factor = camera_size_factor(doc, ui.frame, layer, cx.camera) / layer_pixel_size(doc, layer);
     }
 
     fn tool_pen(&self, cx: &Cx, id: &str) -> ToolPen {
@@ -362,7 +370,7 @@ impl Draw {
 
     fn spray_state(edit: Box<PixelEdit>, rgba: [u8; 4], seed: u32, o: &PixelOpts) -> SprayState {
         let ink = edit.lock(Ink::solid(rgba));
-        SprayState { edit, ink, seed, rng: seeded(seed), last: None, radius: o.spray_size / 2.0, density: SPRAY_DENSITY }
+        SprayState { edit, ink, seed, rng: seeded(seed), last: None, radius: pixel_size_through_camera(o.spray_size, o.view_factor) as f64 / 2.0, density: SPRAY_DENSITY }
     }
 
     fn spray_go(&mut self, e: &ToolPointer, cx: &Cx) {
@@ -378,7 +386,7 @@ impl Draw {
         let flow = flow_factor(&tp, &e.reading());
         let SprayState { edit, ink, rng, last, radius, density, .. } = st;
         // A pen: pressure and tilt change the size of the cloud, and how thick it is.
-        *radius = (spray_size / 2.0) * size;
+        *radius = (self.px.view_size(spray_size) / 2.0) * size;
         *density = 1f64.min(SPRAY_DENSITY * flow);
         let at = doc_to_pixel(e.x, e.y, edit.pixel_size);
         // Along the way too, so a fast drag still sprays an even trail.
@@ -420,7 +428,7 @@ impl Draw {
     }
 
     fn jumble_state(edit: Box<PixelEdit>, seed: u32, o: &PixelOpts) -> JumbleState {
-        JumbleState { edit, seed, rng: seeded(seed), last: None, size: o.jumble_size, strength: o.jumble_strength, empty: o.jumble_empty }
+        JumbleState { edit, seed, rng: seeded(seed), last: None, size: (pixel_size_through_camera(o.jumble_size, o.view_factor) as f64).min(fl_pixel::jumble::MAX_SIZE), strength: o.jumble_strength, empty: o.jumble_empty }
     }
 
     fn jumble_go(&mut self, e: &ToolPointer, cx: &Cx) {

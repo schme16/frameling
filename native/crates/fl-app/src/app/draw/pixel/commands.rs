@@ -48,13 +48,15 @@ pub fn brush_step(now: f64, dir: i32) -> f64 {
 }
 
 /// The new size one step bigger (dir 1) or smaller (-1), or none when nothing changes. `reach` is how far the brush slider goes on this canvas.
-pub fn step_size(which: SizeOf, now: f64, dir: i32, reach: f64) -> Option<f64> {
+/// `ps` is how many page pixels wide the layer's pixels are: sizes count page pixels, so the caps and the steps of the small tools are
+/// that many times bigger (one step is one art pixel).
+pub fn step_size(which: SizeOf, now: f64, dir: i32, reach: f64, ps: f64) -> Option<f64> {
     let max = match which {
-        SizeOf::Dither | SizeOf::Spray | SizeOf::Jumble => MAX_DITHER,
+        SizeOf::Dither | SizeOf::Spray | SizeOf::Jumble => MAX_DITHER * ps,
         SizeOf::Brush | SizeOf::Dab => reach,
-        SizeOf::Eraser => MAX_BRUSH,
+        SizeOf::Eraser => MAX_BRUSH * ps,
     };
-    let by = if matches!(which, SizeOf::Brush | SizeOf::Dab) { brush_step(now, dir) } else { 1.0 };
+    let by = if matches!(which, SizeOf::Brush | SizeOf::Dab) { brush_step(now, dir).max(ps) } else { ps };
     let next = if now > max && dir > 0 { now } else { max.min(1.0f64.max(now + dir as f64 * by)) };
     (next != now).then_some(next)
 }
@@ -140,7 +142,8 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, tools: &Rc
                 SizeOf::Spray => t.pixel.spray_size,
                 SizeOf::Jumble => t.pixel.jumble_size,
             };
-            step_size(which, now, dir, reach).map(|n| (which, n))
+            let ps = crate::app::draw::pixel::layer_pixel_size(store.doc(), store.ui().active_layer_id.as_deref());
+            step_size(which, now, dir, reach, ps).map(|n| (which, n))
         };
         let step2 = step.clone();
         let h = Handler::new(move || {
@@ -276,11 +279,11 @@ mod tests {
         assert_eq!(brush_step(10.0, 1), 1.0);
         assert_eq!(brush_step(40.0, 1), 4.0);
         assert_eq!(brush_step(40.0, -1), 4.0);
-        assert_eq!(step_size(SizeOf::Brush, 1.0, 1, 24.0), Some(2.0));
-        assert_eq!(step_size(SizeOf::Brush, 1.0, -1, 24.0), None);
-        assert_eq!(step_size(SizeOf::Eraser, 24.0, 1, 24.0), None);
-        assert_eq!(step_size(SizeOf::Dither, 31.0, 1, 24.0), Some(32.0));
-        assert_eq!(step_size(SizeOf::Brush, 30.0, 1, 24.0), None, "past the reach the keys leave a typed size alone");
+        assert_eq!(step_size(SizeOf::Brush, 1.0, 1, 24.0, 1.0), Some(2.0));
+        assert_eq!(step_size(SizeOf::Brush, 1.0, -1, 24.0, 1.0), None);
+        assert_eq!(step_size(SizeOf::Eraser, 24.0, 1, 24.0, 1.0), None);
+        assert_eq!(step_size(SizeOf::Dither, 31.0, 1, 24.0, 1.0), Some(32.0));
+        assert_eq!(step_size(SizeOf::Brush, 30.0, 1, 24.0, 1.0), None, "past the reach the keys leave a typed size alone");
     }
 
     #[test]

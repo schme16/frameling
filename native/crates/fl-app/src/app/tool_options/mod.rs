@@ -51,6 +51,9 @@ const GAP: f32 = controls::FIELD_GAP;
 
 pub struct ToolOptionsPanel {
     state: Rc<RefCell<ToolState>>,
+    /// How many page pixels wide an art pixel of the layer in hand is: pixel tool sizes count page pixels, so their caps (so many art
+    /// pixels) are this many times bigger.
+    ps: f64,
     choices: Choices,
     height: f32,
     /// What the rig tools' options act on (set once the rig is plugged in).
@@ -79,7 +82,7 @@ pub struct ToolOptionsPanel {
 
 impl ToolOptionsPanel {
     pub fn new(state: Rc<RefCell<ToolState>>, choices: Choices) -> ToolOptionsPanel {
-        ToolOptionsPanel { state, choices, height: 420.0, rig: None, tiles: None, pixel_ui: Default::default(), view: None, in_text_panel: false, in_more: false, measured: Default::default(), library: None, marks: None, boards: None, previews: Default::default() }
+        ToolOptionsPanel { state, ps: 1.0, choices, height: 420.0, rig: None, tiles: None, pixel_ui: Default::default(), view: None, in_text_panel: false, in_more: false, measured: Default::default(), library: None, marks: None, boards: None, previews: Default::default() }
     }
 
     /// The text fields of the options for the Text panel in the dock (`app/draw/text_panel.rs`).
@@ -248,6 +251,7 @@ impl ToolOptionsPanel {
         if pixel || matches!(tool.as_str(), "spray" | "shade" | "dither" | "jumble") {
             let stroke_on = fl_doc::colour::colour_b(cx.store.borrow().ui()).is_some();
             let grid = ((w / pixel_size).ceil(), (h / pixel_size).ceil());
+            self.ps = pixel_size.max(1.0);
             if self.pixel_options(ui, cx, s, &tool, grid, stroke_on) {
                 return;
             }

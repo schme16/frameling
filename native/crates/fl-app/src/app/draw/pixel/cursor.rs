@@ -70,7 +70,12 @@ impl Draw {
             "spray" => Some(cells(size(o.spray_size).max(1.0), None)),
             "jumble" => Some(cells(size(o.jumble_size).max(1.0), None)),
             "rect" | "ellipse" | "line" | "fill" | "gradient" => Some(cells(1.0, None)),
-            "pixel-brush" | "brush" => Some(dab_footprint(&self.dab.brush, (hx, hy), ps)),
+            "pixel-brush" | "brush" => {
+                // The size counts page pixels, as the stroke takes it (`dab_gesture`).
+                let mut b = self.dab.brush.clone();
+                b.size = (b.size / ps).max(1.0);
+                Some(dab_footprint(&b, (hx, hy), ps))
+            }
             "clone-stamp" => Some(dab_footprint(&self.dab.clone.settings.brush(), (hx, hy), ps)),
             "blur-brush" => Some(dab_footprint(&self.dab.blur.brush(), (hx, hy), ps)),
             "sharpen-brush" => Some(dab_footprint(&self.dab.sharpen.brush(), (hx, hy), ps)),

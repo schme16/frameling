@@ -1802,7 +1802,8 @@ fn jumble_stirs_each_board_it_crosses() {
     let steps = run.store.history_list().0.len();
     run.draw.px.opts.jumble_empty = true;
     run.draw.px.opts.jumble_strength = 100.0;
-    run.draw.px.opts.jumble_size = 6.0;
+    // Sizes count page pixels: 6 art pixels of this sheet.
+    run.draw.px.opts.jumble_size = 6.0 * fl_doc::jv::f_or(&list(run.store.doc(), "layers")[0], "pixelSize", 1.0);
     run.stroke("jumble", &pts, 1.0, false);
     assert_eq!(run.store.history_list().0.len(), steps + 1, "one step");
     let (b, gw, _) = board_lit(&run, &rects[0].id);
@@ -2188,3 +2189,22 @@ fn a_mouse_line_is_as_wide_as_its_size_with_the_brush_and_the_pencil() {
     assert!(width("brush", 4.0, true) < 3.0, "with the preference on, a quick mouse line thins as before");
 }
 
+
+/// The report: 15 on the vector brush and 15 on the pixel brush, on a layer whose pixels are 8 wide, and the pixel line came out eight
+/// times as wide. A size counts page pixels on every layer, so a pixel tool paints size / 8 art pixels there (whole, never less than 1).
+#[test]
+fn a_pixel_tool_size_counts_page_pixels_like_a_vector_one() {
+    let thick = |tool: &str, n: f64| {
+        let mut run = sheet_run_with(|d| d["layers"][0]["pixelSize"] = json!(8));
+        run.draw.px.opts.brush_size = n;
+        run.draw.dab.brush.size = n;
+        let pts: Vec<ToolPointer> = (0..=20).map(|i| mouse(8.0 + i as f64 * 8.0, 40.0)).collect();
+        run.stroke(tool, &pts, 1.0, false);
+        let (p, gw, gh) = board_lit(&run, "artboard-1");
+        (0..gh).filter(|y| p[y * gw + 10]).count()
+    };
+    for tool in ["pencil", crate::app::draw::dab::TOOL_ID] {
+        assert_eq!(thick(tool, 16.0), 2, "{tool}: 16 page pixels is 2 art pixels 8 wide");
+        assert_eq!(thick(tool, 3.0), 1, "{tool}: never less than one pixel");
+    }
+}

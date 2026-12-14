@@ -55,11 +55,6 @@ pub enum Slot {
 const TYPED_MAX: f64 = fl_doc::tool_options::TYPED_MAX;
 
 impl Slot {
-    /// A vector tool's size is in page pixels; every other tool works on pixel layers, in art pixels.
-    pub fn is_vector(self) -> bool {
-        matches!(self, Slot::VBrush | Slot::VPencil | Slot::VEraser | Slot::VShape)
-    }
-
     /// Every slot, in a fixed order.
     pub fn all() -> Vec<Slot> {
         let mut v = vec![Slot::VBrush, Slot::VPencil, Slot::VEraser, Slot::VShape, Slot::PPencil, Slot::PEraser, Slot::PDither, Slot::PSpray, Slot::PJumble, Slot::PBrush];
@@ -75,10 +70,11 @@ impl Slot {
             Slot::VBrush => Limit::new(fl_doc::tool_options::MIN_BRUSH, TYPED_MAX, false),
             Slot::VPencil | Slot::VEraser | Slot::VShape => Limit::new(0.5, TYPED_MAX, false),
             Slot::PPencil => Limit::new(1.0, TYPED_MAX, true),
-            Slot::PEraser => Limit::new(1.0, crate::app::draw::pixel::commands::MAX_BRUSH, true),
-            Slot::PDither => Limit::new(1.0, crate::app::draw::pixel::commands::MAX_DITHER, true),
-            Slot::PSpray => Limit::new(2.0, crate::app::draw::pixel::commands::MAX_DITHER, true),
-            Slot::PJumble => Limit::new(1.0, fl_pixel::jumble::MAX_SIZE, true),
+            // A pixel tool's size counts page pixels, and its cap is so many art pixels, as wide as the layer's pixels make it: kept
+            // where it is drawn, not here.
+            Slot::PEraser | Slot::PDither => Limit::new(1.0, TYPED_MAX, true),
+            Slot::PSpray => Limit::new(2.0, TYPED_MAX, true),
+            Slot::PJumble => Limit::new(1.0, TYPED_MAX, true),
             Slot::PBrush => Limit::new(fl_dab::spec::SIZE_RANGE.0, fl_dab::spec::SIZE_RANGE.1, true),
             Slot::Soft(_) => Limit::new(SOFT_SIZE.0, SOFT_SIZE.1, true),
             Slot::Dry(_) => Limit::new(DRY_SIZE.0, DRY_SIZE.1, true),
@@ -124,8 +120,6 @@ pub struct SizeLink {
     rest: Option<(fl_format::types::BrushSettings, serde_json::Value)>,
     /// The link was on last frame (turning it on matches every size up, as starting does).
     was_on: bool,
-    /// How many page pixels each place's size counts in, last frame (`scales`): a new one matches every size up again.
-    scales: Option<Vec<f64>>,
 }
 
 fn same(a: f64, b: f64) -> bool {
@@ -141,21 +135,12 @@ impl SizeLink {
 
     /// `step`, where the places in `picked` had a whole brush picked this frame (a preset): their size is noted and not passed on.
     pub fn step_with(&mut self, now: &[f64], limits: &[Limit], active: Option<usize>, on: bool, picked: &[usize]) -> Vec<(usize, f64)> {
-        self.step_scaled(now, limits, &vec![1.0; now.len()], active, on, picked)
-    }
-
-    /// `step_with`, where each size counts in `scales[i]` page pixels: a pixel tool's size is in art pixels, each `pixelSize` page
-    /// pixels wide, and a vector tool's in page pixels. The size is passed on as the same width on the page, so 8 on the vector brush is
-    /// 1 on the pixel brush of a layer whose pixels are 8 wide, and they draw lines that look the same.
-    pub fn step_scaled(&mut self, now: &[f64], limits: &[Limit], scales: &[f64], active: Option<usize>, on: bool, picked: &[usize]) -> Vec<(usize, f64)> {
-        // Starting, the link just turned on, or the pixels changed size (another layer): sizes that disagree are matched to the tool in
+        // Starting, or the link just turned on: sizes saved apart (from before the link, or while it was off) are matched to the tool in
         // hand, else the first, so the tools agree from the start and not only after one is changed.
-        let rescaled = self.scales.as_deref().is_some_and(|s| s != scales);
-        let starting = on && (self.last.is_none() || !self.was_on || rescaled);
+        let starting = on && (self.last.is_none() || !self.was_on);
         self.was_on = on;
-        self.scales = Some(scales.to_vec());
         if starting && !now.is_empty() {
-            return self.spread(now, limits, scales, active.filter(|a| *a < now.len()).unwrap_or(0));
+            return self.spread(now, limits, active.filter(|a| *a < now.len()).unwrap_or(0));
         }
         let moved: Vec<usize> = match (&self.last, on) {
             (Some(last), true) if last.len() == now.len() => (0..now.len()).filter(|&i| !same(last[i], now[i]) && !picked.contains(&i)).collect(),
@@ -166,19 +151,19 @@ impl SizeLink {
             return Vec::new();
         };
         let src = active.filter(|a| moved.contains(a)).unwrap_or(first);
-        self.spread(now, limits, scales, src)
+        self.spread(now, limits, src)
     }
 
-    /// Every size but `src`'s takes `src`'s width on the page, each in its own units and held to its own range: the ones that change.
-    fn spread(&mut self, now: &[f64], limits: &[Limit], scales: &[f64], src: usize) -> Vec<(usize, f64)> {
-        let page = now[src] * scales[src];
+    /// Every size but `src`'s takes `src`'s, each held to its own range: the ones that change.
+    fn spread(&mut self, now: &[f64], limits: &[Limit], src: usize) -> Vec<(usize, f64)> {
+        let size = now[src];
         let mut out = Vec::new();
         let mut after = now.to_vec();
         for i in 0..now.len() {
             if i == src {
                 continue;
             }
-            let to = limits[i].fit(page / scales[i].max(1e-9));
+            let to = limits[i].fit(size);
             if !same(to, now[i]) {
                 out.push((i, to));
                 after[i] = to;
@@ -240,15 +225,6 @@ fn write(st: &mut ToolState, slot: Slot, n: f64) -> Option<f64> {
     None
 }
 
-/// How many page pixels wide one art pixel is, for the pixel tools: the layer in hand's, else the first pixel layer's, else 1.
-fn pixel_scale(store: &Store, _on_pixel: bool) -> f64 {
-    let doc = store.doc();
-    let size = |l: &serde_json::Value| (l.get("kind").and_then(|k| k.as_str()) == Some("pixel")).then(|| l.get("pixelSize").and_then(|v| v.as_f64()).unwrap_or(1.0));
-    let active = fl_doc::doc::find_layer(doc, store.ui().active_layer_id.as_deref()).and_then(size);
-    let first = || doc.get("layers").and_then(|l| l.as_array()).and_then(|ls| ls.iter().find_map(size));
-    active.or_else(first).unwrap_or(1.0).max(1.0)
-}
-
 /// The vector brush and the pixel brush with their size left out.
 fn brush_rest(store: &Store, st: &ToolState) -> (fl_format::types::BrushSettings, serde_json::Value) {
     let mut v = store.ui().brush.clone();
@@ -282,9 +258,7 @@ pub fn sync(link: &mut SizeLink, store: &mut Store, st: &mut ToolState, on: bool
         None => Vec::new(),
     };
     link.rest = Some(rest);
-    let px = pixel_scale(store, on_pixel);
-    let scales: Vec<f64> = slots.iter().map(|s| if s.is_vector() { 1.0 } else { px }).collect();
-    let changes = link.step_scaled(&now, &limits, &scales, active, on, &picked);
+    let changes = link.step_with(&now, &limits, active, on, &picked);
     if changes.is_empty() {
         return;
     }
@@ -338,21 +312,6 @@ mod tests {
         assert!(l.step_with(&[30.0, 5.0, 5.0], &lim(), Some(0), true, &[0]).is_empty(), "the preset's 30 stays with it");
         assert!(l.step(&[30.0, 5.0, 5.0], &lim(), Some(0), true).is_empty(), "and is not taken for a change next frame");
         assert_eq!(l.step(&[32.0, 5.0, 5.0], &lim(), Some(0), true), vec![(1, 24.0), (2, 32.0)], "changing it after does spread");
-    }
-
-    /// The report: 8 on the vector brush and 8 on the pixel brush drew lines 8 and 64 page pixels wide, on a layer whose pixels are 8
-    /// wide. The size goes over as the same width on the page: 8 page pixels is 1 art pixel there, and back.
-    #[test]
-    fn a_size_goes_over_as_the_same_width_on_the_page() {
-        // A vector place (page pixels, any size) and two pixel places (art pixels, whole numbers).
-        let lim = vec![Limit::new(0.5, 500.0, false), Limit::new(1.0, 100.0, true), Limit::new(1.0, 100.0, true)];
-        let scales = [1.0, 8.0, 8.0];
-        let mut l = SizeLink::default();
-        assert_eq!(l.step_scaled(&[8.0, 8.0, 8.0], &lim, &scales, Some(0), true, &[]), vec![(1, 1.0), (2, 1.0)], "8 page pixels is 1 art pixel");
-        assert_eq!(l.step_scaled(&[8.0, 3.0, 1.0], &lim, &scales, Some(1), true, &[]), vec![(0, 24.0), (2, 3.0)], "3 art pixels is 24 page pixels");
-        assert_eq!(l.step_scaled(&[4.0, 3.0, 3.0], &lim, &scales, Some(0), true, &[]), vec![(1, 1.0), (2, 1.0)], "never less than one pixel");
-        // Another layer, its pixels 2 wide: the sizes match up again from the tool in hand.
-        assert_eq!(l.step_scaled(&[4.0, 1.0, 1.0], &lim, &[1.0, 2.0, 2.0], Some(0), true, &[]), vec![(1, 2.0), (2, 2.0)]);
     }
 
     #[test]

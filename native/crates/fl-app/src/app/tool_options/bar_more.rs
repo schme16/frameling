@@ -89,7 +89,8 @@ impl ToolOptionsPanel {
             // ------------------------------------------------------------ pixel layers
             PxSize => {
                 let size = self.state.borrow().pixel.brush_size;
-                let spec = SliderSpec::new(1.0, t::brush_range(grid.0, grid.1, 1.0).max).curved(t::brush_range(grid.0, grid.1, 1.0).typed_max).step(1.0);
+                let (gw, gh) = (grid.0 * self.ps, grid.1 * self.ps);
+                let spec = SliderSpec::new(1.0, t::brush_range(gw, gh, 1.0).max).curved(t::brush_range(gw, gh, 1.0).typed_max).step(1.0);
                 if let Some(v) = slider(ui, s, "bar-px-size", "Size", size, &spec, px_words(size), "How many pixels wide the tool is. Click the number to type one.") {
                     let v = t::typed_size(v, true).round().max(1.0);
                     self.state.borrow_mut().set_pixel(|p| p.brush_size = v);
@@ -103,19 +104,19 @@ impl ToolOptionsPanel {
             }
             PxEraserSize => {
                 let size = self.state.borrow().pixel.eraser_size;
-                if let Some(v) = slider(ui, s, "bar-px-eraser", "Size", size, &SliderSpec::new(1.0, 24.0), px_words(size), "How many pixels wide the eraser is.") {
+                if let Some(v) = slider(ui, s, "bar-px-eraser", "Size", size, &SliderSpec::new(1.0, 24.0 * self.ps), px_words(size), "How many pixels wide the eraser is.") {
                     self.state.borrow_mut().set_pixel(|p| p.eraser_size = v.round());
                 }
             }
             PxSpraySize => {
                 let size = self.state.borrow().pixel.spray_size;
-                if let Some(v) = slider(ui, s, "bar-px-spray", "Size", size, &SliderSpec::new(2.0, 32.0), format!("{} across", fmt(size)), "How many pixels across the spray is.") {
+                if let Some(v) = slider(ui, s, "bar-px-spray", "Size", size, &SliderSpec::new(2.0, 32.0 * self.ps), format!("{} across", fmt(size)), "How many pixels across the spray is.") {
                     self.state.borrow_mut().set_pixel(|p| p.spray_size = v.round());
                 }
             }
             PxDitherSize => {
                 let size = self.state.borrow().pixel.dither_size;
-                if let Some(v) = slider(ui, s, "bar-px-dither", "Size", size, &SliderSpec::new(1.0, 32.0), px_words(size), "How many pixels wide the dither brush is. The pattern is under More.") {
+                if let Some(v) = slider(ui, s, "bar-px-dither", "Size", size, &SliderSpec::new(1.0, 32.0 * self.ps), px_words(size), "How many pixels wide the dither brush is. The pattern is under More.") {
                     self.state.borrow_mut().set_pixel(|p| p.dither_size = v.round());
                 }
             }
@@ -127,7 +128,7 @@ impl ToolOptionsPanel {
             }
             PxBrushSize => {
                 let plain = tool == "brush";
-                let max = if plain { t::brush_range(grid.0, grid.1, 1.0).max.min(300.0) } else { 120.0 };
+                let max = if plain { t::brush_range(grid.0 * self.ps, grid.1 * self.ps, 1.0).max.min(300.0 * self.ps) } else { 120.0 * self.ps };
                 let size = self.state.borrow().brush.get("size").and_then(Value::as_f64).unwrap_or(6.0);
                 if let Some(v) = slider(ui, s, "bar-px-brush-size", "Size", size, &SliderSpec::new(1.0, max).curved(300.0), format!("{}px", fmt(size)), "How wide the brush is, in pixels.") {
                     self.state.borrow_mut().set_brush_fields(&[("size", json!(v.round()))]);

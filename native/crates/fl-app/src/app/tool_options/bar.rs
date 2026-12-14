@@ -226,6 +226,7 @@ impl ToolOptionsPanel {
             let (w, h) = (doc.get("width").and_then(|v| v.as_f64()).unwrap_or(0.0), doc.get("height").and_then(|v| v.as_f64()).unwrap_or(0.0));
             (u.tool.clone(), w, h, pixel, u.color.clone(), u.brush.clone(), ((w / ps).ceil(), (h / ps).ceil()))
         };
+        self.ps = (w / grid.0.max(1.0)).max(1.0);
         let pal = cx.pal.clone();
         let sk = Skin::new(&pal, cx.look);
         let tool_info = cx.shell.registry.get_tool(&tool);

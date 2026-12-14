@@ -178,10 +178,11 @@ pub(crate) fn value_box(ui: &mut Ui, s: Skin, id: Id, vr: Rect, value: f64, spec
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(box_r));
             let te = egui::TextEdit::singleline(text).font(font(s.look, 400, s.small())).desired_width(box_r.width()).margin(egui::Margin::symmetric(6, 2)).align(egui::Align2::RIGHT_CENTER);
             let r = child.add(te);
-            if !r.has_focus() && !r.gained_focus() {
-                r.request_focus();
-            }
-            if r.lost_focus() {
+            // The keyboard once, when the box opens, never again: asking every pass held it, so a click away or Tab couldn't take it.
+            focus_when_opened(&child, &r);
+            // A click anywhere else keeps what was typed, the way losing the keyboard does, even if the box never had it.
+            let away = child.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !box_r.contains(p)));
+            if r.lost_focus() || away {
                 done = true;
             }
             if child.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -592,5 +593,56 @@ mod focus_tests {
             assert!(is_hidden(&"a"));
         });
         assert!(!is_hidden(&"a"));
+    }
+}
+
+#[cfg(test)]
+mod typing_tests {
+    use super::{is_typing, value_box, Skin, SliderOut, SliderSpec};
+    use crate::app::shell::theme::{Look, Palette, Themes};
+    use egui::{pos2, vec2, Id, Rect};
+
+    /// The report: typing a size in the bar, the box held the keyboard and couldn't be left. One pass of a box at 100,20, with
+    /// `events` and the pointer at `at`; says whether it is still open and what it gave.
+    fn pass(ctx: &egui::Context, i: u32, at: egui::Pos2, events: Vec<egui::Event>) -> (bool, SliderOut) {
+        let pal = Palette::from_theme(&Themes::from_json(&serde_json::from_str(crate::app::shell::data::THEMES).unwrap()).list[0]);
+        let mut ev = vec![egui::Event::PointerMoved(at)];
+        ev.extend(events);
+        let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(600.0, 300.0))), time: Some(i as f64 * 0.1), events: ev, ..Default::default() };
+        let (mut open, mut got) = (false, SliderOut::default());
+        let id = Id::new("size");
+        let mut o = ctx.run_ui(raw, |ui| {
+            let mut out = SliderOut::default();
+            value_box(ui, Skin::new(&pal, Look::Cosy), id, Rect::from_min_size(pos2(100.0, 20.0), vec2(30.0, 16.0)), 6.0, &SliderSpec::new(1.0, 100.0), &mut out);
+            open = is_typing(ui, id);
+            got = out;
+        });
+        o.textures_delta.clear();
+        (open, got)
+    }
+
+    fn click(at: egui::Pos2, down: bool) -> egui::Event {
+        egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: down, modifiers: Default::default() }
+    }
+
+    #[test]
+    fn a_typed_number_lets_go_when_you_click_away_and_keeps_what_you_typed() {
+        let ctx = egui::Context::default();
+        crate::app::shell::fonts::install(&ctx);
+        let num = pos2(110.0, 28.0);
+        let mut i = 0;
+        let mut step = |at, ev| { i += 1; pass(&ctx, i, at, ev) };
+        step(num, vec![]);
+        step(num, vec![click(num, true)]);
+        assert!(step(num, vec![click(num, false)]).0, "a click on the number opens the box");
+        for _ in 0..3 { step(num, vec![]); }
+        step(num, vec![egui::Event::Key { key: egui::Key::A, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND }]);
+        step(num, vec![egui::Event::Text("12".into())]);
+        let away = pos2(400.0, 200.0);
+        let (open, out) = step(away, vec![click(away, true)]);
+        let (open2, out2) = step(away, vec![click(away, false)]);
+        assert!(!open || !open2, "a click away closes it");
+        assert_eq!(out.value.or(out2.value), Some(12.0), "and keeps what was typed");
+        for _ in 0..3 { assert!(!step(away, vec![]).0, "and it stays closed"); }
     }
 }
