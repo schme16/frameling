@@ -865,6 +865,33 @@ fn a_pixel_rectangle_is_filled_with_a_and_outlined_with_b() {
     assert_eq!(colour_at(&run, 6, 6), RED, "a line is drawn in A");
 }
 
+// The bucket with colour A set to none pours clear: a patch of paint goes back to see-through.
+#[test]
+fn the_bucket_with_a_set_to_none_clears_the_patch() {
+    let doc = json!({"format": "frameling", "version": 5, "id": "d", "name": "T", "width": 8, "height": 8, "fps": 12, "length": 2, "background": "#ffffff",
+        "layers": [{"id": "l1", "name": "Pixels", "kind": "pixel", "pixelSize": 1, "visible": true, "locked": false, "opacity": 1, "cels": []}],
+        "drawings": {}, "clips": [], "markers": [], "swatches": []});
+    let mk = |x: f64, y: f64, t: f64| ToolPointer { x, y, pressure: 0.5, has_pressure: false, shift: false, alt: false, modifier: false, button: 0, pointer_type: PointerType::Mouse, time: t, tilt_x: None, tilt_y: None, twist: None };
+    for wells in [false, true] {
+        let mut run = Run::new(&doc);
+        run.old_order = false;
+        run.draw.px.opts.paint_wells = wells;
+        run.store.set_ui_with(|ui| {
+            ui.active_layer_id = Some("l1".into());
+            ui.color = "#ff0000".into();
+            ui.stroke_on = false;
+        });
+        run.store.set_ui_with(|ui| ui.stroke_on = true);
+        run.stroke("fill", &[mk(3.5, 3.5, 10.0), mk(3.5, 3.5, 14.0)], false);
+        // A cel wiped clean keeps no grid at all, which is as clear as it gets.
+        let alpha = |run: &Run| run.cels()[0]["grid"].as_str().map(|_| base64_grid(&run.cels()[0]["grid"]).chunks(4).map(|p| p[3]).collect::<Vec<_>>()).unwrap_or_default();
+        assert!(!alpha(&run).is_empty() && alpha(&run).iter().all(|a| *a == 255), "the red fill covers the frame (wells {wells})");
+        run.store.set_ui_with(|ui| ui.stroke_on = false);
+        run.stroke("fill", &[mk(3.5, 3.5, 20.0), mk(3.5, 3.5, 24.0)], false);
+        assert!(alpha(&run).iter().all(|a| *a == 0), "none pours clear (wells {wells})");
+    }
+}
+
 // With the pencil or the brush, a right drag rubs out at the tool's own size whatever colour B is, and a right-click that does not move
 // paints nothing and asks for the right-click menu.
 #[test]

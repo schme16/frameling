@@ -1,7 +1,7 @@
 //! The paint bucket on a pixel layer (`src/tools/fill.ts`, `fillPixels`): a flood fill of the clicked colour on the whole grid.
 
 use super::edit::doc_palette;
-use crate::app::draw::bucket::{NO_FILL, ON_LINE, OUTSIDE, SAME};
+use crate::app::draw::bucket::{ON_LINE, OUTSIDE, SAME};
 use crate::app::draw::dab::{pixel_grid, session::Placed};
 use crate::app::draw::edit::active_drawing_plain;
 use crate::app::draw::{Cx, Draw};
@@ -106,9 +106,10 @@ impl Draw {
             let ui = cx.store.ui();
             (ui.color.clone(), fl_doc::colour::colour_a(ui))
         };
-        // The bucket pours colour A. The Pixel workspace has no "none" for A.
-        let colour = if self.px.opts.paint_wells { Some(ui_color) } else { colour_a }.filter(|c| !c.is_empty());
-        let Some(colour) = colour else { return self.hints.push(NO_FILL.into()) };
+        // The bucket pours colour A. Colour A of none pours clear: the patch is wiped back to see-through.
+        let colour = if self.px.opts.paint_wells && colour_a.is_some() { Some(ui_color) } else { colour_a }.filter(|c| !c.is_empty());
+        let clear = colour.is_none();
+        let colour = colour.unwrap_or_else(|| "#00000000".to_string());
         let (li, _) = crate::app::draw::edit::active_layer(cx.store.doc(), cx.store.ui().active_layer_id.as_deref());
         let Some(li) = li else { return };
         let layer = list(cx.store.doc(), "layers")[li].clone();
@@ -126,7 +127,7 @@ impl Draw {
         let doc = cx.store.doc();
         let rgba = parse_hex(&colour).unwrap_or([0, 0, 0, 255]);
         // A palette-locked layer only takes palette colours.
-        let color = if fl_doc::jv::has(&layer, "paletteLock") { snap_to_palette(rgba, &doc_palette(doc)) } else { rgba };
+        let color = if clear { [0, 0, 0, 0] } else if fl_doc::jv::has(&layer, "paletteLock") { snap_to_palette(rgba, &doc_palette(doc)) } else { rgba };
         let fo = self.fill;
         let (gw, gh) = pixel_grid(doc, &layer);
         let ui = cx.store.ui();
@@ -153,6 +154,9 @@ impl Draw {
                 if px < 0 || py < 0 || px >= gw as i64 || py >= gh as i64 {
                     return;
                 }
+                if clear {
+                    return self.hints.push(crate::app::draw::bucket::NOTHING_TO_CLEAR.into());
+                }
                 if on_wall(px, py) {
                     return self.hints.push(ON_LINE.into());
                 }
@@ -165,14 +169,14 @@ impl Draw {
                 return self.hints.push(EMPTY_SPOT.into());
             }
             let scope = Scope { every_frame: e.shift, every_layer: e.modifier };
-            return self.recolour_everywhere(cx, &layer, &base, (gw, px, py), rgba, tolerance.unwrap_or(0.0), scope);
+            return self.recolour_everywhere(cx, &layer, &base, (gw, px, py), if clear { color } else { rgba }, tolerance.unwrap_or(0.0), scope);
         }
         let r = flood_fill_points(&base, gw, gh, &points, color, &PixelFillOptions { mode, wrap: wrap_on, tolerance, walls: walls.as_deref() });
         if existing.is_some() && r.changed == 0 {
             return self.hints.push(SAME.into());
         }
         // A smooth edge: the pixels round the rim of the patch are only half painted. A layer held to its palette stays crisp.
-        let pixels = if fo.smooth && !fl_doc::jv::has(&layer, "paletteLock") { soften_edge(&base, &r.pixels, gw, gh) } else { r.pixels };
+        let pixels = if fo.smooth && !clear && !fl_doc::jv::has(&layer, "paletteLock") { soften_edge(&base, &r.pixels, gw, gh) } else { r.pixels };
         let filled = match &mask {
             Some(m) => clip_to_mask(&base, &pixels, m),
             None => pixels,

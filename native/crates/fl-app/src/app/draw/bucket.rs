@@ -19,6 +19,8 @@ use fl_pen::stream::ToolPointer;
 use serde_json::{json, Value};
 
 pub const NO_FILL: &str = "Colour A is set to none. Pick a colour A in the Colours panel, then fill.";
+/// With colour A set to none the bucket clears paint instead of pouring it.
+pub const NOTHING_TO_CLEAR: &str = "Colour A is none, so the bucket clears paint. There's no paint here to clear.";
 pub const LEAK: &str = "That area isn't closed in. Try a bigger gap setting, or close the gap.";
 pub const CRAMPED: &str = "There isn't room to check that area from this spot. Click in a roomier part of the shape, or close the gap with a line.";
 pub const ON_LINE: &str = "You clicked right on a line. Click inside the area you want to fill.";
@@ -142,8 +144,7 @@ impl Draw {
         let ui = cx.store.ui();
         // The bucket pours colour A, the same colour the brush paints with.
         let Some(color) = fl_doc::colour::colour_a(ui) else {
-            self.hints.push(NO_FILL.into());
-            return;
+            return self.bucket_clear(e, cx);
         };
         let (frame, brush_size, active) = (ui.frame, ui.brush.size, ui.active_layer_id.clone());
         let doc = cx.store.doc();
@@ -233,6 +234,34 @@ impl Draw {
                 // Behind every line, so lines always read on top of paint (unless asked otherwise).
                 let at = if on_top { shapes.len() } else { index_below_lines(shapes) };
                 shapes.insert(at, shape);
+            }
+        });
+    }
+
+    /// The bucket with colour A set to none: a click on paint takes it away. A fill goes; a closed shape keeps its outline and loses its
+    /// inside.
+    fn bucket_clear(&mut self, e: &ToolPointer, cx: &mut Cx) {
+        let ui = cx.store.ui();
+        let (frame, active) = (ui.frame, ui.active_layer_id.clone());
+        let Some(drawing) = active_drawing(cx.store.doc(), active.as_deref(), frame) else {
+            return self.hints.push(NOTHING_TO_CLEAR.into());
+        };
+        let own: Vec<Value> = list(&drawing, "shapes").to_vec();
+        let Some(hi) = paint_at(&own, e.x, e.y) else {
+            return self.hints.push(NOTHING_TO_CLEAR.into());
+        };
+        let id = s(&own[hi], "id").unwrap_or("").to_string();
+        let is_fill = s(&own[hi], "type") == Some("fill");
+        self.edit(cx, "Clear fill", EditOpts::default(), Then::Nothing, move |d, t| {
+            if let Some(Value::Array(shapes)) = d.at(&path!["drawings", &t.drawing_id, "shapes"]) {
+                if is_fill {
+                    shapes.retain(|x| s(x, "id") != Some(&id));
+                } else if let Some(slot) = shapes.iter_mut().find(|x| s(x, "id") == Some(&id)) {
+                    if let Some(o) = slot.as_object_mut() {
+                        o.insert("fill".into(), Value::Null);
+                        o.remove("fillGradient");
+                    }
+                }
             }
         });
     }

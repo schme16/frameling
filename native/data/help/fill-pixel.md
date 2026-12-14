@@ -1,5 +1,7 @@
 The paint bucket works on pixel art the way it does on vectors: keep your lines on one layer, your flat colour on the one below, and fill inside the lines. Without help a pixel layer only sees itself, so a colour layer under your line art would flood the whole page.
 
+With colour A set to none, the bucket pours clear: the patch you click goes back to see-through.
+
 **Fill under your lines:**
 1. Put your line art on one pixel layer and add an empty pixel layer under it.
 2. Pick the lower layer, then the **Paint bucket** (**G**).

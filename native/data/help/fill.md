@@ -1,4 +1,4 @@
-The **paint bucket** (press **G**) fills the area you click with your current colour.
+The **paint bucket** (press **G**) fills the area you click with colour A. Set colour A to none and it clears the paint you click instead.
 
 ## How to use it
 

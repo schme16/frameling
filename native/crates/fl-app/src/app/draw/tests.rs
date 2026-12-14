@@ -2071,6 +2071,26 @@ fn undo_or_escape_mid_stroke_calls_the_stroke_off() {
 }
 
 // The two colour boxes: a new shape is filled with colour A and outlined with colour B, and the brush paints with colour A.
+/// The bucket with colour A set to none takes paint away: a closed shape keeps its outline and loses its inside.
+#[test]
+fn the_bucket_with_a_set_to_none_takes_the_paint_away() {
+    let mut run = Run::new(&blank_doc());
+    run.old_order = false;
+    run.store.set_ui_with(|u| {
+        u.color = "#112233".into();
+        u.stroke_on = true;
+        u.fill_color = Some("#ddeeff".into());
+    });
+    run.stroke("rect", &[mouse(50.0, 50.0), mouse(120.0, 100.0), mouse(120.0, 100.0)], 1.0, false);
+    assert_eq!(active_shapes(run.store_ref())[0]["fill"], "#112233");
+    run.store.set_ui_with(|u| u.stroke_on = false);
+    run.stroke("fill", &[mouse(80.0, 75.0), mouse(80.0, 75.0)], 1.0, false);
+    let shapes = active_shapes(run.store_ref());
+    assert_eq!(shapes.len(), 1);
+    assert!(shapes[0]["fill"].is_null(), "the inside is cleared");
+    assert_eq!(shapes[0]["stroke"]["color"], "#ddeeff", "the outline stays");
+}
+
 #[test]
 fn a_new_shape_is_filled_with_a_and_outlined_with_b_and_the_brush_paints_with_a() {
     let mut run = Run::new(&blank_doc());
