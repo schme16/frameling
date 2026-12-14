@@ -31,6 +31,8 @@ pub struct LiveLine {
     pub flat: std::rc::Rc<std::cell::RefCell<fl_render::LiveFlat>>,
     /// A stamp line is laid from its stamps, not an outline (`outline`, `layout` and `flat` are then empty): the stamps' pieces, kept from frame to frame.
     pub stamps: Option<std::rc::Rc<std::cell::RefCell<fl_render::LiveStampFlat>>>,
+    /// A bristle line is laid from its hairs, not an outline either: their outlines, kept from frame to frame.
+    pub bristles: Option<std::rc::Rc<std::cell::RefCell<fl_render::LiveBristleFlat>>>,
     /// With mirror drawing on, the reflections, each a line of its own with its own kept work (and none of its own copies). The line's
     /// `bounds` then take in all of them.
     pub copies: Vec<LiveLine>,
