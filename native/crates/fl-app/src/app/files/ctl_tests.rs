@@ -625,6 +625,14 @@ fn quitting_with_nothing_unsaved_just_quits() {
 #[test]
 fn work_found_for_two_drawings_comes_back_each_in_its_own_tab() {
     let mut r = rig("tab-found");
+    // The rig's own look for lost work clears slots it can't read yet, so let it finish before writing any.
+    for _ in 0..500 {
+        r.frame();
+        if r.files.found_rx.is_none() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
     let auto = r.dir.join("config").join("autosave");
     for (i, id) in ["blink", "bouncing-ball"].iter().enumerate() {
         let (doc, blobs) = templates::all().iter().find(|t| t.id == *id).unwrap().make();
