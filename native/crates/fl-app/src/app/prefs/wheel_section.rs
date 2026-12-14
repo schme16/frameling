@@ -1,5 +1,5 @@
 //! The part of Preferences > Pen and tablet for the tool wheel: which place is where, for vector layers and for pixel layers. Which pen
-//! button opens it is in the Pen buttons rows above ("Open the tool wheel"); the key is the backtick (`).
+//! button opens it is in the Pen buttons rows above ("Open the tool wheel"); the key is the backtick (`). The colour wheel's note is at the end.
 
 use super::page::PageCx;
 use super::pen_page::PenLink;
@@ -64,6 +64,8 @@ pub fn show(pc: &mut PageCx, link: &mut PenLink) {
         w.prefs = next.clone();
         w.changed = Some(next);
     }
+    pc.group("Colour wheel");
+    super::pen_page::note(pc, "Hold Shift and the ` key and a ring of colours opens round your pointer: the ones you used lately first, then your drawing's own. Flick toward one and let go to make it colour A. Tap to leave the ring open, then click one. To use a pen button instead, set one of the pen buttons above to Open the colour wheel.");
 }
 
 #[cfg(test)]

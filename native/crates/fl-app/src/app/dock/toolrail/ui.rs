@@ -964,6 +964,8 @@ impl Dock {
                 env.shell.say(crate::app::dock::lock::locked_reason(LockKind::Tools, Doing::Arrange));
             } else {
                 self.rail.drag = Some(ToolDrag { id: front.clone(), pos: ui.input(|i| i.pointer.interact_pos()).unwrap_or(r.center()), drop: None, mark: None });
+                // A tool carried toward the page opens the tool wheel to drop it on (`wheel/edit.rs`).
+                crate::app::wheel::edit::start(ui.ctx(), crate::app::wheel::edit::Payload::Tool(front.clone()));
             }
         }
     }
@@ -983,6 +985,7 @@ impl Dock {
         ctx.request_repaint();
         if esc {
             self.rail.drag = None;
+            crate::app::wheel::edit::cancel(ctx);
             return;
         }
         if down {
@@ -990,6 +993,7 @@ impl Dock {
             return;
         }
         self.rail.drag = None;
+        crate::app::wheel::edit::finish(ctx);
         if let Some(drop) = d.drop {
             self.move_tool_to(env, &plan, &d.id, &drop);
         }

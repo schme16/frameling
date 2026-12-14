@@ -7758,6 +7758,33 @@
   "hasChecked": false
  },
  {
+  "id": "view.colourWheel",
+  "label": "Colour wheel",
+  "category": "View",
+  "keys": [
+   "Shift+`"
+  ],
+  "description": "A ring of your colours round your pointer: the ones you used lately, then your drawing's own. Hold the keys and flick toward one, or tap them and click one.",
+  "help": "colour-wheel",
+  "keywords": [
+   "ring",
+   "radial",
+   "pie menu",
+   "quick menu",
+   "flick",
+   "swatches",
+   "recent colours",
+   "palette",
+   "pick a colour",
+   "pen button",
+   "barrel",
+   "backtick"
+  ],
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
   "id": "pen.eraserEnd",
   "label": "Pen eraser end erases",
   "category": "Tools",

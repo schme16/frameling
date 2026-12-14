@@ -173,6 +173,15 @@ pub struct App {
     mark_pins: std::rc::Rc<std::cell::RefCell<Vec<(serde_json::Value, String)>>>,
     /// The tool wheel: a ring of twelve places opened by a held key or a pen button (`app/wheel`).
     wheel: crate::app::wheel::Wheel,
+    /// The colour wheel, the tool wheel's sibling: a ring of colours opened by Shift and the backtick key or a pen button. It is the same ring
+    /// with its places made from the recent colours and the drawing's own (`wheel/colours.rs`), and `last_look` holds them as it last drew them.
+    colour_wheel: crate::app::wheel::Wheel,
+    /// The colours on the ring the last time it was drawn, in order (what a pick takes from).
+    colour_ring: Vec<Option<String>>,
+    /// Colours you have pinned to places of the colour wheel (`colour-wheel.json`).
+    colour_pins: crate::app::wheel::colours::Pins,
+    /// A tool or a colour is being carried toward a wheel, which is open to drop it on.
+    wheel_drop: Option<WheelDrop>,
     stroke_line_card: crate::app::edit::stroke_line_card::StrokeLineCard,
     /// Sound: import, the rows in the timeline, hearing it as it plays (`sound/`).
     sound: Rc<crate::app::sound::Sound>,
@@ -203,6 +212,13 @@ pub struct App {
     convert: Rc<crate::app::convert::Convert>,
     /// The picture tip editor (`brushes/tip_editor.rs`).
     tip_editor: crate::app::brushes::tip_editor::TipEditor,
+}
+
+/// A tool or colour carried toward a wheel: which wheel it is for, and when the wheel opened.
+#[derive(Clone)]
+struct WheelDrop {
+    colour: bool,
+    since: f64,
 }
 
 /// A scrub along the timeline for the pictures of a clip.
@@ -453,6 +469,11 @@ impl App {
             let ask = wheel.ask.clone();
             shell.commands.register("view.toolWheel", Handler::new(move || ask.set(true)));
         }
+        let colour_wheel = crate::app::wheel::Wheel::new(Default::default());
+        {
+            let ask = colour_wheel.ask.clone();
+            shell.commands.register("view.colourWheel", Handler::new(move || ask.set(true)));
+        }
         dock.plug(Box::new(crate::app::quests::panel::QuestsPanel::new(quests.st.clone())));
         crate::app::tool_options::mirror_ui::register(&mut shell.commands, &tool_state, &shell.asks);
         crate::app::draw::media::commands::register(&mut shell.commands, &store, &tool_state);
@@ -512,7 +533,7 @@ impl App {
             lines.push("done".into());
             let _ = std::fs::write(path, lines.join("\n"));
         }
-        let mut app = App { sel_menu: None, slots_ui: Default::default(), still_timeline: Default::default(), onboarding: Default::default(), pending_name: None, meet: meet.clone(), scripted: Vec::new(), store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, brush_import, swap: Default::default(), open_swap, recent, start_pair, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs.clone()), edit_state, sound, lipsync, release, sharing, plugins, quests, stream, perf_set, gpu, copy_gpu_report, door, door_on, delayed_runs: Vec::new(), frames_seen: 0, grad_wells: grad_wells.clone(), last_pick: String::new(), last_tool: String::new(), repeat_tool: Default::default(), recolour, timers, tablet, snap_options, rotate_card: crate::app::edit::rotate_card::RotateCard::new(draw_cmds_for_dialogs.clone()), last_remembered: None, brushes, more, tone_card: crate::app::edit::tone_card::ToneCard::new(draw_cmds_for_dialogs.clone()), tiles: tile_hub, tile_sync: false, tile_loads: 0, feed: crate::app::cmd_feed::CmdFeed::new(args.cmd_file.clone()), pass6, status_bar: Default::default(), ways, pen_script: crate::app::pen_script::PenScript::from_env(), offset_card: crate::app::edit::offset_card::OffsetCard::new(store_for_cards.clone(), draw_cmds_for_dialogs.clone()), note_pins: Default::default(), stroke_line_card: crate::app::edit::stroke_line_card::StrokeLineCard::new(store_for_cards, draw_cmds_for_dialogs), convert, tip_editor: crate::app::brushes::tip_editor::TipEditor::new(brushes_for_editor), mark_pins: Default::default(), note_card: Default::default(), wheel, size_link: Default::default() };
+        let mut app = App { colour_wheel, colour_ring: Vec::new(), colour_pins: crate::app::wheel::colours::load(), wheel_drop: None, sel_menu: None, slots_ui: Default::default(), still_timeline: Default::default(), onboarding: Default::default(), pending_name: None, meet: meet.clone(), scripted: Vec::new(), store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, brush_import, swap: Default::default(), open_swap, recent, start_pair, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs.clone()), edit_state, sound, lipsync, release, sharing, plugins, quests, stream, perf_set, gpu, copy_gpu_report, door, door_on, delayed_runs: Vec::new(), frames_seen: 0, grad_wells: grad_wells.clone(), last_pick: String::new(), last_tool: String::new(), repeat_tool: Default::default(), recolour, timers, tablet, snap_options, rotate_card: crate::app::edit::rotate_card::RotateCard::new(draw_cmds_for_dialogs.clone()), last_remembered: None, brushes, more, tone_card: crate::app::edit::tone_card::ToneCard::new(draw_cmds_for_dialogs.clone()), tiles: tile_hub, tile_sync: false, tile_loads: 0, feed: crate::app::cmd_feed::CmdFeed::new(args.cmd_file.clone()), pass6, status_bar: Default::default(), ways, pen_script: crate::app::pen_script::PenScript::from_env(), offset_card: crate::app::edit::offset_card::OffsetCard::new(store_for_cards.clone(), draw_cmds_for_dialogs.clone()), note_pins: Default::default(), stroke_line_card: crate::app::edit::stroke_line_card::StrokeLineCard::new(store_for_cards, draw_cmds_for_dialogs), convert, tip_editor: crate::app::brushes::tip_editor::TipEditor::new(brushes_for_editor), mark_pins: Default::default(), note_card: Default::default(), wheel, size_link: Default::default() };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -1745,6 +1766,9 @@ impl App {
         let tool = if drawing || fl_pen::settings::PEN_TOOLS.contains(&tool.as_str()) { tool } else { "brush".to_string() };
         self.pen.gate = Some(crate::app::pen::Gate { rect, ctx: ctx.clone() });
         self.wheel_frame(ctx, rect);
+        self.colour_wheel_frame(ctx, rect);
+        self.wheel_drop_frame(ctx, rect);
+        self.pen.suppress |= self.colour_wheel.busy();
         let canvas = &self.canvas;
         let hand = canvas.space_held() || !drawing;
         let pen_effect = crate::app::stream::pen::active();
@@ -1810,14 +1834,12 @@ impl App {
         use crate::app::wheel::{paint, places};
         let now = ctx.input(|i| i.time);
         let kind = places::Kind::of_layer(crate::app::draw::on_pixel_layer(&self.store.borrow()));
-        let (key, escape, egui_pointer) = ctx.input(|i| (i.key_down(egui::Key::Backtick) && !i.modifiers.ctrl && !i.modifiers.alt && !i.modifiers.mac_cmd, i.key_pressed(egui::Key::Escape), i.pointer.latest_pos()));
+        // Shift and the backtick key are the colour wheel's: once the tool wheel is up it stays up, and it does not open while the colour wheel is.
+        let (up, other_up) = (self.wheel.ring.active(), self.colour_wheel.ring.active());
+        let (key, escape, egui_pointer) = ctx.input(|i| (i.key_down(egui::Key::Backtick) && !i.modifiers.ctrl && !i.modifiers.alt && !i.modifiers.mac_cmd && (up || (!i.modifiers.shift && !other_up)), i.key_pressed(egui::Key::Escape), i.pointer.latest_pos()));
         let key = key && !crate::app::shell::text_box_has_keyboard(ctx);
-        // The pen's button that is set to open it, as the bit its samples carry.
-        let pen = &self.pen.settings.pen;
-        let (first, second) = if pen.swap_buttons { (crate::app::pen::sample::bits::BARREL2, crate::app::pen::sample::bits::BARREL1) } else { (crate::app::pen::sample::bits::BARREL1, crate::app::pen::sample::bits::BARREL2) };
-        let barrel_bit = if pen.barrel1 == fl_pen::buttons::BarrelAction::ToolWheel { first } else if pen.barrel2 == fl_pen::buttons::BarrelAction::ToolWheel { second } else { 0 };
-        let gate = self.pen.gate.as_ref().map(|g| (g.rect, g.ctx.clone()));
-        let open_ok = move |p: egui::Pos2| gate.as_ref().is_none_or(|(r, c)| r.contains(p) && c.layer_id_at(p).is_none_or(|l| l.order == egui::Order::Background));
+        let barrel_bit = self.wheel_barrel_bit(fl_pen::buttons::BarrelAction::ToolWheel);
+        let open_ok = self.wheel_open_ok();
         let in_hand = self.store.borrow().ui().tool.clone();
         let frame = crate::app::wheel::Frame { samples: &self.pen.frame().raw, egui_pointer, key, escape, barrel_bit, view: rect, open_ok: &open_ok, kind, tool: &in_hand, now };
         let picked = self.wheel.update(&frame);
@@ -1826,33 +1848,216 @@ impl App {
         if let Some(id) = picked.filter(|id| id.strip_prefix("tools.") != Some(in_hand.as_str())) {
             self.wheel_pick(&id);
         }
-        let (pal, look, calm) = (self.shell.palette().clone(), self.shell.look(), self.shell.prefs.reduce_motion);
-        let pointer = self.wheel.pointer(egui_pointer);
-        // Up, or just gone and fanning back in (not with Reduce motion on: it goes at once).
-        let slow = paint::slow_motion();
-        let scene = paint::Scene::up(&self.wheel.ring, pointer, now).or_else(|| self.wheel.bye.as_ref().filter(|_| !calm).and_then(|b| paint::Scene::leaving(b, now, slow)));
-        if let Some(scene) = scene {
-            let skin = paint::Skin { pal: &pal, look, calm, now, slow };
-            if scene.gone.is_none() {
-                let tool = self.store.borrow().ui().tool.clone();
-                let chips: Vec<Option<paint::Chip>> = (0..crate::app::wheel::ring::SLOTS).map(|s| self.wheel.prefs.id(kind, s).and_then(|id| self.wheel_chip(id, &tool, kind))).collect();
-                let in_hand = self.wheel_chip(&format!("tools.{tool}"), &tool, kind);
-                paint::paint(ctx, &scene, &chips, in_hand.as_ref(), self.shell.icons_mut(), &skin);
-                self.wheel.last_look = Some((chips, in_hand));
-                // While it is up it follows the pen, which egui does not hear about.
-                ctx.request_repaint();
-            } else if let Some((chips, in_hand)) = self.wheel.last_look.take() {
-                // Going: it draws what it showed, and only repaints while it moves.
-                paint::paint(ctx, &scene, &chips, in_hand.as_ref(), self.shell.icons_mut(), &skin);
-                self.wheel.last_look = Some((chips, in_hand));
+        // Right-click on a place of a ring that is left open empties it.
+        if let (true, Some(c), Some(p)) = (self.wheel.ring.active(), self.wheel.ring.centre(), egui_pointer) {
+            if ctx.input(|i| i.pointer.secondary_clicked()) {
+                if let Some(slot) = crate::app::wheel::edit::slot_under(c, p) {
+                    if crate::app::wheel::edit::empty_place(&mut self.wheel.prefs, kind, slot) {
+                        places::save(&self.wheel.prefs);
+                        self.shell.say("Emptied that place. Drag a tool from the tool bar onto it to fill it again.".into());
+                    }
+                }
             }
         }
+        let pointer = self.wheel.pointer(egui_pointer);
+        let slow = paint::slow_motion();
+        let scene = paint::Scene::up(&self.wheel.ring, pointer, now).or_else(|| self.wheel.bye.as_ref().filter(|_| !self.shell.prefs.reduce_motion).and_then(|b| paint::Scene::leaving(b, now, slow)));
+        self.wheel_paint(ctx, scene, false);
+    }
+
+    /// Draws a scene of the tool wheel or the colour wheel (`colour`): the places it shows are what the person has set, read now while it is
+    /// up and remembered as drawn while it fans away.
+    fn wheel_paint(&mut self, ctx: &egui::Context, scene: Option<crate::app::wheel::paint::Scene>, colour: bool) {
+        use crate::app::wheel::paint;
+        let Some(scene) = scene else { return };
+        let now = ctx.input(|i| i.time);
+        let (pal, look, calm) = (self.shell.palette().clone(), self.shell.look(), self.shell.prefs.reduce_motion);
+        let skin = paint::Skin { pal: &pal, look, calm, now, slow: paint::slow_motion(), scope: if colour { "colour wheel" } else { "tool wheel" } };
+        if scene.gone.is_none() {
+            let (chips, in_hand) = if colour { self.colour_look() } else { self.tool_look() };
+            paint::paint(ctx, &scene, &chips, in_hand.as_ref(), self.shell.icons_mut(), &skin);
+            let w = if colour { &mut self.colour_wheel } else { &mut self.wheel };
+            w.last_look = Some((chips, in_hand));
+            // While it is up it follows the pen, which egui does not hear about.
+            ctx.request_repaint();
+        } else {
+            // Going: it draws what it showed, and only repaints while it moves.
+            let w = if colour { &mut self.colour_wheel } else { &mut self.wheel };
+            if let Some((chips, in_hand)) = w.last_look.take() {
+                paint::paint(ctx, &scene, &chips, in_hand.as_ref(), self.shell.icons_mut(), &skin);
+                let w = if colour { &mut self.colour_wheel } else { &mut self.wheel };
+                w.last_look = Some((chips, in_hand));
+            }
+        }
+    }
+
+    /// The pen button (as the bit its samples carry) that is set to `action`, or 0.
+    fn wheel_barrel_bit(&self, action: fl_pen::buttons::BarrelAction) -> u32 {
+        let pen = &self.pen.settings.pen;
+        let (first, second) = if pen.swap_buttons { (crate::app::pen::sample::bits::BARREL2, crate::app::pen::sample::bits::BARREL1) } else { (crate::app::pen::sample::bits::BARREL1, crate::app::pen::sample::bits::BARREL2) };
+        if pen.barrel1 == action { first } else if pen.barrel2 == action { second } else { 0 }
+    }
+
+    /// Where a wheel may open: on the canvas, not under a panel, a menu or a window.
+    fn wheel_open_ok(&self) -> impl Fn(egui::Pos2) -> bool + use<> {
+        let gate = self.pen.gate.as_ref().map(|g| (g.rect, g.ctx.clone()));
+        move |p: egui::Pos2| gate.as_ref().is_none_or(|(r, c)| r.contains(p) && c.layer_id_at(p).is_none_or(|l| l.order == egui::Order::Background))
+    }
+
+    /// The tool wheel's places for the layer in hand, and the tool in hand for its middle.
+    fn tool_look(&self) -> (Vec<Option<crate::app::wheel::paint::Chip>>, Option<crate::app::wheel::paint::Chip>) {
+        let kind = crate::app::wheel::places::Kind::of_layer(crate::app::draw::on_pixel_layer(&self.store.borrow()));
+        let tool = self.store.borrow().ui().tool.clone();
+        let chips = (0..crate::app::wheel::ring::SLOTS).map(|s| self.wheel.prefs.id(kind, s).and_then(|id| self.wheel_chip(id, &tool, kind))).collect();
+        (chips, self.wheel_chip(&format!("tools.{tool}"), &tool, kind))
+    }
+
+    /// The colours on the colour wheel (pinned ones where they were put, then the recent and the drawing's own), as places, and colour A
+    /// with colour B beside it for the middle. Also leaves the list of colours in `colour_ring`, which a pick takes from.
+    fn colour_look(&mut self) -> (Vec<Option<crate::app::wheel::paint::Chip>>, Option<crate::app::wheel::paint::Chip>) {
+        use crate::app::wheel::{colours, paint};
+        self.colour_ring_refresh();
+        let (a, b) = {
+            let st = self.store.borrow();
+            (st.ui().color.clone(), st.ui().fill_color.clone())
+        };
+        let chip = |hex: &str, on: bool, partner: Option<egui::Color32>| colours::colour32(hex).map(|col| paint::Chip { label: colours::label(hex), tip: "Make it colour A".into(), icon: String::new(), hue: paint::Hue::Rose, on, tool: true, swatch: Some(col), partner });
+        let chips = self.colour_ring.iter().map(|c| c.as_deref().and_then(|c| chip(c, colours::same(c, &a), None))).collect();
+        let partner = b.as_deref().and_then(colours::colour32);
+        (chips, chip(&a, true, partner))
+    }
+
+    /// Works out which colours are on the colour wheel: the pinned ones, then the recent and the drawing's own.
+    fn colour_ring_refresh(&mut self) {
+        let doc = {
+            let st = self.store.borrow();
+            crate::app::wheel::colours::document_colours(st.doc(), crate::app::draw::on_pixel_layer(&st))
+        };
+        self.colour_ring = crate::app::wheel::colours::layout(&self.colour_pins, self.recent.borrow().list(), &doc);
+    }
+
+    /// The colour wheel, once a frame, like the tool wheel: Shift and the backtick key or a pen button, a flick, and a let-go that makes
+    /// the colour colour A.
+    fn colour_wheel_frame(&mut self, ctx: &egui::Context, rect: egui::Rect) {
+        use crate::app::wheel::{colours, edit, paint};
+        let now = ctx.input(|i| i.time);
+        let (up, other_up) = (self.colour_wheel.ring.active(), self.wheel.ring.active());
+        let (key, escape, egui_pointer) = ctx.input(|i| (i.key_down(egui::Key::Backtick) && !i.modifiers.ctrl && !i.modifiers.alt && !i.modifiers.mac_cmd && ((i.modifiers.shift && !other_up) || up), i.key_pressed(egui::Key::Escape), i.pointer.latest_pos()));
+        let key = key && !crate::app::shell::text_box_has_keyboard(ctx);
+        let barrel_bit = self.wheel_barrel_bit(fl_pen::buttons::BarrelAction::ColourWheel);
+        let open_ok = self.wheel_open_ok();
+        // The colour in hand starts out chosen, so a let-go that never moved keeps it.
+        if !self.colour_wheel.ring.active() {
+            self.colour_ring_refresh();
+        }
+        let a = self.store.borrow().ui().color.clone();
+        let in_hand = colours::place_of(&self.colour_ring, &a);
+        let frame = crate::app::wheel::Frame { samples: &self.pen.frame().raw, egui_pointer, key, escape, barrel_bit, view: rect, open_ok: &open_ok, kind: crate::app::wheel::places::Kind::Vector, tool: "", now };
+        let done = self.colour_wheel.update_slot(&frame, in_hand);
+        if let crate::app::wheel::ring::Done::Picked(slot) = done {
+            if let Some(hex) = colours::pick(&self.colour_ring, slot, &a) {
+                self.colour_pick(&hex);
+            }
+        }
+        // Right-click on a place of a ring that is left open takes the pin off a colour you put there.
+        if let (true, Some(c), Some(p)) = (self.colour_wheel.ring.active(), self.colour_wheel.ring.centre(), egui_pointer) {
+            if ctx.input(|i| i.pointer.secondary_clicked()) {
+                if let Some(slot) = edit::slot_under(c, p) {
+                    if self.colour_pins.unpin(slot) {
+                        colours::save(&self.colour_pins);
+                        self.shell.say("Unpinned. That place fills in by itself again.".into());
+                    } else {
+                        self.shell.say("That place fills in by itself. Drag a colour onto it to pin one there.".into());
+                    }
+                }
+            }
+        }
+        let pointer = self.colour_wheel.pointer(egui_pointer);
+        let slow = paint::slow_motion();
+        let scene = paint::Scene::up(&self.colour_wheel.ring, pointer, now).or_else(|| self.colour_wheel.bye.as_ref().filter(|_| !self.shell.prefs.reduce_motion).and_then(|b| paint::Scene::leaving(b, now, slow)));
+        self.wheel_paint(ctx, scene, true);
+    }
+
+    /// A colour picked on the colour wheel becomes colour A, as if picked in the Palette panel, and goes on the recent list.
+    fn colour_pick(&mut self, hex: &str) {
+        {
+            let mut st = self.store.borrow_mut();
+            let mut cx = crate::app::colours::gradients::Ctx { store: &mut st, choices: &self.shell.prefs_win.choices, wells: &self.grad_wells, pixel_wells: self.wells.get() };
+            cx.set_colour_in(crate::app::colours::gradients::Well::Stroke, hex);
+        }
+        self.grad_wells.borrow_mut().end_gesture();
+        self.recent.borrow_mut().note(hex);
+    }
+
+    /// Dragging a tool (from the tool bar) or a colour (from the Colours or Palette panel) toward the page opens the wheel it belongs on,
+    /// in the middle of the page; dropping on a place puts it there, kept between runs. Esc, or dropping anywhere else, leaves it as it was.
+    fn wheel_drop_frame(&mut self, ctx: &egui::Context, rect: egui::Rect) {
+        use crate::app::wheel::{colours, edit, paint, places};
+        let now = ctx.input(|i| i.time);
+        let (pointer, esc) = ctx.input(|i| (i.pointer.latest_pos(), i.key_pressed(egui::Key::Escape)));
+        let carry = edit::carrying(ctx);
+        let dropped = edit::take_dropped(ctx);
+        if esc && carry.is_some() {
+            edit::cancel(ctx);
+        }
+        let carry = if esc { None } else { carry };
+        if let (None, Some(p), Some(q)) = (&self.wheel_drop, &carry, pointer) {
+            if rect.contains(q) {
+                self.wheel_drop = Some(WheelDrop { colour: matches!(p, edit::Payload::Colour(_)), since: now });
+            }
+        }
+        let Some(d) = self.wheel_drop.clone() else { return };
+        let centre = crate::app::wheel::ring::centre_for(rect.center(), rect);
+        let slot = pointer.and_then(|q| edit::slot_under(centre, q));
+        let kind = places::Kind::of_layer(crate::app::draw::on_pixel_layer(&self.store.borrow()));
+        if carry.is_none() {
+            // Let go (or put down): do what it means, and let the ring fan away.
+            self.wheel_drop = None;
+            if let (Some(p), Some(slot)) = (dropped, slot) {
+                match p {
+                    edit::Payload::Tool(t) => {
+                        let allowed = places::candidates(&self.shell.registry.all_tools(), kind);
+                        if edit::put_tool(&mut self.wheel.prefs, kind, slot, &t, &allowed).is_some() {
+                            places::save(&self.wheel.prefs);
+                            let label = self.shell.registry.get_tool(&t).map(|t| t.label.clone()).unwrap_or(t);
+                            self.shell.say(format!("{label} is on the tool wheel now."));
+                        } else {
+                            self.shell.say("That tool is not one for this kind of layer, so it can't go on this wheel.".into());
+                        }
+                    }
+                    edit::Payload::Colour(hex) => {
+                        if self.colour_pins.put(slot, &hex) {
+                            colours::save(&self.colour_pins);
+                            self.shell.say(format!("{} is pinned to the colour wheel.", colours::label(&hex)));
+                        }
+                    }
+                }
+            }
+            let w = if d.colour { &mut self.colour_wheel } else { &mut self.wheel };
+            w.bye = Some(crate::app::wheel::Bye { centre, since: d.since, picked: None, at: now });
+            let (chips, in_hand) = if d.colour { self.colour_look() } else { self.tool_look() };
+            let w = if d.colour { &mut self.colour_wheel } else { &mut self.wheel };
+            w.last_look = Some((chips, in_hand));
+            return;
+        }
+        let words = if let Some(p) = &carry {
+            let name = match p {
+                edit::Payload::Tool(t) => self.shell.registry.get_tool(t).map(|t| t.label.clone()).unwrap_or_else(|| t.clone()),
+                edit::Payload::Colour(c) => colours::label(c),
+            };
+            Some(if slot.is_some() { format!("Let go to put {name} here") } else { format!("Drop {name} on a place") })
+        } else {
+            None
+        };
+        let scene = paint::Scene { centre, since: d.since, age: (now - d.since).max(0.0), slot, aim: None, sticky: true, gone: None, words };
+        self.wheel_paint(ctx, Some(scene), d.colour);
+        ctx.request_repaint();
     }
 
     /// What a place says on the ring: its name, what it does, and whether it is what is in hand. `None` for something that is no longer there.
     fn wheel_chip(&self, id: &str, tool: &str, kind: crate::app::wheel::places::Kind) -> Option<crate::app::wheel::paint::Chip> {
         use crate::app::wheel::places;
-        let chip = |label: &str, tip: &str, icon: &str, on: bool, tool: bool| Some(crate::app::wheel::paint::Chip { label: places::chip_label(label).into(), tip: tip.into(), icon: icon.into(), hue: places::hue_of(id), on, tool });
+        let chip = |label: &str, tip: &str, icon: &str, on: bool, tool: bool| Some(crate::app::wheel::paint::Chip { label: places::chip_label(label).into(), tip: tip.into(), icon: icon.into(), hue: places::hue_of(id), on, tool, swatch: None, partner: None });
         if let Some(p) = places::extras(kind).into_iter().find(|p| p.id == id) {
             return chip(&p.label, &p.tip, places::icon_of(id), false, false);
         }
