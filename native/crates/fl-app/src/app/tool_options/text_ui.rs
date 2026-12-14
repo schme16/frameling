@@ -143,20 +143,22 @@ impl super::ToolOptionsPanel {
         }
         // Font.
         let font = one.as_ref().and_then(|t| s(t, "font")).unwrap_or(&d.font).to_string();
-        controls::head(ui, sk, "Font", None);
-        ui.add_space(4.0);
-        let (shipped, system) = fl_text::fonts::replacement_fonts(std::slice::from_ref(&font));
-        let here = fl_text::fonts::font_is_here(&font);
-        let mut pick: Option<String> = None;
-        egui::ComboBox::from_id_salt("text-font").width(ui.available_width()).selected_text(if here { font.clone() } else { format!("{font} (not on this computer)") }).show_ui(ui, |ui| {
-            for f in shipped.iter().chain(system.iter()) {
-                if ui.selectable_label(f.eq_ignore_ascii_case(&font), f).clicked() {
-                    pick = Some(f.clone());
+        if !controls::is_hidden(&"text-font") {
+            controls::head(ui, sk, "Font", None);
+            ui.add_space(4.0);
+            let (shipped, system) = fl_text::fonts::replacement_fonts(std::slice::from_ref(&font));
+            let here = fl_text::fonts::font_is_here(&font);
+            let mut pick: Option<String> = None;
+            egui::ComboBox::from_id_salt("text-font").width(ui.available_width()).selected_text(if here { font.clone() } else { format!("{font} (not on this computer)") }).show_ui(ui, |ui| {
+                for f in shipped.iter().chain(system.iter()) {
+                    if ui.selectable_label(f.eq_ignore_ascii_case(&font), f).clicked() {
+                        pick = Some(f.clone());
+                    }
                 }
+            });
+            if let Some(f) = pick {
+                apply::font(cx, f);
             }
-        });
-        if let Some(f) = pick {
-            apply::font(cx, f);
         }
         ui.add_space(GAP);
         // Size.

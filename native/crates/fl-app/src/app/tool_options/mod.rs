@@ -9,6 +9,7 @@
 
 mod bar;
 mod bar_fit;
+mod bar_hide;
 mod bar_more;
 mod bar_plan;
 mod pixel;
@@ -59,6 +60,10 @@ pub struct ToolOptionsPanel {
     view: Option<Rc<std::cell::Cell<crate::app::canvas::overlays::ViewOpts>>>,
     /// Set for the Text panel's copy, which has the tool options' text fields under its own words box and so leaves out the intro.
     in_text_panel: bool,
+    /// True while the bar's More dropdown draws the tool's list (no tool name on top; the options the bar shows are left out).
+    in_more: bool,
+    /// How wide each of the bar's options really draws, so the bar fits as many as there is room for (`bar_fit.rs`).
+    measured: bar_fit::Measured,
     /// The brush library: the picker and the tip under the brush preview.
     library: Option<Rc<crate::app::brushes::Library>>,
     /// The Marks tool's pen (`marks_ui.rs`).
@@ -71,7 +76,7 @@ pub struct ToolOptionsPanel {
 
 impl ToolOptionsPanel {
     pub fn new(state: Rc<RefCell<ToolState>>, choices: Choices) -> ToolOptionsPanel {
-        ToolOptionsPanel { state, choices, height: 420.0, rig: None, tiles: None, pixel_ui: Default::default(), view: None, in_text_panel: false, library: None, marks: None, boards: None, previews: Default::default() }
+        ToolOptionsPanel { state, choices, height: 420.0, rig: None, tiles: None, pixel_ui: Default::default(), view: None, in_text_panel: false, in_more: false, measured: Default::default(), library: None, marks: None, boards: None, previews: Default::default() }
     }
 
     /// The text fields of the options for the Text panel in the dock (`app/draw/text_panel.rs`).
@@ -221,18 +226,20 @@ impl ToolOptionsPanel {
             (u.tool.clone(), doc.get("width").and_then(|v| v.as_f64()).unwrap_or(0.0), doc.get("height").and_then(|v| v.as_f64()).unwrap_or(0.0), pixel, u.color.clone(), u.brush.clone(), ps)
         };
         let label = cx.shell.registry.get_tool(&tool).map(|t| t.label.clone()).unwrap_or_else(|| tool.clone());
+        // The bar's More dropdown is under the tool's name already.
+        let in_more = self.in_more;
         // A wide, short dock (along the bottom) gives a one-column tool the width of one column; the brush lays itself out across the rest.
         let room = egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), ui.clip_rect().height()));
         if crate::app::dock::flow::is_wide(room) && !(tool == "brush" && !pixel) {
             ui.set_max_width(crate::app::dock::flow::COLUMN_W);
         }
-        {
+        if !in_more {
             let p = ui.painter();
             let g = layout(p, &label, font(s.look, 800, 14.0), s.pal.text);
             let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), g.size().y + 2.0), Sense::hover());
             ui.painter().galley(r.min, g, Color32::PLACEHOLDER);
+            ui.add_space(8.0);
         }
-        ui.add_space(8.0);
         let mut edit: Option<BrushEdit> = None;
         // The pixel tools show their options on any layer, as today's do; the tool itself says "pick a pixel layer" when it is used.
         if pixel || matches!(tool.as_str(), "spray" | "shade" | "dither" | "jumble") {
@@ -298,7 +305,9 @@ impl ToolOptionsPanel {
         let mut two = crate::app::dock::flow::Two::new(ui, 420.0, 280.0, 300.0, 460.0);
         {
         let ui = two.left(ui);
-        if let Some(lib) = self.library.clone() {
+        if controls::is_hidden(&"brush-picker") {
+            // The bar already holds the picker.
+        } else if let Some(lib) = self.library.clone() {
             // The preview is the picker: click the stroke to choose a brush. A brush brings its own tip, so there is no second choice.
             let previews = &mut self.previews;
             let mut paint = |ui: &Ui, r: egui::Rect| preview::paint(ui, s, r, brush, color, previews, sheet);

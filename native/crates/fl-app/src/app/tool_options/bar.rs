@@ -1,13 +1,14 @@
 //! The tool bar along the top of the canvas: the tool's options in one row, right where you draw, in the order you reach for them.
 //! They are the Tool options panel's own settings (the same fields, the same setters, the same controls drawn on one line), not a second
-//! copy of them. A change in one shows in the other. When the window is too narrow, the options that do not fit wait in a More dropdown
-//! at the bar's end (`bar_fit.rs` decides which), which opens the tool's whole list. The bar never clips and never wraps to a second row.
+//! copy of them. A change in one shows in the other. The bar holds as many options as really fit, going by how wide each one draws
+//! (`bar_fit.rs`); the ones that do not fit wait in a More dropdown at the bar's end, followed by the tool's other options the bar never
+//! lists, with nothing repeated from the bar (`bar_hide.rs`). The bar never clips and never wraps to a second row.
 //! `bar_plan.rs` says which options each tool has up top; this file draws the bar and the vector drawing tools' items, and `bar_more.rs`
 //! the rest.
 
 use super::{apply_brush, fmt, preview, BrushEdit, PenPatch, ToolOptionsPanel};
 use crate::app::controls::inline::{self, ROW_H};
-use crate::app::controls::{Skin, SliderSpec};
+use crate::app::controls::{self, Skin, SliderSpec};
 use crate::app::dock::panel::PanelCx;
 use crate::app::draw::bucket::Gap;
 use crate::app::draw::commands::{merge_layer, set_draw_mode};
@@ -25,6 +26,21 @@ pub const BAR_H: f32 = ROW_H + 14.0;
 pub(super) const GAP: f32 = 20.0;
 pub(super) const TRACK: f32 = 120.0;
 pub(super) const NUMBER: f32 = 46.0;
+
+/// What the More dropdown needs from the bar's frame.
+struct MoreCx<'a> {
+    tool: &'a str,
+    w: f64,
+    h: f64,
+    grid: (f64, f64),
+    brush: &'a fl_format::types::BrushSettings,
+    color: &'a str,
+    /// The tool's whole list for the bar, and which of it is left over for the dropdown.
+    items: &'a [Item],
+    waiting: std::ops::Range<usize>,
+    /// The tool has options the bar never lists.
+    extra: bool,
+}
 
 /// What can sit in the bar. The list for a tool is in order of how much it matters, so a narrow window moves the last ones into More first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,7 +181,7 @@ pub fn hint(tool: &str, pixel: bool) -> &'static str {
     }
 }
 
-/// Roughly how much room an item wants, so the bar moves what would be cut in half into More.
+/// A guess at how much room an item wants. Only used for one that could not be measured: the bar goes by the width each item really draws.
 pub(super) fn need(item: Item) -> f32 {
     use Item::*;
     match item {
@@ -195,7 +211,7 @@ impl ToolOptionsPanel {
     /// Draws the bar's contents into `ui` (the strip the dock gives it). True when it drew; the text panel's copy has no bar.
     ///
     /// The tool's name, then its options in order of use, then the line about how it is used if there is room. What does not fit moves
-    /// into the More button at the bar's end, which opens the tool's whole list of options below it (`bar_fit.rs` decides what fits).
+    /// into the More button at the bar's end, which opens the options that did not fit, then the tool's other options (`bar_fit.rs` decides what fits).
     pub fn draw_bar(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>) -> bool {
         if self.in_text_panel {
             return false;
@@ -224,20 +240,33 @@ impl ToolOptionsPanel {
         let (line, _) = ui.allocate_exact_size(vec2(1.0, 20.0), Sense::hover());
         ui.painter().line_segment([line.center_top(), line.center_bottom()], Stroke::new(1.0, sk.pal.line_soft));
         ui.add_space(GAP * 0.6);
-        // What fits. More sits at the right end of the strip, so the options get what is left of the row without it.
+        // What fits. More sits at the right end of the strip, so the options get what is left of the row without it. Each item's width is
+        // what it really draws: learnt from the frame it was drawn in, or from a hidden trial for one that has not been in the bar yet.
         let strip = ui.max_rect();
         let items = plan(&tool, pixel);
-        let widths: Vec<f32> = items.iter().map(|i| need(*i)).collect();
         let more_w = inline::more_width(ui, sk);
-        let fit = super::bar_fit::fit(&widths, GAP, ui.available_width(), more_w + 6.0, has_extra(&tool, pixel, has_options));
+        let extra = has_extra(&tool, pixel, has_options);
+        self.measured.begin(&tool, pixel, items.len(), ui.ctx().pixels_per_point() * sk.look.metrics().fs);
+        for i in self.measured.to_try() {
+            let width = self.try_item(ui, cx, sk, items[i], i, &tool, w, h, grid, &brush, &color);
+            self.measured.set(i, width);
+        }
+        let guess: Vec<f32> = items.iter().map(|i| need(*i)).collect();
+        let widths = self.measured.widths(&guess);
+        let fit = super::bar_fit::fit(&widths, GAP, ui.available_width(), more_w + 6.0, extra);
         let mut drawn = 0;
         let mut edit: Option<BrushEdit> = None;
-        for &item in &items[..fit.shown] {
+        for (i, &item) in items[..fit.shown].iter().enumerate() {
+            let x = ui.cursor().left();
             if self.bar_item(ui, cx, sk, item, &tool, w, h, grid, &brush, &color, &mut edit) {
+                self.measured.set(i, ui.cursor().left() - x);
                 drawn += 1;
                 ui.add_space(GAP);
+            } else {
+                self.measured.set(i, 0.0);
             }
         }
+        self.measured.shown(fit.shown);
         // The hint, when nothing is waiting and there is room for a few words.
         let reserved = if fit.more { more_w + 14.0 } else { 0.0 };
         let room = ui.available_width() - reserved;
@@ -254,7 +283,8 @@ impl ToolOptionsPanel {
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::right_to_left(egui::Align::Center)));
             let open = egui::Popup::is_id_open(ui.ctx(), egui::Id::new("bar-more-pop"));
             let resp = inline::more_button(&mut child, sk, open);
-            self.bar_more_popup(&resp, cx, sk);
+            let ctx = MoreCx { tool: &tool, w, h, grid, brush: &brush, color: &color, items, waiting: super::bar_fit::waiting(items.len(), fit), extra };
+            self.bar_more_popup(&resp, cx, sk, &ctx);
         }
         if let Some(e) = edit {
             apply_brush(cx.store, e);
@@ -262,16 +292,58 @@ impl ToolOptionsPanel {
         true
     }
 
-    /// The dropdown under More: the tool's whole list of options, the same ones the Tool options panel holds.
-    fn bar_more_popup(&mut self, resp: &egui::Response, cx: &mut PanelCx<'_>, sk: Skin) {
+    /// How wide an item draws, found by drawing it out of sight (nothing is shown, and it cannot be clicked). 0 when it has nothing to show.
+    #[allow(clippy::too_many_arguments)]
+    fn try_item(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, item: Item, at: usize, tool: &str, w: f64, h: f64, grid: (f64, f64), brush: &fl_format::types::BrushSettings, color: &str) -> f32 {
+        let rect = Rect::from_min_size(ui.max_rect().min, vec2(1600.0, ROW_H));
+        let builder = egui::UiBuilder::new().id_salt(("bar-trial", at)).max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center)).invisible();
+        let mut child = ui.new_child(builder);
+        let mut sink: Option<BrushEdit> = None;
+        if self.bar_item(&mut child, cx, s, item, tool, w, h, grid, brush, color, &mut sink) {
+            child.min_rect().width()
+        } else {
+            0.0
+        }
+    }
+
+    /// The dropdown under More: the options the bar had no room for, one to a row, then the tool's other options. Nothing the bar shows.
+    fn bar_more_popup(&mut self, resp: &egui::Response, cx: &mut PanelCx<'_>, sk: Skin, m: &MoreCx) {
         let max_h = (resp.ctx.content_rect().height() - 160.0).clamp(200.0, 640.0);
         let id = egui::Id::new("bar-more-pop");
         let popup = egui::Popup::from_toggle_button_response(resp).id(id).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).align(egui::RectAlign::BOTTOM_END).width(360.0);
+        let hide = super::bar_hide::hidden_for(m.items);
         popup.show(|ui| {
             ui.set_width(360.0);
             egui::ScrollArea::vertical().max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
                 egui::Frame::NONE.inner_margin(egui::Margin::same(super::PAD as i8)).show(ui, |ui| {
-                    self.body(ui, cx, sk);
+                    let mut edit: Option<BrushEdit> = None;
+                    let mut shown = 0;
+                    for i in m.waiting.clone() {
+                        let item = m.items[i];
+                        // One that has nothing to show just now would only leave an empty row.
+                        if self.measured.get(i) == Some(0.0) {
+                            continue;
+                        }
+                        let drawn = ui.horizontal(|ui| self.bar_item(ui, cx, sk, item, m.tool, m.w, m.h, m.grid, m.brush, m.color, &mut edit)).inner;
+                        if drawn {
+                            shown += 1;
+                            ui.add_space(8.0);
+                        }
+                    }
+                    if m.extra {
+                        if shown > 0 {
+                            ui.separator();
+                            ui.add_space(4.0);
+                        }
+                        self.in_more = true;
+                        controls::hiding(&hide, || self.body(ui, cx, sk));
+                        self.in_more = false;
+                    } else if shown == 0 {
+                        controls::tip(ui, sk, "Nothing else to set for this tool right now.");
+                    }
+                    if let Some(e) = edit {
+                        apply_brush(cx.store, e);
+                    }
                 });
             });
         });

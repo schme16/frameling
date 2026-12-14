@@ -1,6 +1,6 @@
 Every tool keeps its settings in the bar along the top of the canvas, right under the menus. It starts with the tool's name, then the options in the order you reach for them. Brush opens on its picker and size. Shapes have their outline. The eraser has its reach.
 
-If the window is narrow, the options at the end of the bar move into the **More** button at the far right, so nothing is cut off. Click it to see the whole list for the tool.
+The bar shows as many options as fit the window. The ones that do not move into the **More** button at the far right, so nothing is cut off. Click it to see them, one to a row, with the tool's other settings underneath. A wider window brings more of them back onto the bar.
 
 ## Sliders
 
