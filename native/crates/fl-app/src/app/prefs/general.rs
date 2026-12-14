@@ -234,6 +234,14 @@ pub fn rows() -> Vec<GRow> {
             when: None,
         },
         GRow {
+            key: "mouseThins",
+            label: "Mouse speed thins lines",
+            hint: "With a mouse, vector lines get thinner the faster you draw, the way a pen gets thinner the lighter you press. Off, every line is as wide as its size says, so the brush and the pencil match.",
+            ctl: Switch(|p| p.mouse_thins, |p, v| p.mouse_thins = v),
+            later: None,
+            when: None,
+        },
+        GRow {
             key: "thickOutlines",
             label: "Thicker pixel outlines",
             hint: "Pixel shapes (rectangle, ellipse, line, polygon, star) get an outline thicker than one pixel. Off keeps the classic one pixel line.",

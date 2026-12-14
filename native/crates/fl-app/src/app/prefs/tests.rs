@@ -47,6 +47,7 @@ fn as_golden(p: &Prefs) -> Value {
     m.remove("toolOptionsTidied");
     m.remove("timelinePutAway");
     m.remove("toolsShareSize");
+    m.remove("mouseSpeedThins");
     // How floating windows look is kept apart from the preferences in today's app (`frameling.dock.chrome`).
     m.remove("floatChrome");
     let themes: Vec<Value> = p.custom_themes.iter().map(|t| json!({ "id": t.id, "name": t.name, "mode": t.mode.name(), "basedOn": t.based_on })).collect();
@@ -127,6 +128,8 @@ fn the_starting_colours_are_black_and_white_unless_the_preference_says_otherwise
     assert!(Prefs::default().tools_share_size, "tools share one size unless told otherwise");
     assert!(!Prefs::from_json(&json!({ "toolsShareSize": false })).tools_share_size);
     assert!(Prefs::from_json(&Prefs { tools_share_size: true, ..Prefs::default() }.to_json()).tools_share_size);
+    assert!(!Prefs::default().mouse_thins, "a mouse line is as wide as its size unless told otherwise");
+    assert!(Prefs::from_json(&Prefs { mouse_thins: true, ..Prefs::default() }.to_json()).mouse_thins);
 }
 
 #[test]

@@ -102,11 +102,14 @@ pub struct DrawSettings {
     pub record_detail: f64,
     pub record_path: bool,
     pub record_face: bool,
+    /// Vector lines drawn with a mouse get thinner the faster you go, as a pen gets thinner the lighter you press (the preference
+    /// "Mouse speed thins lines"). Off, a mouse line is as wide as its size all the way along.
+    pub mouse_thins: bool,
 }
 
 impl Default for DrawSettings {
     fn default() -> Self {
-        DrawSettings { pencil_size: 2.0, eraser_size: 16.0, pick_active_layer_only: false, hold_ms: quick::HOLD_MS_DEFAULT, pencil_clean: false, record_detail: 0.5, record_path: false, record_face: false }
+        DrawSettings { pencil_size: 2.0, eraser_size: 16.0, pick_active_layer_only: false, hold_ms: quick::HOLD_MS_DEFAULT, pencil_clean: false, record_detail: 0.5, record_path: false, record_face: false, mouse_thins: false }
     }
 }
 
@@ -841,6 +844,7 @@ impl Draw {
         let sc = SnapCx::new(cx.store.doc(), cx.store.ui().frame, &cx.store.ui().selection, cx.store.ui().active_layer_id.as_deref(), &self.snap).with_kinds(&self.kinds);
         let mut stroke = VectorStroke::new(brush, &color, dynamics, &sc);
         stroke.sheet_paper = self.media.dry.paper;
+        stroke.even = !self.settings.mouse_thins;
         // Hold to tidy: watched only where it can work (not on a merge layer, not with mirror drawing).
         let possible = !is_merge(cx.store) && self.mirror.active(cx.store).is_none();
         if t == Tool::Pencil && self.settings.pencil_clean {

@@ -2133,6 +2133,7 @@ impl App {
         for r in st.style_reqs.drain(..) {
             self.draw.cmds.borrow_mut().push(crate::app::draw::clip::ToolCmd::Style(r));
         }
+        self.draw.settings.mouse_thins = self.shell.prefs.mouse_thins;
         if st.version != self.tool_version {
             self.tool_version = st.version;
             self.draw.settings.pencil_size = st.settings.pencil_size;

@@ -8,7 +8,7 @@ Click a slider's number to type an exact value (Enter keeps it, Escape cancels).
 
 ## One size for every tool
 
-Every tool with a size shares it. Make the brush bigger and the pencil, the eraser and the rest are that big too, whether you use the slider, a typed number, the **[** and **]** keys or the wheel. A tool that can't go that big just goes as far as it can. Picking a brush preset keeps the preset's own size, and the other tools keep theirs until you change it. If you'd rather each tool kept its own size, turn off **Tools share one size** in Preferences.
+Every tool with a size shares it. Make the brush bigger and the pencil, the eraser and the rest are that big too, whether you use the slider, a typed number, the **[** and **]** keys or the wheel. A tool that can't go that big just goes as far as it can. Picking a brush preset keeps the preset's own size, and the other tools keep theirs until you change it. With a mouse, a line is as wide as its size all the way along, so the brush and the pencil match. Turn on **Mouse speed thins lines** in Preferences if you like quick strokes to come out thinner. If you'd rather each tool kept its own size, turn off **Tools share one size** in Preferences.
 
 ## The Tool options panel
 

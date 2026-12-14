@@ -92,6 +92,9 @@ pub struct VectorStroke {
     pub line_seed: f64,
     /// The sheet's paper, for a dry tip that keeps none of its own.
     pub sheet_paper: fl_dab::paper::PaperKind,
+    /// A line from a mouse keeps the widths it was drawn with (an even line as wide as its size), rather than having them made up from
+    /// how fast it went. A pen's widths are always kept.
+    pub even: bool,
     /// Hold to tidy: watches for the pen staying still at the end of the line.
     pub hold: Option<super::quick::QuickHold>,
     /// The pencil's Clean line: the line's width, when the hand's path is to become a few smooth curves of an even width (`clean_line.rs`).
@@ -141,7 +144,7 @@ pub fn norm(v: Value) -> Value {
 impl VectorStroke {
     /// `brush` is the brush with the dynamics' thinning already in it (what `vectorDynamics` hands back as `.brush`).
     pub fn new(brush: BrushSettings, color: &str, dynamics: VectorDynamics, sc: &SnapCx) -> VectorStroke {
-        VectorStroke { points: Vec::new(), strengths: Vec::new(), from_pen: false, brush, color: color.to_string(), dynamics, snap: EndSnap::new(sc), tooth_seed: (rand_seed() % 1000) as u32, line_seed: 1.0 + (rand_seed() % (1 << 30)) as f64, sheet_paper: fl_dab::paper::PaperKind::Medium, hold: None, clean: None, grown: Default::default(), copies: Default::default(), last_line: Default::default(), held: Default::default(), flat: Default::default(), stamps: Default::default(), stamp_flat: Default::default(), bristles: Default::default(), bristle_flat: Default::default() }
+        VectorStroke { points: Vec::new(), strengths: Vec::new(), from_pen: false, brush, color: color.to_string(), dynamics, snap: EndSnap::new(sc), tooth_seed: (rand_seed() % 1000) as u32, line_seed: 1.0 + (rand_seed() % (1 << 30)) as f64, sheet_paper: fl_dab::paper::PaperKind::Medium, even: false, hold: None, clean: None, grown: Default::default(), copies: Default::default(), last_line: Default::default(), held: Default::default(), flat: Default::default(), stamps: Default::default(), stamp_flat: Default::default(), bristles: Default::default(), bristle_flat: Default::default() }
     }
 
     fn point(&mut self, e: &ToolPointer) -> Point {
@@ -261,7 +264,7 @@ impl VectorStroke {
             }
         }
         let mut o = vec![("id", Value::String(id)), ("type", "stroke".into()), ("points", Value::Array(points)), ("brush", brush)];
-        if self.from_pen {
+        if self.from_pen || self.even {
             o.push(("realPressure", json!(true)));
         }
         if let Some(t) = self.brush.tip.as_ref().filter(|_| fl_geom::tip::is_dry(&self.brush)) {

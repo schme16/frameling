@@ -187,6 +187,8 @@ fn the_tools_make_the_same_steps_as_todays() {
             format!("{p}{}", c.get())
         })));
         let mut run = Run::new(&sc["doc"]);
+        // Today's app made up a mouse line's widths from its speed: the scenes were recorded that way.
+        run.draw.settings.mouse_thins = true;
         // The pen's closed shapes are filled with the old fill box; its open lines were always the stroke box, which is colour A now too.
         run.pen_closed = name.starts_with("pen-") && !matches!(name, "pen-open-line" | "pen-double-click-and-last-point");
         for (i, a) in sc["actions"].as_array().unwrap().iter().enumerate() {
@@ -2159,4 +2161,29 @@ fn drawing_on_a_page_with_no_layers_makes_the_layer_first() {
     let mut run = Run::new(&doc);
     run.stroke("eyedropper", &[mouse(10.0, 10.0), mouse(12.0, 10.0)], 1.0, false);
     assert!(list(run.store.doc(), "layers").is_empty());
+}
+
+/// A mouse line is as wide as its size with the brush and the pencil alike: the speed no longer makes up widths for it (the brush
+/// thinned a quick size 4 line to under 2 pixels). The preference "Mouse speed thins lines" brings the old way back.
+#[test]
+fn a_mouse_line_is_as_wide_as_its_size_with_the_brush_and_the_pencil() {
+    let width = |tool: &str, n: f64, thins: bool| {
+        let mut run = Run::new(&blank_doc());
+        run.draw.settings.pencil_size = n;
+        run.draw.settings.mouse_thins = thins;
+        run.store.set_ui_with(|u| u.brush.size = n);
+        let pts: Vec<ToolPointer> = (0..=40).map(|i| mouse(100.0 + i as f64 * 5.0, 200.0)).collect();
+        run.stroke(tool, &pts, 1.0, false);
+        let sh = active_shapes(run.store_ref()).last().cloned().unwrap();
+        let st: fl_format::types::StrokeShape = serde_json::from_value(sh).unwrap();
+        let ys: Vec<f64> = fl_geom::outline::stroke_outline(&st).iter().filter(|q| (q[0] - 200.0).abs() < 3.0).map(|q| q[1]).collect();
+        ys.iter().cloned().fold(f64::MIN, f64::max) - ys.iter().cloned().fold(f64::MAX, f64::min)
+    };
+    for n in [4.0, 10.0] {
+        for tool in ["brush", "pencil"] {
+            let w = width(tool, n, false);
+            assert!((w - n).abs() < 0.5, "{tool} at {n}: {w}");
+        }
+    }
+    assert!(width("brush", 4.0, true) < 3.0, "with the preference on, a quick mouse line thins as before");
 }
