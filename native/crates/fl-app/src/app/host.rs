@@ -1783,15 +1783,20 @@ impl App {
         if let Some(id) = picked {
             self.wheel_pick(&id);
         }
-        if self.wheel.ring.active() {
+        let (pal, look, calm) = (self.shell.palette().clone(), self.shell.look(), self.shell.prefs.reduce_motion);
+        let pointer = self.wheel.pointer(egui_pointer);
+        // Up, or just gone and melting away (not with Reduce motion on: it goes at once).
+        let scene = paint::Scene::up(&self.wheel.ring, pointer, now).or_else(|| self.wheel.bye.as_ref().filter(|_| !calm).and_then(|b| paint::Scene::leaving(b, now)));
+        if let Some(scene) = scene {
             let tool = self.store.borrow().ui().tool.clone();
             let chips: Vec<Option<paint::Chip>> = (0..crate::app::wheel::ring::SLOTS).map(|s| self.wheel.prefs.id(kind, s).and_then(|id| self.wheel_chip(id, &tool, kind))).collect();
             let in_hand = self.wheel_chip(&format!("tools.{tool}"), &tool, kind);
-            let pointer = self.wheel.pointer(egui_pointer);
-            let (pal, look, calm) = (self.shell.palette().clone(), self.shell.look(), self.shell.prefs.reduce_motion);
             let skin = paint::Skin { pal: &pal, look, calm, now };
-            paint::paint(ctx, &self.wheel.ring, pointer, &chips, in_hand.as_ref(), self.shell.icons_mut(), &skin);
-            ctx.request_repaint();
+            paint::paint(ctx, &scene, &chips, in_hand.as_ref(), self.shell.icons_mut(), &skin);
+            // While it is up it follows the pen, which egui does not hear about; once it is going it only repaints while it moves.
+            if scene.gone.is_none() {
+                ctx.request_repaint();
+            }
         }
     }
 

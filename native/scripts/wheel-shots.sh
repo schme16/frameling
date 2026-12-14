@@ -2,7 +2,7 @@
 # The tool wheel in the native app, on a hidden X display (never the desktop): a picture of it open with the pointer heading for a place,
 # or a short H.264 clip of it opening and a tool being picked. One theme a run. BIN= picks the build.
 #
-#   native/scripts/wheel-shots.sh <still|clip> <dark|light> <out.png|out.mp4>
+#   native/scripts/wheel-shots.sh <still|pick|clip> <dark|light> <out.png|out.mp4>
 # Env: DOC (a .frameling to open), HOVER="dx dy" (where the pointer flicks, in pixels from where it opened), CALM=1 (Reduce motion on).
 set -u
 mode=${1:-still}; theme=${2:-dark}; out=${3:-wheel-$theme.png}
@@ -39,7 +39,12 @@ if [ "$mode" = clip ]; then sleep 0.9; else sleep 0.7; fi
 # The flick: a few small steps toward the place.
 for i in 1 2 3 4 5 6; do xdotool mousemove $((CX + HX * i / 6)) $((CY + HY * i / 6)); sleep 0.03; done
 sleep 0.7
-if [ "$mode" = still ]; then
+if [ "$mode" = pick ]; then
+  # Let go: the picked one melts into the accent colour. PICK_WAIT is how long after the let-go the picture is taken.
+  xdotool keyup grave; sleep ${PICK_WAIT:-0.3}
+  import -window root "$work/full.png"
+  convert "$work/full.png" -crop 640x600+$((CX - 320))+$((CY - 300)) +repage "$out"
+elif [ "$mode" = still ]; then
   import -window root "$work/full.png"
   xdotool keyup grave; sleep 0.3
   convert "$work/full.png" -crop 640x600+$((CX - 320))+$((CY - 300)) +repage "$out"

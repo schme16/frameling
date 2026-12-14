@@ -5,13 +5,14 @@
 //!
 //! - `ring.rs`: which place a movement picks, where the chips sit, and the hold, flick, tap and aim rules (pure, tested).
 //! - `places.rs`: what can sit on the wheel, the usual twelve, and `wheel.json`.
-//! - `paint.rs`: the picture.
+//! - `paint.rs`: the picture. `wiggle.rs`: the wiggled circles it is made of (pure shape maths, tested).
 //! - this file: reads the frame's pen samples, runs the ring, and says which place was picked. The window does what a pick means by
 //!   running its command (`host.rs`).
 
 pub mod paint;
 pub mod places;
 pub mod ring;
+pub mod wiggle;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -53,11 +54,22 @@ pub struct Wheel {
     last_pos: Option<Pos2>,
     /// The ring went away in the frame just run, so what the let-go did is not the page's either.
     just_closed: bool,
+    /// How the ring last went away, so its picture can finish (the picked one settling into the accent colour) after the ring is gone.
+    pub bye: Option<Bye>,
+}
+
+/// A ring that has just gone: where it was, which opening it was, which place was picked (None if it was put away), and when.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Bye {
+    pub centre: Pos2,
+    pub since: f64,
+    pub picked: Option<usize>,
+    pub at: f64,
 }
 
 impl Wheel {
     pub fn new(prefs: Prefs) -> Wheel {
-        Wheel { ring: Ring::default(), prefs, kind: Kind::Vector, ask: Rc::new(Cell::new(false)), touching: false, barrel: false, last_pos: None, just_closed: false }
+        Wheel { ring: Ring::default(), prefs, kind: Kind::Vector, ask: Rc::new(Cell::new(false)), touching: false, barrel: false, last_pos: None, just_closed: false, bye: None }
     }
 
     /// Up, or went away this frame: the pen's presses are not the page's (a stroke is never started by a click on the wheel).
@@ -88,8 +100,14 @@ impl Wheel {
         let may_open = pointer.filter(|p| !self.touching && f.view.contains(*p) && (f.open_ok)(*p));
         let ask = self.ask.replace(false) && !f.key;
         let input = Input { key: f.key, barrel: self.barrel, ask, pointer, tip_pressed: pressed, tip_released: released, escape: f.escape, now: f.now, may_open, view: f.view };
+        let was = self.ring.centre().zip(self.ring.since());
         let done = self.ring.update(&input);
         self.just_closed = done != Done::Nothing;
+        if self.ring.active() {
+            self.bye = None;
+        } else if let (Some((centre, since)), true) = (was, done != Done::Nothing) {
+            self.bye = Some(Bye { centre, since, picked: if let Done::Picked(s) = done { Some(s) } else { None }, at: f.now });
+        }
         match done {
             Done::Picked(slot) => self.prefs.id(self.kind, slot).map(str::to_owned),
             _ => None,
@@ -230,5 +248,26 @@ mod tests {
         w.update(&frame(&[sample(500.0, 350.0, false, 0)], true, 0, 1.0, &ok));
         w.update(&frame(&[sample(560.0, 350.0, false, 0)], true, 0, 1.3, &ok));
         assert_eq!(w.update(&frame(&[sample(560.0, 350.0, false, 0)], false, 0, 1.4, &ok)), None);
+    }
+
+    #[test]
+    fn a_pick_leaves_a_goodbye_for_the_picture_and_a_new_opening_clears_it() {
+        let mut w = Wheel::new(Prefs::default());
+        let ok = |_: Pos2| true;
+        w.update(&frame(&[sample(500.0, 350.0, false, 0)], true, 0, 1.0, &ok));
+        assert!(w.bye.is_none());
+        w.update(&frame(&[sample(560.0, 352.0, false, 0)], true, 0, 1.4, &ok));
+        w.update(&frame(&[sample(560.0, 352.0, false, 0)], false, 0, 1.5, &ok));
+        let b = w.bye.expect("it went");
+        assert_eq!((b.picked, b.since, b.at), (Some(3), 1.0, 1.5));
+        assert_eq!(b.centre, Pos2::new(500.0, 350.0));
+        // Put away with Esc: gone, with nothing picked.
+        w.update(&frame(&[sample(500.0, 350.0, false, 0)], true, 0, 3.0, &ok));
+        assert!(w.bye.is_none(), "open again");
+        let held = [sample(500.0, 350.0, false, 0)];
+        let mut f = frame(&held, true, 0, 3.1, &ok);
+        f.escape = true;
+        w.update(&f);
+        assert_eq!(w.bye.map(|b| b.picked), Some(None));
     }
 }

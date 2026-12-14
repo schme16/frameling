@@ -115,6 +115,11 @@ impl Ring {
         self.open.map(|o| (now - o.since).max(0.0))
     }
 
+    /// When it opened (the clock `Input::now` is on), to tell one opening from the next.
+    pub fn since(&self) -> Option<f64> {
+        self.open.map(|o| o.since)
+    }
+
     /// Where it is drawn, and whether it was left open for a click.
     pub fn centre(&self) -> Option<Pos2> {
         self.open.map(|o| o.centre)
