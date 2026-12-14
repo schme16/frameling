@@ -64,6 +64,18 @@ pub fn outline(out: &mut Vec<Pos2>, centre: Pos2, r: f32, w: Wig, t: f32, n: usi
     }));
 }
 
+/// A rim that is `k` of the way from one wiggle (`from`, at depth `ft`, radius `fr`) to another (`to`, depth `tt`, radius `tr`): the radius
+/// at each angle is blended, so a place's circle can grow into the middle one as it lands on it. 0 is the first exactly, 1 the second.
+#[allow(clippy::too_many_arguments)]
+pub fn outline_blend(out: &mut Vec<Pos2>, centre: Pos2, from: (f32, Wig, f32), to: (f32, Wig, f32), k: f32, n: usize) {
+    out.clear();
+    out.extend((0..n).map(|i| {
+        let a = i as f32 / n as f32 * std::f32::consts::TAU;
+        let (r0, r1) = (radius_at(a, from.0, from.1, from.2), radius_at(a, to.0, to.1, to.2));
+        centre + Vec2::new(a.sin(), -a.cos()) * (r0 + (r1 - r0) * k)
+    }));
+}
+
 /// Fills the shape whose rim is `pts` and which can be seen from `centre` all the way round, soft at the edge (a half-point feather,
 /// as egui does for its own shapes). egui's own polygon fill assumes a shape that never dents, which a wiggle does.
 pub fn fill(p: &Painter, centre: Pos2, pts: &[Pos2], colour: Color32) {
@@ -103,6 +115,19 @@ pub fn rim(p: &Painter, pts: &[Pos2], stroke: Stroke) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_blended_rim_is_the_first_at_nought_and_the_second_at_one() {
+        let c = Pos2::new(10.0, 20.0);
+        let (a, b) = ((31.0, TOOL.turned(0.9), 1.0), (44.0, MIDDLE, 1.0));
+        let (mut x, mut y, mut z) = (Vec::new(), Vec::new(), Vec::new());
+        outline(&mut x, c, 31.0, TOOL.turned(0.9), 1.0, 64);
+        outline_blend(&mut y, c, a, b, 0.0, 64);
+        assert_eq!(x, y);
+        outline(&mut x, c, 44.0, MIDDLE, 1.0, 64);
+        outline_blend(&mut z, c, a, b, 1.0, 64);
+        assert!(x.iter().zip(&z).all(|(p, q)| (*p - *q).length() < 1e-3));
+    }
 
     fn close(a: f32, b: f32) -> bool {
         (a - b).abs() < 1e-4
