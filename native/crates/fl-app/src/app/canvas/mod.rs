@@ -1103,6 +1103,20 @@ impl CanvasView {
             self.live_key = None;
             let map = |d: (f64, f64)| self.doc_to_window(d, rect);
             self.dab_overlay.paint(ui.painter(), &s, &map);
+            // Tile mode: the copies round the tile show the same stroke as it goes down (the page under them leaves the drawing out
+            // while its pixels are being replaced, so without this they would go blank until the lift).
+            if let Some(alpha) = self.settings.tile_copy_alpha {
+                for (off, flip, clip) in tile_copy_places(store.doc()) {
+                    let place = |d: (f64, f64)| {
+                        let x = if flip.0 { clip.0 - d.0 } else { d.0 };
+                        let y = if flip.1 { clip.1 - d.1 } else { d.1 };
+                        self.doc_to_window((x + off.0, y + off.1), rect)
+                    };
+                    let (a, b) = (self.doc_to_window(off, rect), self.doc_to_window((off.0 + clip.0, off.1 + clip.1), rect));
+                    let painter = ui.painter().with_clip_rect(egui::Rect::from_two_pos(a, b).intersect(rect));
+                    self.dab_overlay.paint_faded(&painter, &s, &place, alpha as f32);
+                }
+            }
             drop(s);
             // The parts of the stroke on other boards, each moved over to its own board.
             while self.extra_overlays.len() < self.extras.len() {
@@ -1349,6 +1363,22 @@ pub fn page_of_art(lens: Option<&fl_doc::symbols::Mat>, a: (f64, f64)) -> (f64, 
 
 /// Puts a tile map's cells, as a tile tool has them so far, in a copy of the document: in the drawing the layer shows at `frame`, or in a new one
 /// (with a cel to show it) when the layer has none there yet.
+/// Where the copies of the open tile sit round it in tile mode: each one's offset in document pixels, whether it is flipped across and
+/// down, and the page size (what a copy is clipped to and flipped within). Copies showing another board are left out.
+fn tile_copy_places(doc: &serde_json::Value) -> Vec<((f64, f64), (bool, bool), (f64, f64))> {
+    let size = |k: &str| doc.get(k).and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+    let (w, h) = (size("width"), size("height"));
+    let layout = fl_doc::tiles::slots::layout_of(doc);
+    fl_doc::tiles::slots::NUMBERS
+        .iter()
+        .filter_map(|&n| {
+            let (i, j) = fl_doc::tiles::slots::offset(n)?;
+            let slot = &layout[n as usize - 1];
+            slot.board.is_none().then_some(((i as f64 * w, j as f64 * h), (slot.flip_x, slot.flip_y), (w, h)))
+        })
+        .collect()
+}
+
 fn live_cells(doc: &mut serde_json::Value, layer_id: &str, drawing_id: Option<&str>, frame: f64, columns: i64, rows: i64, cells: &[u32]) {
     use serde_json::json;
     let cells_v = serde_json::Value::Array(cells.iter().map(|c| json!(c)).collect());
@@ -1367,5 +1397,21 @@ fn live_cells(doc: &mut serde_json::Value, layer_id: &str, drawing_id: Option<&s
             cs.push(json!({"id": "live-cel", "start": frame, "length": 1, "drawingId": id}));
             cs.sort_by(|a, b| a["start"].as_f64().partial_cmp(&b["start"].as_f64()).unwrap_or(std::cmp::Ordering::Equal));
         }
+    }
+}
+
+#[cfg(test)]
+mod tile_copy_tests {
+    // While a pixel is being replaced in tile mode the live stroke is drawn into every copy of the open tile, one page along in each way.
+    #[test]
+    fn every_copy_of_the_open_tile_gets_the_live_stroke() {
+        let doc = serde_json::json!({"width": 10, "height": 8, "layers": [], "drawings": {}});
+        let places = super::tile_copy_places(&doc);
+        assert_eq!(places.len(), 8, "the eight copies round the middle");
+        assert!(places.iter().all(|(_, flip, size)| *flip == (false, false) && *size == (10.0, 8.0)));
+        for want in [(-10.0, -8.0), (0.0, -8.0), (10.0, 8.0), (-10.0, 0.0)] {
+            assert!(places.iter().any(|(o, _, _)| *o == want), "a copy at {want:?}");
+        }
+        assert!(!places.iter().any(|(o, _, _)| *o == (0.0, 0.0)), "the middle is the tile itself");
     }
 }
