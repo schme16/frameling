@@ -514,3 +514,4 @@ fn a_press_that_says_zero_and_a_move_right_after_that_still_says_zero_are_both_t
     let outs: Vec<Out> = [pen_event(Kind::Down, 0.0, 1000.0), pen_event(Kind::Move, 0.0, 1000.0 + SETTLE_MS + 5.0)].iter().flat_map(|e| s.event(e, &cx)).collect();
     assert!((told(&outs)[1] - 0.5).abs() < 1e-9);
 }
+

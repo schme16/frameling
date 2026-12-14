@@ -311,13 +311,16 @@ impl PenInput {
         let mut pen = self.queue.take();
         let path = egui_in::pointer_path(events);
         let status = self.status.get();
-        let pen_in_play = status.active || pen.iter().any(|s| s.source.is_pen() && s.in_range);
+        // A pen in range now, or one seen a moment ago (its hover samples come in bursts). The listener's own "active" is only a hint:
+        // it is cleared by a mouse moving, so a mouse that clicks without moving found every click thrown away as the pen's copy.
+        let here = pen.iter().any(|s| s.source.is_pen() && s.in_range);
         self.pen_now = now;
-        if pen_in_play {
+        if here || (status.active && self.pen_seen_at.is_none() && !pen.is_empty()) {
             self.pen_seen_at = Some(now);
         } else if pen.iter().any(|s| s.source.is_pen() && !s.in_range) {
             self.pen_seen_at = None;
         }
+        let pen_in_play = here || pen_near_at(self.pen_seen_at, now);
         for s in &pen {
             let ms = s.arrived * 1000.0;
             if s.in_range {
