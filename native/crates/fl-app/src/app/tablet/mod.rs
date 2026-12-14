@@ -29,6 +29,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("tools.zoom", "Zoom tool"),
     ("tools.jumble", "Jumble"),
     ("view.toolWheel", "Tool wheel (opens, then tap a place)"),
+    ("view.colourWheel", "Colour wheel (opens, then tap a colour)"),
     ("pixel.sizeUp", "Bigger brush"),
     ("pixel.sizeDown", "Smaller brush"),
     ("view.zoomIn", "Zoom in"),

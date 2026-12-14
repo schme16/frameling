@@ -348,6 +348,8 @@ impl PalettePanel {
                         if resp.drag_started() {
                             self.drag = Some(i);
                         }
+                        // Carried to the page, it opens the colour wheel to be pinned on a place.
+                        crate::app::wheel::edit::source(&resp, || crate::app::wheel::edit::Payload::Colour(c.clone()));
                         if resp.clicked() {
                             acts.push(Act::Pick(c.clone()));
                         }

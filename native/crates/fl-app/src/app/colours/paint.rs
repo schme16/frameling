@@ -75,7 +75,11 @@ pub fn wells(ui: &mut Ui, s: Skin, stack: Rect, a: Option<&str>, b: Option<&str>
         let is_a = which == c::WELL_A;
         let front = is_a == a_front;
         let colour = if is_a { a } else { b };
-        let resp = ui.interact(r, Id::unique(("well", which)), Sense::click()).hand();
+        let resp = ui.interact(r, Id::unique(("well", which)), Sense::click_and_drag()).hand();
+        // A box carried to the page opens the colour wheel to be pinned on a place.
+        if let Some(c) = colour {
+            crate::app::wheel::edit::source(&resp, || crate::app::wheel::edit::Payload::Colour(c.to_string()));
+        }
         if resp.clicked() {
             acts.push(Act::Well(if is_a { c::WELL_A } else { c::WELL_B }));
         }
@@ -336,7 +340,9 @@ pub fn swatch_grid(ui: &mut Ui, s: Skin, swatches: &[Value], colour: &str, has: 
             let sw = &swatches[i];
             let (hex, name, id) = (sw.get("color").and_then(Value::as_str).unwrap_or("#000000"), sw.get("name").and_then(Value::as_str).unwrap_or(""), sw.get("id").and_then(Value::as_str).unwrap_or(""));
             let on = hex.eq_ignore_ascii_case(colour);
-            let resp = ui.interact(r, Id::unique(("swatch", id)), Sense::click()).hand();
+            let resp = ui.interact(r, Id::unique(("swatch", id)), Sense::click_and_drag()).hand();
+            // Carried to the page, it opens the colour wheel to be pinned on a place.
+            crate::app::wheel::edit::source(&resp, || crate::app::wheel::edit::Payload::Colour(hex.to_string()));
             let rr = if resp.hovered() { Rect::from_center_size(r.center(), r.size() * 1.12) } else { r };
             chip_box(ui.painter(), s, rr, hex, on);
             if resp.clicked() {
@@ -373,7 +379,8 @@ pub fn recent_grid(ui: &mut Ui, s: Skin, recent: &[String], colour: &str, acts: 
     for (i, hex) in recent.iter().enumerate() {
         let r = Rect::from_min_size(area.min + vec2((i % per) as f32 * (SW + SW_GAP), (i / per) as f32 * (SW + SW_GAP)), vec2(SW, SW));
         let on = hex.eq_ignore_ascii_case(colour);
-        let resp = ui.interact(r, Id::unique(("recent", i)), Sense::click()).hand();
+        let resp = ui.interact(r, Id::unique(("recent", i)), Sense::click_and_drag()).hand();
+        crate::app::wheel::edit::source(&resp, || crate::app::wheel::edit::Payload::Colour(hex.clone()));
         let rr = if resp.hovered() { Rect::from_center_size(r.center(), r.size() * 1.12) } else { r };
         chip_box(ui.painter(), s, rr, hex, on);
         if resp.clicked() {

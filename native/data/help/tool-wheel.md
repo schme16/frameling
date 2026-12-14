@@ -4,7 +4,7 @@ Swap tools without going anywhere. Hold the **backtick** key (the one under Esc,
 
 **Tap.** Tap the key quickly without moving and the ring stays open. Aim at a place and click it. Press **Esc**, or click the middle, to put it away.
 
-It opens where your pointer is, but never over a panel, and never while you're in the middle of a stroke. The middle fades in, then the places fan out from it, all in a flash. When you pick one, the others fan back in and the one you picked slides over the middle and becomes the tool in hand. Esc fans everything back in with nothing picked. With **Reduce motion** on, the ring just appears and goes, and nothing fans, flies, wiggles or fades.
+It opens where your pointer is, but never over a panel, and never in the middle of a stroke. The places fan out from the middle, and when you pick one the others fan back in and yours slides over the middle to become the tool in hand. With **Reduce motion** on, the ring just appears and goes.
 
 ## What's on it
 
@@ -25,4 +25,8 @@ A tablet's own buttons and dials can open it too. In **Your tablet's buttons and
 
 In **Preferences > Pen and tablet**, under **Tool wheel**, pick what goes in each place for vector layers and for pixel layers. Any tool for that kind of layer can go there, or Undo, Redo, Swap colours, Fit the page, Zoom to 100% and Play. Leave a place empty if you like. **Put the usual twelve back** undoes your changes.
 
+**Drag a tool onto a place.** Drag a tool from the tool bar toward the page and the wheel opens in the middle. Drop the tool on a place and it stays there for good. Right-click a place on an open ring to empty it.
+
 You can also run **Tool wheel** from the command palette (Ctrl+K) to open the ring and click a place.
+
+Colours have a [colour wheel](help:colour-wheel) of their own.

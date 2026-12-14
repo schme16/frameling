@@ -10,6 +10,8 @@
 //! - this file: reads the frame's pen samples, runs the ring, and says which place was picked. The window does what a pick means by
 //!   running its command (`host.rs`).
 
+pub mod colours;
+pub mod edit;
 pub mod motion;
 pub mod paint;
 pub mod places;
@@ -95,6 +97,16 @@ impl Wheel {
     /// Runs a frame. Gives the id of the place picked, if one was.
     pub fn update(&mut self, f: &Frame) -> Option<String> {
         self.kind = f.kind;
+        let in_hand = place_of_tool(&self.prefs, f.kind, f.tool);
+        match self.update_slot(f, in_hand) {
+            Done::Picked(slot) => self.prefs.id(self.kind, slot).map(str::to_owned),
+            _ => None,
+        }
+    }
+
+    /// Runs a frame and says what it did, in places (`colours.rs` is a wheel of colours: its places are not in the prefs). `in_hand` is
+    /// the place that starts out chosen.
+    pub fn update_slot(&mut self, f: &Frame, in_hand: Option<usize>) -> Done {
         let (mut pressed, mut released) = (false, false);
         for s in f.samples {
             let down = s.touching && s.in_range;
@@ -114,7 +126,7 @@ impl Wheel {
         // A stroke going (the tip is down) is never interrupted.
         let may_open = pointer.filter(|p| !self.touching && f.view.contains(*p) && (f.open_ok)(*p));
         let ask = self.ask.replace(false) && !f.key;
-        let input = Input { key: f.key, barrel: self.barrel, ask, pointer, tip_pressed: pressed, tip_released: released, escape: f.escape, now: f.now, may_open, view: f.view, in_hand: place_of_tool(&self.prefs, f.kind, f.tool) };
+        let input = Input { key: f.key, barrel: self.barrel, ask, pointer, tip_pressed: pressed, tip_released: released, escape: f.escape, now: f.now, may_open, view: f.view, in_hand };
         let was = self.ring.centre().zip(self.ring.since());
         let done = self.ring.update(&input);
         self.just_closed = done != Done::Nothing;
@@ -123,10 +135,7 @@ impl Wheel {
         } else if let (Some((centre, since)), true) = (was, done != Done::Nothing) {
             self.bye = Some(Bye { centre, since, picked: if let Done::Picked(s) = done { Some(s) } else { None }, at: f.now });
         }
-        match done {
-            Done::Picked(slot) => self.prefs.id(self.kind, slot).map(str::to_owned),
-            _ => None,
-        }
+        done
     }
 
     pub fn pointer(&self, egui_pointer: Option<Pos2>) -> Option<Pos2> {

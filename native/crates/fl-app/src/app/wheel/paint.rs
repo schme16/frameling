@@ -44,6 +44,10 @@ pub struct Chip {
     pub on: bool,
     /// It is a tool (so picking it puts it in hand), not a quick action.
     pub tool: bool,
+    /// A place on the colour wheel: this colour fills the circle (and the middle one) in place of a little picture and a name.
+    pub swatch: Option<Color32>,
+    /// For the middle one on the colour wheel: colour B, a small dot beside colour A.
+    pub partner: Option<Color32>,
 }
 
 /// How to draw this frame.
@@ -55,10 +59,12 @@ pub struct Skin<'a> {
     pub now: f64,
     /// How many times slower to run the motion (1 normally; a debug build can slow it to be filmed, see `slow_motion`).
     pub slow: f64,
+    /// Which wheel this is (it keeps its own layer and its own wiggles): `"tool wheel"` or `"colour wheel"`.
+    pub scope: &'static str,
 }
 
 /// What there is to draw: the ring up, or the ring just gone and fanning back in.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Scene {
     pub centre: Pos2,
     /// Which opening it is (the clock time it opened), so each opening starts its animations afresh.
@@ -71,18 +77,20 @@ pub struct Scene {
     pub sticky: bool,
     /// After a pick: how long ago it went and which place it took. `None` while the ring is up.
     pub gone: Option<(f64, Option<usize>)>,
+    /// What to say under the ring in place of the usual line (the drop ring says what dropping will do).
+    pub words: Option<String>,
 }
 
 impl Scene {
     /// The ring as it is while up.
     pub fn up(ring: &Ring, pointer: Option<Pos2>, now: f64) -> Option<Scene> {
-        Some(Scene { centre: ring.centre()?, since: ring.since()?, age: ring.age(now)?, slot: ring.pointing(pointer), aim: ring.aim(pointer), sticky: ring.sticky(), gone: None })
+        Some(Scene { centre: ring.centre()?, since: ring.since()?, age: ring.age(now)?, slot: ring.pointing(pointer), aim: ring.aim(pointer), sticky: ring.sticky(), gone: None, words: None })
     }
 
     /// The ring as it fans back in after it went, or `None` once it is gone (the caller skips it with Reduce motion on).
     pub fn leaving(bye: &super::Bye, now: f64, slow: f64) -> Option<Scene> {
         let gone = now - bye.at;
-        (0.0..motion::CLOSE_FOR * slow).contains(&gone).then_some(Scene { centre: bye.centre, since: bye.since, age: (bye.at - bye.since).max(0.0), slot: bye.picked, aim: None, sticky: false, gone: Some((gone, bye.picked)) })
+        (0.0..motion::CLOSE_FOR * slow).contains(&gone).then_some(Scene { centre: bye.centre, since: bye.since, age: (bye.at - bye.since).max(0.0), slot: bye.picked, aim: None, sticky: false, gone: Some((gone, bye.picked)), words: None })
     }
 }
 
@@ -155,6 +163,14 @@ fn fit(p: &egui::Painter, text: &str, font: &egui::FontId, room: f32) -> String 
     text.chars().take(1).collect()
 }
 
+/// `c` laid over `bg`, so a see-through colour reads as it will on the page.
+pub fn over(bg: Color32, c: Color32) -> Color32 {
+    let a = c.a() as f32 / 255.0;
+    // A Color32 is already multiplied by its alpha.
+    let mix = |f: u8, b: u8| (f as f32 + b as f32 * (1.0 - a)).round().min(255.0) as u8;
+    Color32::from_rgb(mix(c.r(), bg.r()), mix(c.g(), bg.g()), mix(c.b(), bg.b()))
+}
+
 fn soft(d: &Drop, a: f32) -> Drop {
     Drop { color: fade(d.color, a), ..*d }
 }
@@ -174,7 +190,7 @@ pub fn paint(ctx: &Context, sc: &Scene, chips: &[Option<Chip>], in_hand: Option<
     let age = if lk.calm { 60.0 } else { sc.age / slow };
     let gone = sc.gone.map(|(g, _)| g / slow);
     let mut moving = age < motion::open_total() + 0.02 || sc.gone.is_some();
-    let p = ctx.layer_painter(LayerId::new(Order::Foreground, Id::NULL.with("tool wheel")));
+    let p = ctx.layer_painter(LayerId::new(Order::Foreground, Id::NULL.with(lk.scope)));
     let slot = sc.slot.filter(|s| chips.get(*s).is_some_and(Option::is_some));
     let small = font(lk.look, 600, 10.5);
     let tiny = font(lk.look, 600, 9.5);
@@ -192,7 +208,7 @@ pub fn paint(ctx: &Context, sc: &Scene, chips: &[Option<Chip>], in_hand: Option<
     };
 
     // Where each place is in its wiggle and its fade, moved on by the time since the last frame.
-    let key = Id::NULL.with("tool wheel anims");
+    let key = Id::NULL.with((lk.scope, "anims"));
     let mut an = ctx.data_mut(|d| d.get_temp::<Anims>(key)).filter(|a| a.since == sc.since).unwrap_or_else(|| Anims { since: sc.since, t: lk.now, hover: std::array::from_fn(|s| (slot == Some(s)) as u8 as f32), on: std::array::from_fn(|s| chips.get(s).and_then(Option::as_ref).is_some_and(|c| c.on) as u8 as f32) });
     let dt = ((lk.now - an.t).clamp(0.0, 0.1) / slow) as f32;
     an.t = lk.now;
@@ -293,11 +309,15 @@ pub fn paint(ctx: &Context, sc: &Scene, chips: &[Option<Chip>], in_hand: Option<
             rad += (MIDDLE_R - rad) * k;
         }
         let scale = rad / TOOL_R;
-        let fill = pal.panel.lerp_to_gamma(tone, 0.16).lerp_to_gamma(pal.raised, 0.6 * h).lerp_to_gamma(pal.accent, o);
+        // A colour is its own fill (laid over the panel, in case it is see-through) and shows it is the one in hand by its rim.
+        let fill = match chip.swatch {
+            Some(col) => over(pal.panel, col),
+            None => pal.panel.lerp_to_gamma(tone, 0.16).lerp_to_gamma(pal.raised, 0.6 * h).lerp_to_gamma(pal.accent, o),
+        };
         let edge = pal.line_soft.lerp_to_gamma(pal.accent, o).lerp_to_gamma(pal.sunny_deep, h);
         let ink = pal.text.lerp_to_gamma(on_accent, o);
         p.add(shadow_shape(Rect::from_center_size(at, Vec2::splat(rad * 2.0)), rad, &soft(&pal.shadow_small, alpha * (0.7 + 0.5 * h.min(1.0)))));
-        let width = 1.0 + 0.8 * h.min(1.0) + 0.6 * o;
+        let width = 1.0 + 0.8 * h.min(1.0) + if chip.swatch.is_some() { 2.4 } else { 0.6 } * o;
         let wig = wiggle::TOOL.turned(s as f32 * 0.9);
         let amount = wiggle::springy(h);
         if landing && flown > 0.0 {
@@ -313,6 +333,9 @@ pub fn paint(ctx: &Context, sc: &Scene, chips: &[Option<Chip>], in_hand: Option<
             wiggle::rim(p, buf, Stroke::new(width, fade(edge, alpha)));
         } else {
             p.circle(at, rad, fade(fill, alpha), Stroke::new(width, fade(edge, alpha)));
+        }
+        if chip.swatch.is_some() {
+            return;
         }
         let icon_c = at - Vec2::new(0.0, 7.0 * scale);
         icons.paint_at_layer(ctx, p, &chip.icon, icon_c, (22.0 * scale).round().max(2.0), fade(tone_ink(pal, tone).lerp_to_gamma(on_accent, o), alpha));
@@ -334,7 +357,20 @@ pub fn paint(ctx: &Context, sc: &Scene, chips: &[Option<Chip>], in_hand: Option<
     wiggle::outline(&mut buf, centre, r, wiggle::MIDDLE, 1.0, n);
     wiggle::fill(&p, centre, &buf, fade(pal.raised, a));
     wiggle::rim(&p, &buf, Stroke::new(1.5, fade(pal.line.lerp_to_gamma(pal.sunny_deep, swell), a)));
-    if let Some(ch) = shown {
+    if let Some(col) = shown.and_then(|ch| ch.swatch) {
+        // The colour wheel's middle: the colour (the one in hand, or the one the pointer is heading for) with its name under it, and
+        // colour B as a small dot on its rim.
+        let disc = Rect::from_center_size(centre - Vec2::new(0.0, 7.0), Vec2::splat(MIDDLE_R * 1.0));
+        p.circle(disc.center(), disc.width() / 2.0, fade(over(pal.raised, col), a), Stroke::new(1.5, fade(pal.line, a)));
+        if let Some(b) = in_hand.and_then(|ch| ch.partner) {
+            let at = disc.center() + Vec2::new(1.0, 1.0).normalized() * (disc.width() / 2.0 + 1.0);
+            p.circle(at, 7.5, fade(over(pal.raised, b), a), Stroke::new(1.5, fade(pal.line, a)));
+            p.text(at, Align2::CENTER_CENTER, "B", wee.clone(), fade(ink_on(over(pal.raised, b), pal.chosen_fg, Color32::WHITE), a));
+        }
+        if let Some(ch) = shown {
+            p.text(centre + Vec2::new(0.0, 29.0), Align2::CENTER_CENTER, fit(&p, &ch.label, &tiny, MIDDLE_R * 1.7), tiny.clone(), fade(pal.text, a));
+        }
+    } else if let Some(ch) = shown {
         icons.paint_at_layer(ctx, &p, &ch.icon, centre - Vec2::new(0.0, 8.0), 28.0, fade(pal.text, a));
         p.text(centre + Vec2::new(0.0, 17.0), Align2::CENTER_CENTER, fit(&p, &ch.label, &small, MIDDLE_R * 1.7), small.clone(), fade(pal.text, a));
     }
@@ -352,6 +388,8 @@ pub fn paint(ctx: &Context, sc: &Scene, chips: &[Option<Chip>], in_hand: Option<
     let under = centre + Vec2::new(0.0, reach + CHIP.y / 2.0 + 34.0);
     let chosen = slot.and_then(|s| chips.get(s)).and_then(Option::as_ref);
     let (words, ink) = match chosen {
+        _ if sc.words.is_some() => (sc.words.clone().unwrap_or_default(), pal.text),
+        Some(ch) if ch.swatch.is_some() => (format!("{}: {}", ch.label, if ch.on { "your colour A now, let go to keep it" } else { ch.tip.as_str() }), pal.text),
         Some(ch) if ch.on && ch.tool => (format!("{}: in hand now, let go to keep it", ch.label), pal.text),
         Some(ch) => (format!("{}: {}", ch.label, ch.tip), pal.text),
         None if sc.sticky => ("Click one, or press Esc to put it away".to_string(), pal.muted),
@@ -380,6 +418,14 @@ mod tests {
         // Slowed down for filming it lasts that much longer.
         assert!(Scene::leaving(&bye, 1.1 + motion::CLOSE_FOR + 0.01, 4.0).is_some());
         assert!(Scene::leaving(&bye, 1.0, 1.0).is_none(), "not before it went");
+    }
+
+    #[test]
+    fn a_see_through_colour_is_laid_over_what_is_behind_it() {
+        let bg = Color32::from_rgb(200, 100, 0);
+        assert_eq!(over(bg, Color32::from_rgba_unmultiplied(0, 0, 0, 255)), Color32::from_rgb(0, 0, 0));
+        assert_eq!(over(bg, Color32::from_rgba_unmultiplied(10, 20, 30, 0)), bg);
+        assert_eq!(over(Color32::BLACK, Color32::from_rgba_unmultiplied(200, 100, 50, 128)), Color32::from_rgb(100, 50, 25));
     }
 
     #[test]

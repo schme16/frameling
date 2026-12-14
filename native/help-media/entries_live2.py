@@ -11,5 +11,8 @@ ENTRIES = [
     # The tool wheel: hold the key, flick toward a place and let go; then tap the key and click the Pencil.
     C("tool-wheel", [("move", (0.5, 0.5)), ("wait", 0.5), ("keydown", "grave"), ("wait", 0.8), ("move", (0.5, 0.5)), ("move", (0.58, 0.40)), ("wait", 1.0), ("keyup", "grave"), ("wait", 0.8),
                      ("move", (0.5, 0.5)), ("key", "grave"), ("wait", 0.8), ("move", (0.604, 0.17)), ("wait", 0.8), ("click", (0.604, 0.17)), ("wait", 1.2)], doc="blank-vector", ws="draw", crop="stage"),
+    # The colour wheel: hold Shift and the key, flick toward a colour. A picture, taken as the filming ends with the keys still down.
+    C("colour-wheel", [("move", (0.5, 0.5)), ("wait", 0.5), ("keydown", "shift"), ("keydown", "grave"), ("wait", 0.8), ("move", (0.5, 0.5)), ("move", (0.58, 0.40)), ("wait", 1.0)], doc="blank-vector", ws="draw", crop="stage", still=True,
+      files={"recent-colours.json": ["#e8590c", "#f59f00", "#74b816", "#1c7ed6", "#7048e8", "#d6336c", "#212529", "#ffffff"]}),
     P("making-plugins", doc="bouncing-ball", ws="animate", notheme=True, demo=["install:{zip:contact-sheet}", "wait:800"], crop=[400, 250, 480, 330]),
 ]

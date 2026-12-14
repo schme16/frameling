@@ -1854,6 +1854,29 @@
   "order": 1.5
  },
  {
+  "id": "colour-wheel",
+  "title": "Colour wheel",
+  "summary": "Hold Shift and the backtick key, or a pen button, and a ring of your colours opens round your pointer. Flick toward one and let go.",
+  "section": "Drawing",
+  "keywords": [
+   "ring",
+   "radial",
+   "pie menu",
+   "quick menu",
+   "flick",
+   "swatches",
+   "recent colours",
+   "palette",
+   "pick a colour",
+   "colour A",
+   "pen button",
+   "barrel button",
+   "backtick"
+  ],
+  "media": "colour-wheel.png",
+  "order": 1.6
+ },
+ {
   "id": "tool-pencil",
   "title": "Pencil",
   "summary": "A thin, even line for sketching. On a pixel layer it is the pixel pencil: one clean pixel at a time.",
