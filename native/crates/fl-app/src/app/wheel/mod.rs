@@ -64,6 +64,8 @@ pub struct Wheel {
     pub bye: Option<Bye>,
     /// The places and the tool in hand as the ring last drew them, so its goodbye shows what was there (not what a pick has just changed).
     pub last_look: Option<(Vec<Option<paint::Chip>>, Option<paint::Chip>)>,
+    /// A tool or colour is being dragged to it: the press and let-go are the drag's, not a pick.
+    pub carrying: bool,
 }
 
 /// A ring that has just gone: where it was, which opening it was, which place was picked (None if it was put away), and when.
@@ -86,7 +88,7 @@ pub fn place_of_tool(prefs: &Prefs, kind: Kind, tool: &str) -> Option<usize> {
 
 impl Wheel {
     pub fn new(prefs: Prefs) -> Wheel {
-        Wheel { ring: Ring::default(), prefs, kind: Kind::Vector, ask: Rc::new(Cell::new(false)), touching: false, barrel: false, last_pos: None, just_closed: false, bye: None, last_look: None }
+        Wheel { ring: Ring::default(), prefs, kind: Kind::Vector, ask: Rc::new(Cell::new(false)), touching: false, barrel: false, last_pos: None, just_closed: false, bye: None, last_look: None, carrying: false }
     }
 
     /// Up, or went away this frame: the pen's presses are not the page's (a stroke is never started by a click on the wheel).
@@ -121,6 +123,9 @@ impl Wheel {
             } else {
                 self.barrel = false;
             }
+        }
+        if self.carrying {
+            (pressed, released) = (false, false);
         }
         let pointer = self.last_pos.or(f.egui_pointer);
         // A stroke going (the tip is down) is never interrupted.

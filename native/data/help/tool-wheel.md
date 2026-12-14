@@ -25,7 +25,7 @@ A tablet's own buttons and dials can open it too. In **Your tablet's buttons and
 
 In **Preferences > Pen and tablet**, under **Tool wheel**, pick what goes in each place for vector layers and for pixel layers. Any tool for that kind of layer can go there, or Undo, Redo, Swap colours, Fit the page, Zoom to 100% and Play. Leave a place empty if you like. **Put the usual twelve back** undoes your changes.
 
-**Drag a tool onto a place.** Drag a tool from the tool bar toward the page and the wheel opens in the middle. Drop the tool on a place and it stays there for good. Right-click a place on an open ring to empty it.
+**Drag a tool onto a place.** Open the wheel, then drag a tool from the tool bar onto one of its places. It stays there for good, and the wheel stays open for more. Right-click a place on an open ring to empty it.
 
 You can also run **Tool wheel** from the command palette (Ctrl+K) to open the ring and click a place.
 

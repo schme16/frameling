@@ -1,5 +1,5 @@
 //! Setting the wheels yourself by dragging: pick up a tool (from the tool rail) or a colour (a swatch, a recent colour, a palette colour)
-//! and carry it toward the page, and the right wheel opens in the middle of it. Drop onto a place and it sits there, kept between runs.
+//! onto a place of the wheel you have open, and it sits there, kept between runs (a drag never opens a wheel itself).
 //! Right-click a place on a wheel that is left open to empty it. This file is the small, pure part: what is being carried, which place is
 //! under the pointer, and what dropping does to the places.
 

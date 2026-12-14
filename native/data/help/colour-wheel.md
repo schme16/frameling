@@ -12,7 +12,7 @@ Twelve places. The colours you used lately come first, up to six of them, the ne
 
 ## Pin your own
 
-Want a colour always in the same place? Pick up a swatch from the **Colours** panel, a recent colour, a colour from the **Palette** panel, or colour A or B itself, and drag it toward the page. The colour wheel opens in the middle. Drop it on a place and it stays there, even after you close Frameling. The other places fill in round it.
+Want a colour always in the same place? Open the colour wheel, then drag a swatch from the **Colours** panel, a recent colour, a colour from the **Palette** panel, or colour A or B itself onto one of its places. It stays there, even after you close Frameling, and the wheel stays open for more. The other places fill in round it.
 
 To unpin one, open the ring with a tap or from the command palette, then right-click the place. It goes back to filling in by itself.
 

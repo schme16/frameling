@@ -102,6 +102,52 @@ impl ToolOptionsPanel {
                     self.state.borrow_mut().set_pixel(|p| p.perfect = !perfect);
                 }
             }
+            PxTextFont | PxTextSize | PxTextBold | PxTextSpacing | PxTextLineGap | PxTextAlign => {
+                use crate::app::draw::pixel_text::{set_style, style};
+                use fl_text::pixel::{PixelAlign, PixelFont, MAX_LINE_GAP, MAX_SCALE, MAX_SPACING, MIN_LINE_GAP, MIN_SCALE, PIXEL_FONTS};
+                let t = style();
+                match item {
+                    PxTextFont => {
+                        let names: Vec<&str> = PIXEL_FONTS.iter().map(|f| f.name).collect();
+                        if let Some(i) = inline::choice(ui, s, "bar-pxt-font", "Font", &names, t.font as usize, "The pixel font the words are drawn in.") {
+                            set_style(|s| s.font = if i == 1 { PixelFont::Tiny } else { PixelFont::Classic });
+                        }
+                    }
+                    PxTextSize => {
+                        let shown = if t.scale == 1 { "Normal".to_string() } else { format!("{} times", t.scale) };
+                        if let Some(v) = slider(ui, s, "bar-pxt-size", "Size", t.scale as f64, &SliderSpec::new(MIN_SCALE as f64, MAX_SCALE as f64).step(1.0), shown, "How many times bigger the letters are drawn, every pixel made a bigger square.") {
+                            set_style(|s| s.scale = v.round() as i64);
+                        }
+                    }
+                    PxTextBold => {
+                        if inline::toggle(ui, s, "bar-pxt-bold", "Bold", t.bold, "Thicker letters.") {
+                            set_style(|s| s.bold = !t.bold);
+                        }
+                    }
+                    PxTextSpacing => {
+                        let shown = format!("{} px", t.spacing);
+                        if let Some(v) = slider(ui, s, "bar-pxt-spacing", "Letters", t.spacing as f64, &SliderSpec::new(0.0, MAX_SPACING as f64).step(1.0), shown, "Extra pixels between the letters (letter spacing).") {
+                            set_style(|s| s.spacing = v.round() as i64);
+                        }
+                    }
+                    PxTextLineGap => {
+                        let shown = format!("{:+}", t.line_gap);
+                        if let Some(v) = slider(ui, s, "bar-pxt-linegap", "Lines", t.line_gap as f64, &SliderSpec::new(MIN_LINE_GAP as f64, MAX_LINE_GAP as f64).step(1.0), shown, "Rows of pixels added between lines, or taken away (line spacing).") {
+                            set_style(|s| s.line_gap = v.round() as i64);
+                        }
+                    }
+                    _ => {
+                        let at = match t.align {
+                            PixelAlign::Left => 0,
+                            PixelAlign::Center => 1,
+                            PixelAlign::Right => 2,
+                        };
+                        if let Some(i) = inline::choice(ui, s, "bar-pxt-align", "Line up", &["Left", "Middle", "Right"], at, "Which side the lines of words line up to.") {
+                            set_style(|s| s.align = [PixelAlign::Left, PixelAlign::Center, PixelAlign::Right][i]);
+                        }
+                    }
+                }
+            }
             PxEraserSize => {
                 let size = self.state.borrow().pixel.eraser_size;
                 if let Some(v) = slider(ui, s, "bar-px-eraser", "Size", size, &SliderSpec::new(1.0, 24.0 * self.ps), px_words(size), "How many pixels wide the eraser is.") {

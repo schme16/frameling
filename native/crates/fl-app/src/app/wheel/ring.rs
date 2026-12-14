@@ -194,6 +194,16 @@ impl Ring {
         Done::Nothing
     }
 
+    /// Something was dropped on it: it stays open for more, until Esc or a pick, and letting go of what held it no longer picks.
+    pub fn stay_open(&mut self) {
+        if let Some(o) = self.open.as_mut() {
+            o.sticky = true;
+            o.touched = false;
+            o.chose = false;
+            o.pre = None;
+        }
+    }
+
     fn close(&mut self, slot: Option<usize>) -> Done {
         self.open = None;
         slot.map_or(Done::Closed, Done::Picked)

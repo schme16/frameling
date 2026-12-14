@@ -114,6 +114,7 @@ fn pixel_plan(tool: &str) -> &'static [Item] {
         "pixel-select-magnetic" | "select-magnetic" => &[PxSelectOp, Cling, SEL_ALL, SEL_INVERT, SEL_NONE, FLIP_H, FLIP_V],
         "pixel-select-wand" => &[PxSelectOp, PxMatch, PxTouching, SEL_ALL, SEL_INVERT, SEL_NONE, FLIP_H, FLIP_V],
         "eyedropper" => &[PickLayer],
+        "text" => &[PxTextFont, PxTextSize, PxTextBold, PxTextAlign, PxTextSpacing, PxTextLineGap],
         _ => &[],
     }
 }

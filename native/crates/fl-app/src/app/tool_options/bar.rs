@@ -68,6 +68,13 @@ pub enum Item {
     TextSize,
     TextWeight,
     TextAlign,
+    /// The Text tool on a pixel layer: its font, how many times bigger, bold, the gaps between letters and lines, and how lines line up.
+    PxTextFont,
+    PxTextSize,
+    PxTextBold,
+    PxTextSpacing,
+    PxTextLineGap,
+    PxTextAlign,
     /// Chalk and charcoal: whether the paper's grain grows and shrinks with the width of the stick.
     GrainGrows,
     /// The paint bucket on a pixel layer: how alike a colour has to be (tolerance), only touching pixels (contiguous), a smooth edge (anti-alias).
@@ -173,7 +180,7 @@ pub fn hint(tool: &str, pixel: bool) -> &'static str {
         "notes" => "Click the picture to leave a note, then type.",
         "motion-path" => "Draw the line the in-betweens travel along.",
         "transform" => "Drag the handles to resize or turn what is picked.",
-        "text" if pixel => "Click the picture and type. The rest is under More.",
+        "text" if pixel => "Click the picture and type. Esc when you're done.",
         "points" => "Click a shape to see its points. Drag a point or a handle to bend it.",
         "shape-builder" => "Drag across the bits you want as one shape.",
         "artboard" => "Drag on the page to draw an artboard.",
@@ -190,6 +197,8 @@ pub(super) fn need(item: Item) -> f32 {
         TextAlign | PencilLine | EraserWay | Picks => 230.0,
         FillTop | FillAll | PickLayer | Merge => 190.0,
         TextFont => 190.0,
+        PxTextFont | PxTextAlign => 230.0,
+        PxTextBold => 110.0,
         TextWeight => 170.0,
         GrainGrows => 150.0,
         FillAlike => 250.0,
@@ -626,6 +635,15 @@ mod tests {
         assert!(plan("rect", false).contains(&Item::Corners));
         assert!(plan("star", false).contains(&Item::Points));
         assert!(plan("text", false).contains(&Item::TextSize));
+    }
+
+    /// Pixel text kept everything under More: its font, size, bold and spacing now sit on the bar, as the vector Text tool's do.
+    #[test]
+    fn pixel_text_spreads_its_options_across_the_bar() {
+        let p = plan("text", true);
+        for i in [Item::PxTextFont, Item::PxTextSize, Item::PxTextBold, Item::PxTextAlign, Item::PxTextSpacing, Item::PxTextLineGap] {
+            assert!(p.contains(&i), "{i:?}");
+        }
     }
 
     #[test]

@@ -181,7 +181,6 @@ pub struct App {
     /// Colours you have pinned to places of the colour wheel (`colour-wheel.json`).
     colour_pins: crate::app::wheel::colours::Pins,
     /// A tool or a colour is being carried toward a wheel, which is open to drop it on.
-    wheel_drop: Option<WheelDrop>,
     stroke_line_card: crate::app::edit::stroke_line_card::StrokeLineCard,
     /// Sound: import, the rows in the timeline, hearing it as it plays (`sound/`).
     sound: Rc<crate::app::sound::Sound>,
@@ -216,10 +215,6 @@ pub struct App {
 
 /// A tool or colour carried toward a wheel: which wheel it is for, and when the wheel opened.
 #[derive(Clone)]
-struct WheelDrop {
-    colour: bool,
-    since: f64,
-}
 
 /// A scrub along the timeline for the pictures of a clip.
 #[derive(Default)]
@@ -533,7 +528,7 @@ impl App {
             lines.push("done".into());
             let _ = std::fs::write(path, lines.join("\n"));
         }
-        let mut app = App { colour_wheel, colour_ring: Vec::new(), colour_pins: crate::app::wheel::colours::load(), wheel_drop: None, sel_menu: None, slots_ui: Default::default(), still_timeline: Default::default(), onboarding: Default::default(), pending_name: None, meet: meet.clone(), scripted: Vec::new(), store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, brush_import, swap: Default::default(), open_swap, recent, start_pair, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs.clone()), edit_state, sound, lipsync, release, sharing, plugins, quests, stream, perf_set, gpu, copy_gpu_report, door, door_on, delayed_runs: Vec::new(), frames_seen: 0, grad_wells: grad_wells.clone(), last_pick: String::new(), last_tool: String::new(), repeat_tool: Default::default(), recolour, timers, tablet, snap_options, rotate_card: crate::app::edit::rotate_card::RotateCard::new(draw_cmds_for_dialogs.clone()), last_remembered: None, brushes, more, tone_card: crate::app::edit::tone_card::ToneCard::new(draw_cmds_for_dialogs.clone()), tiles: tile_hub, tile_sync: false, tile_loads: 0, feed: crate::app::cmd_feed::CmdFeed::new(args.cmd_file.clone()), pass6, status_bar: Default::default(), ways, pen_script: crate::app::pen_script::PenScript::from_env(), offset_card: crate::app::edit::offset_card::OffsetCard::new(store_for_cards.clone(), draw_cmds_for_dialogs.clone()), note_pins: Default::default(), stroke_line_card: crate::app::edit::stroke_line_card::StrokeLineCard::new(store_for_cards, draw_cmds_for_dialogs), convert, tip_editor: crate::app::brushes::tip_editor::TipEditor::new(brushes_for_editor), mark_pins: Default::default(), note_card: Default::default(), wheel, size_link: Default::default() };
+        let mut app = App { colour_wheel, colour_ring: Vec::new(), colour_pins: crate::app::wheel::colours::load(), sel_menu: None, slots_ui: Default::default(), still_timeline: Default::default(), onboarding: Default::default(), pending_name: None, meet: meet.clone(), scripted: Vec::new(), store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, brush_import, swap: Default::default(), open_swap, recent, start_pair, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs.clone()), edit_state, sound, lipsync, release, sharing, plugins, quests, stream, perf_set, gpu, copy_gpu_report, door, door_on, delayed_runs: Vec::new(), frames_seen: 0, grad_wells: grad_wells.clone(), last_pick: String::new(), last_tool: String::new(), repeat_tool: Default::default(), recolour, timers, tablet, snap_options, rotate_card: crate::app::edit::rotate_card::RotateCard::new(draw_cmds_for_dialogs.clone()), last_remembered: None, brushes, more, tone_card: crate::app::edit::tone_card::ToneCard::new(draw_cmds_for_dialogs.clone()), tiles: tile_hub, tile_sync: false, tile_loads: 0, feed: crate::app::cmd_feed::CmdFeed::new(args.cmd_file.clone()), pass6, status_bar: Default::default(), ways, pen_script: crate::app::pen_script::PenScript::from_env(), offset_card: crate::app::edit::offset_card::OffsetCard::new(store_for_cards.clone(), draw_cmds_for_dialogs.clone()), note_pins: Default::default(), stroke_line_card: crate::app::edit::stroke_line_card::StrokeLineCard::new(store_for_cards, draw_cmds_for_dialogs), convert, tip_editor: crate::app::brushes::tip_editor::TipEditor::new(brushes_for_editor), mark_pins: Default::default(), note_card: Default::default(), wheel, size_link: Default::default() };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -1994,68 +1989,44 @@ impl App {
         self.recent.borrow_mut().note(hex);
     }
 
-    /// Dragging a tool (from the tool bar) or a colour (from the Colours or Palette panel) toward the page opens the wheel it belongs on,
-    /// in the middle of the page; dropping on a place puts it there, kept between runs. Esc, or dropping anywhere else, leaves it as it was.
-    fn wheel_drop_frame(&mut self, ctx: &egui::Context, rect: egui::Rect) {
-        use crate::app::wheel::{colours, edit, paint, places};
-        let now = ctx.input(|i| i.time);
+    /// Dragging a tool (from the tool bar) or a colour (from the Colours or Palette panel) onto a place of a wheel you have open puts it
+    /// there, kept between runs, and the wheel stays open for more. A drag never opens a wheel itself, so moving tools and colours round
+    /// their panels never brings one up.
+    fn wheel_drop_frame(&mut self, ctx: &egui::Context, _rect: egui::Rect) {
+        use crate::app::wheel::{colours, edit, places};
         let (pointer, esc) = ctx.input(|i| (i.pointer.latest_pos(), i.key_pressed(egui::Key::Escape)));
         let carry = edit::carrying(ctx);
-        let dropped = edit::take_dropped(ctx);
         if esc && carry.is_some() {
             edit::cancel(ctx);
         }
-        let carry = if esc { None } else { carry };
-        if let (None, Some(p), Some(q)) = (&self.wheel_drop, &carry, pointer) {
-            if rect.contains(q) {
-                self.wheel_drop = Some(WheelDrop { colour: matches!(p, edit::Payload::Colour(_)), since: now });
-            }
-        }
-        let Some(d) = self.wheel_drop.clone() else { return };
-        let centre = crate::app::wheel::ring::centre_for(rect.center(), rect);
-        let slot = pointer.and_then(|q| edit::slot_under(centre, q));
+        self.wheel.carrying = carry.as_ref().is_some_and(|p| matches!(p, edit::Payload::Tool(_)));
+        self.colour_wheel.carrying = carry.as_ref().is_some_and(|p| matches!(p, edit::Payload::Colour(_)));
+        let Some(p) = edit::take_dropped(ctx) else { return };
+        let colour = matches!(p, edit::Payload::Colour(_));
+        let ring = if colour { &self.colour_wheel.ring } else { &self.wheel.ring };
+        let Some(slot) = ring.centre().zip(pointer).and_then(|(c, q)| edit::slot_under(c, q)) else { return };
         let kind = places::Kind::of_layer(crate::app::draw::on_pixel_layer(&self.store.borrow()));
-        if carry.is_none() {
-            // Let go (or put down): do what it means, and let the ring fan away.
-            self.wheel_drop = None;
-            if let (Some(p), Some(slot)) = (dropped, slot) {
-                match p {
-                    edit::Payload::Tool(t) => {
-                        let allowed = places::candidates(&self.shell.registry.all_tools(), kind);
-                        if edit::put_tool(&mut self.wheel.prefs, kind, slot, &t, &allowed).is_some() {
-                            places::save(&self.wheel.prefs);
-                            let label = self.shell.registry.get_tool(&t).map(|t| t.label.clone()).unwrap_or(t);
-                            self.shell.say(format!("{label} is on the tool wheel now."));
-                        } else {
-                            self.shell.say("That tool is not one for this kind of layer, so it can't go on this wheel.".into());
-                        }
-                    }
-                    edit::Payload::Colour(hex) => {
-                        if self.colour_pins.put(slot, &hex) {
-                            colours::save(&self.colour_pins);
-                            self.shell.say(format!("{} is pinned to the colour wheel.", colours::label(&hex)));
-                        }
-                    }
+        match p {
+            edit::Payload::Tool(t) => {
+                let allowed = places::candidates(&self.shell.registry.all_tools(), kind);
+                if edit::put_tool(&mut self.wheel.prefs, kind, slot, &t, &allowed).is_some() {
+                    places::save(&self.wheel.prefs);
+                    let label = self.shell.registry.get_tool(&t).map(|t| t.label.clone()).unwrap_or(t);
+                    self.shell.say(format!("{label} is on the tool wheel now."));
+                } else {
+                    self.shell.say("That tool is not one for this kind of layer, so it can't go on this wheel.".into());
                 }
+                self.wheel.ring.stay_open();
             }
-            let w = if d.colour { &mut self.colour_wheel } else { &mut self.wheel };
-            w.bye = Some(crate::app::wheel::Bye { centre, since: d.since, picked: None, at: now });
-            let (chips, in_hand) = if d.colour { self.colour_look() } else { self.tool_look() };
-            let w = if d.colour { &mut self.colour_wheel } else { &mut self.wheel };
-            w.last_look = Some((chips, in_hand));
-            return;
+            edit::Payload::Colour(hex) => {
+                if self.colour_pins.put(slot, &hex) {
+                    colours::save(&self.colour_pins);
+                    self.colour_ring_refresh();
+                    self.shell.say(format!("{} is pinned to the colour wheel.", colours::label(&hex)));
+                }
+                self.colour_wheel.ring.stay_open();
+            }
         }
-        let words = if let Some(p) = &carry {
-            let name = match p {
-                edit::Payload::Tool(t) => self.shell.registry.get_tool(t).map(|t| t.label.clone()).unwrap_or_else(|| t.clone()),
-                edit::Payload::Colour(c) => colours::label(c),
-            };
-            Some(if slot.is_some() { format!("Let go to put {name} here") } else { format!("Drop {name} on a place") })
-        } else {
-            None
-        };
-        let scene = paint::Scene { centre, since: d.since, age: (now - d.since).max(0.0), slot, aim: None, sticky: true, gone: None, words };
-        self.wheel_paint(ctx, Some(scene), d.colour);
         ctx.request_repaint();
     }
 
