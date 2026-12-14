@@ -185,7 +185,7 @@ pub fn layer_menu(doc: &Value, layer_id: &str, acts: &Acts) -> Vec<Entry> {
     out.push(Entry::Sep);
     let (a, b) = (id.clone(), id.clone());
     out.push(Entry::Item(run_say("Add a vector layer above", move |o| o.add_vector_layer(Some(Some(&a))))));
-    out.push(Entry::Item(run_say("Add a pixel layer above", move |o| o.add_pixel_layer(Some(Some(&b)), None))));
+    out.push(Entry::Item(run_say("Add a pixel layer above", move |o| o.add_raster_layer(Some(Some(&b)), crate::app::draw::anywhere::new_pixel_size()))));
     out.extend(look_items(doc, l));
     // A layer in a pair keeps its pair's own items at the bottom, since the timeline shows each half as a row of its own.
     if pair_of(list(doc, "layers"), l).is_some() {

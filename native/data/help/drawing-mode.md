@@ -8,7 +8,7 @@ The layer decides what your tools can do, not the workspace. The **Pixel** works
 
 Press the other side. Nothing moves: the switch just says what your next stroke is. Draw, and the stroke lands on a layer of that kind right next to the one you are on, made for you if it is not there. That is [Draw pixels or vectors anywhere](help:draw-anywhere). If the layer already has its other half, pressing the side goes to it.
 
-A tile or camera layer has no other half, so pressing a side goes to your top layer of that kind, or offers to make one (asked once, then remembered). A new pixel layer copies the square size of your other pixel or tile layer, else **New pixel layer size** in **Preferences, General**, and it tells you which.
+A tile or camera layer has no other half, so pressing a side goes to your top layer of that kind, or offers to make one (asked once, then remembered). A new pixel layer copies the square size of your other pixel or tile layer, else **New pixel layer size** in **Preferences, General**, and it tells you which. That starts at 1, so a pixel layer is as fine as the page; pick 8 or so there for chunky pixel art. The add-layer buttons follow the same rule.
 
 ## Pick a tool and it follows
 

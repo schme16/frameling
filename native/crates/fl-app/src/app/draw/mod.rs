@@ -737,7 +737,7 @@ impl Draw {
                 fl_doc::tl::ops::Ops::new(cx.store, fl_doc::tl::ops::Behave::from_choices(cx.choices)).add_vector_layer(Some(None));
             }
             Some(FirstLayer::Pixel) => {
-                fl_doc::tl::ops::Ops::new(cx.store, fl_doc::tl::ops::Behave::from_choices(cx.choices)).add_pixel_layer(Some(None), None);
+                fl_doc::tl::ops::Ops::new(cx.store, fl_doc::tl::ops::Behave::from_choices(cx.choices)).add_raster_layer(Some(None), crate::app::draw::anywhere::new_pixel_size());
             }
             Some(FirstLayer::Tiles) => {
                 // Adding a tilemap picks the tile brush; keep the tile tool in hand.

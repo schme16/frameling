@@ -18,7 +18,7 @@ pub struct Config {
 
 thread_local! {
     static INTENT: RefCell<DrawIntent> = RefCell::new(DrawIntent::default());
-    static CONFIG: RefCell<Config> = RefCell::new(Config { new_pixel_size: 8.0 });
+    static CONFIG: RefCell<Config> = RefCell::new(Config { new_pixel_size: crate::app::prefs::fields::NEW_PIXEL_DEFAULT });
     static TOLD: RefCell<bool> = const { RefCell::new(false) };
 }
 

@@ -332,7 +332,9 @@ impl Prefs {
             obs_link: flag("obsLink", d.obs_link),
             obs_address: text("obsAddress").filter(|s| !js_trim(s).is_empty()).map(|s| slice_utf16(s, 200)).unwrap_or(d.obs_address),
             pixel_outline_width: clamp_outline(num("pixelOutlineWidth")),
-            new_pixel_size: num("newPixelSize").map(|n| clamp(js_round(n), NEW_PIXEL_MIN, NEW_PIXEL_MAX)).unwrap_or(d.new_pixel_size),
+            // Saved before a pixel layer was raster by default (no `newPixelSizeRaster`), an 8 is the old default written out, not a
+            // choice: it becomes today's default. Anything else, or anything saved since, is kept.
+            new_pixel_size: num("newPixelSize").map(|n| clamp(js_round(n), NEW_PIXEL_MIN, NEW_PIXEL_MAX)).filter(|n| get("newPixelSizeRaster").as_bool() == Some(true) || *n != 8.0).unwrap_or(d.new_pixel_size),
             recent: get("recentCommands").as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).take(8).collect()).unwrap_or_default(),
             custom_themes,
             dock: v.get("dock").filter(|d| d.is_object()).cloned(),
@@ -394,6 +396,7 @@ impl Prefs {
         m.insert("obsAddress".into(), json!(self.obs_address));
         m.insert("pixelOutlineWidth".into(), json!(self.pixel_outline_width));
         m.insert("newPixelSize".into(), json!(self.new_pixel_size));
+        m.insert("newPixelSizeRaster".into(), json!(true));
         m.insert("recentCommands".into(), json!(self.recent));
         Value::Object(m)
     }

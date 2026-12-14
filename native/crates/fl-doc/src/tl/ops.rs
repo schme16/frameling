@@ -494,6 +494,14 @@ impl<'a> Ops<'a> {
         Outcome::ok(Some(id))
     }
 
+    /// A pixel layer from the app's buttons and menus: `first` (the **New pixel layer size** preference, 1 unless changed: a pixel layer
+    /// is raster, as fine as the page) when the drawing has no pixel layer yet, else the size the others use, so a pixel-art drawing's new
+    /// layers stay chunky. (`add_pixel_layer` with no size starts at 8, as today's did.)
+    pub fn add_raster_layer(&mut self, above: Option<Option<&str>>, first: f64) -> Outcome {
+        let any = crate::doc::layers(self.store.doc()).iter().any(|l| crate::jv::s(l, "kind") == Some("pixel"));
+        self.add_pixel_layer(above, if any { None } else { Some(first.max(1.0)) })
+    }
+
     pub fn delete_layer(&mut self, layer_id: Option<&str>) -> Outcome {
         let Some(id) = layer_id.map(str::to_string).or_else(|| self.current_layer_id()) else { return Outcome::no(Reason::NoLayer) };
         if find_layer(self.store.doc(), Some(&id)).is_none() {

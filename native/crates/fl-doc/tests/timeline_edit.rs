@@ -1242,3 +1242,20 @@ fn the_pure_functions_match_today() {
     assert!(failures.is_empty(), "{} of {ran} pure cases differ:\n{}", failures.len(), shown.join("\n"));
     let _ = (list(&Value::Null, "x"), s_or_empty(&Value::Null, "x"));
 }
+
+/// The report: a pixel layer added to an ordinary drawing came out in blocks 8 pixels wide. A pixel layer is raster, as fine as the page,
+/// unless the drawing already has chunky pixels, and then it follows them.
+#[test]
+fn a_pixel_layer_from_the_app_is_as_fine_as_the_page_unless_the_drawing_has_pixels() {
+    use fl_doc::tl::ops::{Behave, Ops};
+    let doc = serde_json::json!({"width": 1280, "height": 720, "fps": 12, "length": 1, "layers": [{"id": "v", "name": "Layer 1", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": []}], "drawings": {}});
+    let mut s = fl_doc::store::Store::new(doc);
+    let id = Ops::new(&mut s, Behave::default()).add_raster_layer(None, 1.0).id.unwrap();
+    let size = |s: &fl_doc::store::Store, id: &str| fl_doc::jv::f(fl_doc::doc::find_layer(s.doc(), Some(id)).unwrap(), "pixelSize");
+    assert_eq!(size(&s, &id), 1.0);
+    // A drawing with chunky pixels: new layers follow them.
+    let chunky = serde_json::json!({"width": 1280, "height": 720, "fps": 12, "length": 1, "layers": [{"id": "p", "name": "Art", "kind": "pixel", "pixelSize": 8, "visible": true, "locked": false, "opacity": 1, "cels": []}], "drawings": {}});
+    let mut s = fl_doc::store::Store::new(chunky);
+    let id2 = Ops::new(&mut s, Behave::default()).add_raster_layer(Some(None), 1.0).id.unwrap();
+    assert_eq!(size(&s, &id2), 8.0);
+}
