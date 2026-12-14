@@ -1868,7 +1868,8 @@ impl App {
                     "pencil" => st.settings.pencil_size,
                     "eraser" => st.settings.eraser_size,
                     "shape" => st.settings.shape_stroke,
-                    _ => st.brush.get("size").and_then(serde_json::Value::as_f64).unwrap_or(6.0),
+                    // The vector brush's own settings (the ones the bar and the panel show), not the pixel brush's.
+                    _ => self.store.borrow().ui().brush.size,
                 };
                 let Some(n) = places::step_size(now, dir) else {
                     drop(st);
@@ -1879,9 +1880,12 @@ impl App {
                     "pencil" => st.set_settings(|t| t.pencil_size = n),
                     "eraser" => st.set_settings(|t| t.eraser_size = n),
                     "shape" => st.set_settings(|t| t.shape_stroke = n),
-                    _ => st.set_brush_fields(&[("size", serde_json::json!(n))]),
+                    _ => {}
                 }
                 drop(st);
+                if which == "brush" {
+                    self.store.borrow_mut().set_ui_with(|u| u.brush.size = n);
+                }
                 self.shell.say(format!("Size {}", if n.fract() == 0.0 { format!("{n:.0}") } else { format!("{n:.1}") }));
             }
             other => self.shell.request(other),
