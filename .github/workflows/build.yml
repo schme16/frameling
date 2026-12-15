@@ -55,9 +55,31 @@ jobs:
       - uses: actions/checkout@v4
       - name: Read the version
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        # The updater only offers a version higher than the running app's, so each build must count up. When native/Cargo.toml's
+        # version isn't above the newest published release, the build takes the next patch number after it, and writes it into
+        # Cargo.toml here on the runner so the app's own version matches its file names.
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' native/Cargo.toml | head -n 1)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+.][0-9A-Za-z.-]+)?$ ]] || { echo "::error::native/Cargo.toml has no version I can read ($version)"; exit 1; }
+          # The newest published release's version, from tags like v0.5.2-1a2b3c4, compared number by number.
+          num() { IFS=. read -r a b c <<< "$1"; printf '%05d%05d%05d' "$a" "$b" "$c"; }
+          newest=""
+          for t in $(gh release list --exclude-drafts --limit 100 --json tagName --jq '.[].tagName' 2>/dev/null || true); do
+            [[ "$t" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)- ]] || continue
+            v=${BASH_REMATCH[1]}
+            if [ -z "$newest" ] || [ "$(num "$v")" \> "$(num "$newest")" ]; then newest=$v; fi
+          done
+          plain=${version%%[-+]*}
+          if [ -n "$newest" ] && ! [ "$(num "$plain")" \> "$(num "$newest")" ]; then
+            IFS=. read -r major minor patch <<< "$newest"
+            next="$major.$minor.$((patch + 1))"
+            echo "native/Cargo.toml says $version, not above the newest release $newest, so this build is $next"
+            perl -0pi -e "s/^version = \"[^\"]*\"/version = \"$next\"/m" native/Cargo.toml
+            version=$next
+          fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Install the system libraries (Linux)
         if: runner.os == 'Linux'
