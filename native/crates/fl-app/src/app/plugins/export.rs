@@ -176,7 +176,9 @@ impl Plugins {
         }
         let (doc, blobs, frame) = {
             let st = self.shared.store.borrow();
-            (st.root_doc().into_owned(), st.blobs.clone(), st.ui().frame.max(0.0) as usize)
+            let mut doc = st.root_doc().into_owned();
+            crate::app::files::names::name_after_file(&mut doc, st.ui().file_path.as_deref());
+            (doc, st.blobs.clone(), st.ui().frame.max(0.0) as usize)
         };
         let settings = ExportSettings {
             format: "pngseq".into(),

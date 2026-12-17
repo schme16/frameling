@@ -257,7 +257,9 @@ pub fn show(t: &mut Timelapse, ctx: &Context, shell: &mut Shell) {
                     w.problem = None;
                     let (tx, rx) = channel();
                     let (kind, ctx2) = (w.kind, ctx.clone());
-                    let name = if t.doc_name.is_empty() { t.doc_now().1 } else { t.doc_name.clone() };
+                    // Saved since the recording began: it goes by its file's name now.
+                    let (id, now) = t.doc_now();
+                    let name = if t.doc_name.is_empty() || id == t.doc_id { now } else { t.doc_name.clone() };
                     let file = format!("{}.{}", fl_export::plan::file_safe(&format!("{name} timelapse"), "Drawing timelapse"), kind.id());
                     let dir = shell_dir();
                     std::thread::Builder::new()

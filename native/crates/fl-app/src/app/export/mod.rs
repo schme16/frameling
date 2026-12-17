@@ -21,6 +21,7 @@ mod tests;
 
 use crate::app::ask::{Action, Kind as AskKind, ToastOpts};
 use crate::app::files::saver::show_in_folder;
+use crate::app::files::names::name_after_file;
 use crate::app::files::snapshot::{Progress as Copy, SLICE, SnapJob, Snapshot};
 use crate::app::prefs::widgets::Cx;
 use crate::app::shell::commands::Handler;
@@ -462,6 +463,11 @@ impl Export {
         if let Some(doc) = other {
             if matches!(self.stage, Stage::Idle) {
                 let st = self.store.borrow();
+                // One artboard's copy carries the drawing's own name, so it goes by the file's name too; one with a name of its own keeps it.
+                let mut doc = doc;
+                if fl_doc::jv::s(&doc, "name") == fl_doc::jv::s(&st.root_doc(), "name") {
+                    name_after_file(&mut doc, st.ui().file_path.as_deref());
+                }
                 let snap = Snapshot { doc, blobs: st.blobs.clone(), steps: None, version: st.doc_version, frame: 0.0, slices: 0, worst_slice_ms: 0.0, restarts: 0 };
                 drop(st);
                 self.open_dialog(snap, None, false, shell);
@@ -517,7 +523,10 @@ impl Export {
                         self.stage = Stage::Copying { job, again };
                         ctx.request_repaint();
                     }
-                    Copy::Done(snap) => self.open_dialog(*snap, None, again, shell),
+                    Copy::Done(mut snap) => {
+                        name_after_file(&mut snap.doc, self.store.borrow().ui().file_path.as_deref());
+                        self.open_dialog(*snap, None, again, shell);
+                    }
                 }
             }
             Stage::Dialog(mut d) => {
@@ -525,6 +534,7 @@ impl Export {
                 let choices = shell.prefs_win.choices.clone();
                 let words = |id: &str| choices.current_choice(id).unwrap_or_default();
                 (d.atlas.fit, d.atlas.picture, d.atlas.bar) = (words("artboards.fit"), words("artboards.pictureSize"), words("artboards.barColor"));
+                d.hide_name = shell.prefs.stream_safe && self.store.borrow().ui().file_path.is_some();
                 let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
                 let out = dialog::show(ctx, &mut cx, &mut d, true);
                 for (id, now) in [("artboards.fit", &d.atlas.fit), ("artboards.pictureSize", &d.atlas.picture)] {

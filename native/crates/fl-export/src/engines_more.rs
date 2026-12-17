@@ -3,7 +3,7 @@
 
 use crate::clip_play::direction_name;
 use crate::pack::At;
-use crate::plan::slug;
+use crate::plan::{sheet_name, slug};
 use crate::sheet::{animation_runs, play_extras, Animation, Cell, Layout};
 use fl_format::load::js::n as jn;
 use fl_geom::js::num_to_string as num;
@@ -204,7 +204,7 @@ fn gd_float(n: f64) -> String {
 pub fn godot_texture_path(custom: &str, doc_name: &str) -> String {
     let c = custom.trim().replace('\\', "/");
     if c.is_empty() {
-        return format!("res://sprites/{}.png", slug(doc_name, "sprites"));
+        return format!("res://sprites/{}.png", sheet_name(doc_name, "sprites"));
     }
     if c.starts_with("res://") { c } else { format!("res://{}", c.trim_start_matches('/')) }
 }

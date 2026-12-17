@@ -41,6 +41,8 @@ pub struct Dialog {
     /// The name box (`items.rs`), what it and the layers were last worked out for, and whether "Transparent background" was ticked before
     /// Layers was picked.
     pub name: super::items::NameBox,
+    /// The name is the file's, and stream-safe mode is keeping file names off the screen.
+    pub hide_name: bool,
     pub item_cache: super::items::Cache,
     pub before_layers: Option<bool>,
     /// How the shots of several artboards fit one film (`artboards.rs`).
@@ -62,7 +64,7 @@ impl Dialog {
         let more = !format_info(&st.format).popular.is_some();
         let doc = Rc::new(std::mem::take(&mut snap.doc));
         let ways = fl_export::ways::ways_of(doc.get("exports"));
-        Dialog { doc, columns: st.sheet.columns.to_string(), padding: st.sheet.padding.to_string(), extrude: st.sheet.extrude.to_string(), ways, snap, st, more, error, features: Default::default(), naming: false, way_name: String::new(), way_cmd: None, name: Default::default(), item_cache: Default::default(), before_layers: None, atlas: Default::default(), ab_cache: Default::default() }
+        Dialog { doc, columns: st.sheet.columns.to_string(), padding: st.sheet.padding.to_string(), extrude: st.sheet.extrude.to_string(), ways, snap, st, more, error, features: Default::default(), naming: false, way_name: String::new(), way_cmd: None, name: Default::default(), hide_name: false, item_cache: Default::default(), before_layers: None, atlas: Default::default(), ab_cache: Default::default() }
     }
 
     /// What this drawing uses that some formats can't carry (worked out once).

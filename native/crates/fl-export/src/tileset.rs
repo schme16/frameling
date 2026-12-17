@@ -5,7 +5,7 @@
 //! Layout: tiles go left to right in tileset order, an animated tile's frames side by side on one row (which is how Godot and Tiled
 //! expect animation frames), wrapping to a new row when a tile no longer fits.
 
-use crate::plan::slug;
+use crate::plan::sheet_name;
 use crate::pngio::encode_png;
 use fl_doc::doc::{cel_at, tile_origin};
 use fl_doc::jv::{f_or, list, s};
@@ -763,7 +763,7 @@ pub fn tileset_json(atlas: &Atlas, image: &str, fps: f64, maps: &[LayerMap]) -> 
 pub fn tileset_texture_path(custom: &str, name: &str) -> String {
     let c = custom.trim().replace('\\', "/");
     if c.is_empty() {
-        return format!("res://tiles/{}.png", slug(name, "tileset"));
+        return format!("res://tiles/{}.png", sheet_name(name, "tileset"));
     }
     if c.starts_with("res://") { c } else { format!("res://{}", c.trim_start_matches('/')) }
 }

@@ -122,8 +122,8 @@ fn a_sprite_sheet_goes_into_a_folder_with_its_data() {
     let folder = r.dir.join("sheet");
     r.export_to(Target::Folder(folder.clone()));
     r.until("the sheet to finish", |e| matches!(e.stage, Stage::Idle));
-    assert!(folder.join("kitchen-sink.png").exists());
-    assert!(folder.join("kitchen-sink.json").exists());
+    assert!(folder.join("kitchen.png").exists());
+    assert!(folder.join("kitchen.json").exists());
     let _ = std::fs::remove_dir_all(&r.dir);
 }
 
@@ -262,4 +262,31 @@ fn the_window_draws_layers_and_going_back_to_frames_puts_the_background_back() {
     assert!(!d.st.transparent);
     assert!(d.st.item_ids.is_none() && d.st.items_as.is_none());
     r.frame();
+}
+
+#[test]
+fn every_export_starts_with_the_files_name() {
+    let mut r = rig("file-name");
+    r.export.store.borrow_mut().update("Name drawing", |d| { d.set(&[], "name", serde_json::json!("Untitled")); }, Default::default());
+    r.open_window();
+    let d = r.window();
+    d.st.format = "png".into();
+    assert!(items::file_names(d).starts_with("Saves as kitchen"), "{}", items::file_names(d));
+    assert!(d.plan().name.starts_with("kitchen"), "{}", d.plan().name);
+    // A sheet, and several layers, go by it too.
+    d.st.format = "sheet".into();
+    assert!(items::file_names(d).starts_with("Saves as kitchen.png"), "{}", items::file_names(d));
+    items::set_kind(d, Items::Layers);
+    d.st.format = "png".into();
+    assert!(items::file_names(d).starts_with("Saves as kitchen-"), "{}", items::file_names(d));
+    // A name typed by hand still wins.
+    d.st.name = Some("Knight".into());
+    assert!(items::file_names(d).starts_with("Saves as Knight-"), "{}", items::file_names(d));
+    // The drawing itself is not touched, and saving it as something else changes the name the next time.
+    r.export.stage = Stage::Idle;
+    assert_eq!(fl_doc::jv::s(r.export.store.borrow().doc(), "name"), Some("Untitled"));
+    r.export.store.borrow_mut().set_ui_with(|u| u.file_path = Some("/somewhere/ss_meals.frameling".into()));
+    r.open_window();
+    assert!(r.window().plan().name.starts_with("ss_meals"));
+    let _ = std::fs::remove_dir_all(&r.dir);
 }

@@ -2,7 +2,7 @@
 //! zip), every one in order as one film, or every frame packed onto one sheet (`artboard_atlas`). This file decides which of those the
 //! format allows, plans them for the line at the foot of the window, and makes the first two; the window and the questions are the app's.
 
-use crate::plan::{file_safe, out_name, plan_export, slug, typed_name};
+use crate::plan::{file_safe, out_name, plan_export, sheet_name, typed_name};
 use crate::run::{run_export, Made, Output, Progress, RunCtx, Stop};
 use crate::settings::{format_info, ExportSettings, Items, RangeKind};
 use fl_doc::boards::join::{join_shots, JoinOptions};
@@ -65,7 +65,7 @@ pub fn settings_of_one(root: &Value, id: &str, st: &ExportSettings) -> ExportSet
         Some(t) => Some(format!("{t}-{own}")),
         None if told => None,
         // Sprite sheets go into game projects, where names are lower case with dashes until somebody types one.
-        None if st.format == "sheet" => Some(slug(&format!("{}-{own}", out_name(root, st)), "sprites")),
+        None if st.format == "sheet" => Some(sheet_name(&format!("{}-{own}", out_name(root, st)), "sprites")),
         None => Some(format!("{}-{own}", out_name(root, st))),
     };
     ExportSettings { name, ..st.clone() }

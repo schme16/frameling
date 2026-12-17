@@ -16,7 +16,7 @@ Tick the layers you want. The ones that are showing start ticked, and you can ti
 
 ## Name
 
-**Name** starts as your drawing's name. Type another and the files use it just as you typed it; the line underneath shows what they will be called. With several files, the name goes in front: type `Knight` and you get `Knight-Arm.png`.
+**Name** starts as your drawing's file name (`ss_meals` for `ss_meals.frameling`), or the name at the top of the window if you haven't saved it yet. Type another and the files use it just as you typed it; the line underneath shows what they will be called. With several files, the name goes in front: type `Knight` and you get `Knight-Arm.png`.
 
 **Use the drawing's name** puts it back.
 

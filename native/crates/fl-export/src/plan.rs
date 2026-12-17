@@ -216,6 +216,16 @@ fn plain_letter(c: char) -> Option<&'static str> {
 
 /// Lowercase, hyphenated: for paths inside game projects, where spaces and capitals only cause trouble.
 pub fn slug(name: &str, fallback: &str) -> String {
+    game_safe(name, fallback, false)
+}
+
+/// What a sprite sheet is called after its drawing: like `slug`, but an underscore is no trouble, so `ss_meals` stays `ss_meals`. (Sprites
+/// inside a sheet keep `slug`, so a game that already loads `hero-run-0.tres` still finds it.)
+pub fn sheet_name(name: &str, fallback: &str) -> String {
+    game_safe(name, fallback, true)
+}
+
+fn game_safe(name: &str, fallback: &str, underscores: bool) -> String {
     let mut plain = String::new();
     for c in name.to_lowercase().chars() {
         match plain_letter(c) {
@@ -227,11 +237,13 @@ pub fn slug(name: &str, fallback: &str) -> String {
     let mut gap = false;
     for c in plain.chars() {
         if c.is_ascii_alphanumeric() {
-            if gap && !out.is_empty() {
+            if gap && !out.is_empty() && !out.ends_with('_') {
                 out.push('-');
             }
             gap = false;
             out.push(c);
+        } else if underscores && c == '_' && !gap && !out.is_empty() {
+            out.push('_');
         } else {
             gap = true;
         }
@@ -390,6 +402,14 @@ mod tests {
 
     fn doc() -> Value {
         json!({"name": "My: hero?", "width": 100, "height": 60, "length": 10, "fps": 12, "background": null, "layers": [], "clips": [{"id": "c1", "name": "Run", "start": 2, "end": 5, "loop": false, "direction": "pingpong", "repeat": 2}]})
+    }
+
+    #[test]
+    fn a_game_name_is_lower_case_with_dashes_and_keeps_its_underscores() {
+        for (name, want) in [("ss_meals", "ss_meals"), ("My Hero!", "my-hero"), ("walk_ cycle", "walk_cycle"), ("a _ b", "a-b"), ("___", "x"), ("Café_01", "cafe_01")] {
+            assert_eq!(sheet_name(name, "x"), want, "{name}");
+        }
+        assert_eq!(slug("run_0", "x"), "run-0");
     }
 
     #[test]

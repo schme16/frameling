@@ -5,7 +5,7 @@
 use crate::clip_play::direction_name;
 use crate::engines_more::{css_id, css_prefix, css_preview_page, css_sprites, godot_atlas_texture, godot_node_name, godot_resource_path, godot_scene, godot_sprite_frames, godot_texture_path, unity_sheet, Data as MoreData, UNITY_ASMDEF, UNITY_ASMDEF_NAME, UNITY_SCRIPT, UNITY_SCRIPT_NAME};
 use crate::pack::At;
-use crate::plan::slug;
+use crate::plan::{sheet_name, slug};
 use crate::pngio::encode_png;
 use crate::settings::{Content, JsonStyle, Layout as LayoutKind, SheetSettings};
 use crate::sheet::*;
@@ -239,7 +239,7 @@ pub fn build_sheet_files(job: &SheetJob) -> Result<SheetFiles> {
     let doc_name = fl_doc::jv::s(job.doc, "name").unwrap_or("");
     let texture_path = if job.typed_name && sheet.godot_path.trim().is_empty() { format!("res://sprites/{}.png", job.name) } else { godot_texture_path(&sheet.godot_path, doc_name) };
     let godot_base = texture_path.rsplit('/').next().map(|f| match f.rfind('.') { Some(i) => f[..i].to_string(), None => f.to_string() }).unwrap_or_default();
-    let base = if engine == "godot" && !godot_base.is_empty() { godot_base } else if job.typed_name { job.name.to_string() } else { slug(job.name, "sprites") };
+    let base = if engine == "godot" && !godot_base.is_empty() { godot_base } else if job.typed_name { job.name.to_string() } else { sheet_name(job.name, "sprites") };
 
     if separate && sheet.separate_files {
         let mut files = Vec::new();

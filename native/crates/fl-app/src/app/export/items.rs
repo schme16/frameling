@@ -10,7 +10,7 @@ use fl_doc::boards::{active_artboard, artboard_doc, artboards_of};
 use fl_doc::jv::{s, s_or_empty};
 use fl_export::artboard_export::{settings_of_one, ArtboardPlan, Mode};
 use fl_export::layer_export::{chosen_ids, layer_names, layers_mode, layers_of, layers_off, layers_summary, one_layer, plan_layers, together_settings, usual_ids, LayerSet};
-use fl_export::plan::{extension_of, out_name, plan_export, slug, typed_name, Plan};
+use fl_export::plan::{extension_of, out_name, Plan, plan_export, sheet_name, typed_name};
 use fl_export::settings::{format_info, ExportSettings, Items};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -165,7 +165,7 @@ pub fn file_names(d: &Dialog) -> String {
     let sheet = st.format == "sheet";
     let typed = typed_name(&st).is_some();
     let file = |plan_name: &str| match sheet {
-        true => format!("{}.png", if typed { plan_name.to_string() } else { slug(plan_name, "sprites") }),
+        true => format!("{}.png", if typed { plan_name.to_string() } else { sheet_name(plan_name, "sprites") }),
         false => format!("{plan_name}.{}", extension_of(&st)),
     };
     let ids = chosen(d);
@@ -194,14 +194,16 @@ pub fn file_names(d: &Dialog) -> String {
     t
 }
 
-/// The name box: it starts as the drawing's name, and what is typed is used just as it is.
+/// The name box: it starts as the name the drawing goes by (its file's, once it is saved), and what is typed is used just as it is.
+/// In stream-safe mode a file's name is not shown: the box is empty, with a stand-in.
 pub fn name_row(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
-    let own = out_name(&d.doc, &ExportSettings::default());
+    let own = if d.hide_name { String::new() } else { out_name(&d.doc, &ExportSettings::default()) };
+    let hint = if d.hide_name { "My drawing" } else { own.as_str() };
     heading(ui, cx, "Name", w);
     if d.name.from.as_ref() != Some(&d.st.name) {
         d.name = NameBox { text: d.st.name.clone().unwrap_or_else(|| own.clone()), from: Some(d.st.name.clone()) };
     }
-    let r = ui::input(ui, cx, Id::unique("export-name"), &mut d.name.text, w, &own);
+    let r = ui::input(ui, cx, Id::unique("export-name"), &mut d.name.text, w, hint);
     if r.changed() {
         if let Some((at, _)) = d.name.text.char_indices().nth(MAX_NAME) {
             d.name.text.truncate(at);
@@ -211,10 +213,11 @@ pub fn name_row(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     }
     // Left empty, the box says what will be used instead.
     if r.lost_focus() && d.st.name.is_none() {
-        d.name.text = own;
+        d.name.text = own.clone();
     }
     ui::gap(ui, 4.0);
-    note(ui, cx, &file_names(d), w);
+    let hidden = d.hide_name && d.st.name.is_none();
+    note(ui, cx, &if hidden { "Saves under your drawing's file name, which stream-safe mode keeps off the screen.".into() } else { file_names(d) }, w);
     if d.st.name.is_some() && link(ui, cx, Id::unique("export-own-name"), "Use the drawing's name", true) {
         d.st.name = None;
     }

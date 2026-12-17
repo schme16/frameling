@@ -164,7 +164,7 @@ impl Timelapse {
 
     fn doc_now(&self) -> (String, String) {
         let st = self.store.borrow();
-        (fl_doc::jv::s_or_empty(st.doc(), "id").to_string(), fl_doc::jv::s_or_empty(st.doc(), "name").to_string())
+        (fl_doc::jv::s_or_empty(st.doc(), "id").to_string(), crate::app::files::names::document_title(st.ui().file_path.as_deref(), fl_doc::jv::s_or_empty(st.doc(), "name")))
     }
 
     fn version(&self) -> u64 {

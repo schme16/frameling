@@ -142,7 +142,8 @@ impl TilesetExport {
         }
         let Ok(st) = self.store.try_borrow() else { return };
         // The whole drawing, with a tile that is open on the canvas put back in it.
-        let (doc, blobs, frame) = (st.root_doc().into_owned(), st.blobs.clone(), st.ui().frame);
+        let (mut doc, blobs, frame) = (st.root_doc().into_owned(), st.blobs.clone(), st.ui().frame);
+        crate::app::files::names::name_after_file(&mut doc, st.ui().file_path.as_deref());
         drop(st);
         self.stage = Stage::Dialog(Box::new(Win::new(doc, blobs, frame, self.saved.settings.clone())));
     }
