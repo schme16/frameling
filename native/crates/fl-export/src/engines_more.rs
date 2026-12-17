@@ -123,6 +123,8 @@ pub fn css_sprites(d: &Data, prefix: &str, pixel_art: bool, separate: bool) -> S
     let (frame_ids, anim_ids) = css_names(d, separate);
     let mut out: Vec<String> = Vec::new();
     let first = d.cells.first();
+    // Artboards packed together can be different sizes: one that isn't the first one's size says its own.
+    let base_size = |c: &Cell| first.is_none_or(|f| (f.image.width, f.image.height) == (c.image.width, c.image.height));
     let use_class = if !d.animations.is_empty() { anim_ids[0].clone() } else { frame_ids.first().cloned().unwrap_or_else(|| "frame".into()) };
     out.push(format!("/* Made with Frameling. Use: <div class=\"{p} {p}-{use_class}\"></div> */"));
     out.push(format!(".{p} {{"));
@@ -139,7 +141,7 @@ pub fn css_sprites(d: &Data, prefix: &str, pixel_art: bool, separate: bool) -> S
     out.push(String::new());
     for (i, c) in d.cells.iter().enumerate() {
         let cls = if separate { format!("{p}-{}", frame_ids[i]) } else { format!("{p}-frame-{}", frame_ids[i]) };
-        let size = if separate { format!(" width: {}px; height: {}px;", c.image.width, c.image.height) } else { String::new() };
+        let size = if separate || !base_size(c) { format!(" width: {}px; height: {}px;", c.image.width, c.image.height) } else { String::new() };
         out.push(format!(".{cls} {{ background-position: {};{size} }}", pos(d.layout.positions[i])));
     }
     for (k, anim) in d.animations.iter().enumerate() {
@@ -154,6 +156,11 @@ pub fn css_sprites(d: &Data, prefix: &str, pixel_art: bool, separate: bool) -> S
         let seconds = round_to(total / anim.fps, 10000.0);
         out.push(String::new());
         out.push(format!(".{name} {{"));
+        let shown = &d.cells[runs[0].0];
+        if !base_size(shown) {
+            out.push(format!("  width: {}px;", shown.image.width));
+            out.push(format!("  height: {}px;", shown.image.height));
+        }
         out.push(format!("  background-position: {};", pos(d.layout.positions[runs[0].0])));
         out.push(format!("  animation: {name} {}s step-end {};", num(seconds), if anim.r#loop { "infinite".to_string() } else { format!("{} forwards", num(times)) }));
         out.push("}".into());

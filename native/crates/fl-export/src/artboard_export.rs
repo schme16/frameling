@@ -238,7 +238,7 @@ pub fn speed_note(mode: Mode, boards: &[(String, f64)]) -> Option<String> {
     let words = fl_doc::boards::rates::rate_words(&boards.iter().map(|b| b.1).collect::<Vec<_>>());
     match mode {
         Mode::Each => return Some(format!("The artboards play at different speeds ({words}); each file keeps its own.")),
-        Mode::Atlas => return Some(format!("The artboards play at different speeds ({words}); each animation in the JSON has its own.")),
+        Mode::Atlas => return Some(format!("The artboards play at different speeds ({words}); each animation keeps its own.")),
         Mode::One => return None,
         Mode::Joined => {}
     }

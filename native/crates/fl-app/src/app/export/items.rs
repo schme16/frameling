@@ -170,7 +170,7 @@ pub fn file_names(d: &Dialog) -> String {
     };
     let ids = chosen(d);
     let (names, total) = match (kind(d), mode(d)) {
-        (Items::Artboards, Mode::Atlas) => (vec![format!("{}.png", typed_name(&st).unwrap_or_else(|| format!("{}-atlas", out_name(&d.doc, &st))))], 1),
+        (Items::Artboards, Mode::Atlas) => (vec![format!("{}.png", fl_export::artboard_atlas::atlas_name(s(&d.doc, "name").unwrap_or(""), typed_name(&st), &st.sheet))], 1),
         (Items::Artboards, Mode::Each) => {
             let one = |id: &String| {
                 let doc = artboard_doc(&d.doc, id);

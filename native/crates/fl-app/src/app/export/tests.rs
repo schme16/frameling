@@ -327,3 +327,51 @@ fn godot_files_look_for_their_picture_next_to_them() {
     }
     let _ = std::fs::remove_dir_all(&r.dir);
 }
+
+/// Puts a second artboard in the window's drawing, smaller than the first and with more than one frame.
+fn give_it_a_cast(d: &mut Dialog) {
+    let mut doc = (*d.doc).clone();
+    doc["activeArtboard"] = serde_json::json!("a");
+    doc["artboards"] = serde_json::json!([
+        {"id": "a", "name": "toast", "x": 0, "y": 0},
+        {"id": "b", "name": "Coin", "x": 2000, "y": 0, "content": {"width": 20, "height": 30, "background": "#ffcc00", "length": 2, "animated": true, "fps": 6, "layers": [], "clips": [], "markers": []}}
+    ]);
+    d.doc = std::rc::Rc::new(doc);
+    items::set_kind(d, Items::Artboards);
+    d.st.format = "sheet".into();
+    d.st.items_as = Some("atlas".into());
+}
+
+#[test]
+fn packed_artboards_draw_for_every_engine() {
+    let mut r = rig("cast-draw");
+    r.open_window();
+    give_it_a_cast(r.window());
+    for e in ["godot", "unity", "phaser", "pixi", "css", "json", "none"] {
+        for content in [fl_export::settings::Content::Animation, fl_export::settings::Content::Separate] {
+            let d = r.window();
+            (d.st.sheet.engine, d.st.sheet.content, d.st.sheet.separate_files) = (Some(e.into()), content, true);
+            assert!(dialog::packed_artboards(d));
+            r.frame();
+        }
+    }
+}
+
+#[test]
+fn packed_artboards_come_out_as_a_sprite_each_for_godot() {
+    let mut r = rig("cast-godot");
+    r.open_window();
+    give_it_a_cast(r.window());
+    let d = r.window();
+    d.st.sheet.engine = Some("godot".into());
+    d.st.sheet.content = fl_export::settings::Content::Separate;
+    let folder = r.dir.join("cast");
+    r.export_to(Target::Folder(folder.clone()));
+    r.until("the cast to finish", |e| matches!(e.stage, Stage::Idle));
+    let names = names_in(&folder);
+    for want in ["kitchen-atlas.png", "toast_", "coin_frame_1.tres", "coin_frame_2.tres"] {
+        assert!(names.iter().any(|n| n.starts_with(want)), "{want} in {names:?}");
+    }
+    assert!(godot_files_find_each_other(&folder) >= 3);
+    let _ = std::fs::remove_dir_all(&r.dir);
+}

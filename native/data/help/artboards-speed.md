@@ -10,7 +10,7 @@ Every [artboard](help:artboards) plays at its own speed, in frames per second (*
 
 **Playing and exporting:**
 - **Play all in order** plays each artboard at its own speed.
-- **Each as its own file**, and **Packed onto one sheet**, keep each artboard's speed. In the sheet's JSON every animation has its own fps.
+- **Each as its own file**, and **Packed onto one sheet**, keep each artboard's speed: on the sheet, every animation has its own.
 - **All in order, as one** is one film, and a film has one speed. It uses the first artboard's, so the others run faster or slower, and the Export dialog tells you which. Export them as separate files to keep each speed.
 
 **Good to know:**

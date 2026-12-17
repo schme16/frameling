@@ -388,6 +388,11 @@ fn layers_in_one(d: &Dialog) -> bool {
     super::items::kind(d) == fl_export::settings::Items::Layers && super::items::mode(d) == fl_export::artboard_export::Mode::Joined
 }
 
+/// Artboards packed onto one sheet.
+pub(super) fn packed_artboards(d: &Dialog) -> bool {
+    super::items::kind(d) == fl_export::settings::Items::Artboards && super::items::mode(d) == fl_export::artboard_export::Mode::Atlas
+}
+
 fn which_frames(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     let doc = d.doc.clone();
     let info = format_info(&d.st.format);
@@ -399,6 +404,10 @@ fn which_frames(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     }
     if layers_in_one(d) {
         note(ui, cx, &super::items::single_frame_note(d, d.frame()), w);
+        return;
+    }
+    if packed_artboards(d) {
+        note(ui, cx, "Every frame of each ticked artboard goes on the sheet.", w);
         return;
     }
     if still {
@@ -594,7 +603,8 @@ fn sheet_where(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     if !layers_in_one(d) {
         super::third::sheet_flow_notes(ui, cx, d, w);
     }
-    if engine == "json" {
+    // Packed artboards always list their frames by name.
+    if engine == "json" && !packed_artboards(d) {
         let v = if d.st.sheet.json_style == JsonStyle::Hash { "hash" } else { "array" };
         if let Some(n) = seg(ui, cx, "json-style", w, &[("array", "Frames as a list"), ("hash", "Frames by name")], v) {
             d.st.sheet.json_style = if n == "hash" { JsonStyle::Hash } else { JsonStyle::Array };
@@ -602,16 +612,32 @@ fn sheet_where(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     }
 }
 
+fn pot_check(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
+    if let Some(v) = check(ui, cx, "pot", d.st.sheet.pot, "Make the sheet a power-of-two size (64, 128, 256...)", true, "", w) {
+        d.st.sheet.pot = v;
+    }
+}
+
 fn sheet_layout(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     // Layers on one sheet are always sprites of their own, so that isn't asked.
     let layers = layers_in_one(d);
     let separate = layers || d.st.sheet.content == Content::Separate;
+    let boards = packed_artboards(d);
+    // The JSON for packed artboards has a layout of its own, so there's only the one thing to choose.
+    if boards && d.st.sheet.engine_id() == "json" {
+        heading(ui, cx, "Sheet", w);
+        note(ui, cx, "Empty space is trimmed and everything is packed tight, so the picture is as small as it can be.", w);
+        pot_check(ui, cx, d, w);
+        return;
+    }
     if !layers {
         heading(ui, cx, "What's on it", w);
         if let Some(n) = seg(ui, cx, "content", w, &[("animation", "An animation"), ("separate", "Separate sprites")], if separate { "separate" } else { "animation" }) {
             d.st.sheet.content = if n == "separate" { Content::Separate } else { Content::Animation };
         }
-        if separate {
+        if boards && separate {
+            note(ui, cx, "Each artboard is a sprite, named after it. One with several frames gives you a sprite for each.", w);
+        } else if separate {
             if let Some(n) = seg(ui, cx, "separate-files", w, &[("one", "All on one sheet"), ("each", "One PNG each")], if d.st.sheet.separate_files { "each" } else { "one" }) {
                 d.st.sheet.separate_files = n == "each";
             }
@@ -619,7 +645,7 @@ fn sheet_layout(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
         }
         ui::gap(ui, 12.0);
     }
-    if !layers && separate && d.st.sheet.separate_files {
+    if !layers && !boards && separate && d.st.sheet.separate_files {
         if let Some(v) = check(ui, cx, "trim", d.st.sheet.trim, "Trim empty space around each sprite", true, "", w) {
             d.st.sheet.trim = v;
         }
@@ -658,9 +684,7 @@ fn sheet_layout(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     if let Some(v) = check(ui, cx, "trim", d.st.sheet.trim, "Trim empty space around each frame", true, "", w) {
         d.st.sheet.trim = v;
     }
-    if let Some(v) = check(ui, cx, "pot", d.st.sheet.pot, "Make the sheet a power-of-two size (64, 128, 256...)", true, "", w) {
-        d.st.sheet.pot = v;
-    }
+    pot_check(ui, cx, d, w);
     if !separate {
         if let Some(v) = check(ui, cx, "dedupe", d.st.sheet.dedupe, "Store repeated frames once", true, "", w) {
             d.st.sheet.dedupe = v;

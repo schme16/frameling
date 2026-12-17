@@ -25,12 +25,12 @@ pub fn safe_name(text: &str, fallback: &str) -> String {
 }
 
 #[derive(Default)]
-struct Uniquer {
+pub(crate) struct Uniquer {
     used: HashSet<String>,
 }
 
 impl Uniquer {
-    fn take(&mut self, name: &str) -> String {
+    pub(crate) fn take(&mut self, name: &str) -> String {
         let mut n = name.to_string();
         let mut k = 2;
         while self.used.contains(&n) {
@@ -236,6 +236,34 @@ pub fn build_sheet_files(job: &SheetJob) -> Result<SheetFiles> {
         }
     }
     let names = if separate { separate_sprite_names(start, end, &clips, &markers) } else { animation_cell_names(&animations, &cell_of_frame, cells.len()) };
+    let too_big = format!("The sheet would be bigger than {} pixels on a side. Try a smaller size, trimming, or exporting one clip at a time.", job.max_side);
+    write_sheet(job, Ready { cells, cell_of_frame, animations, names, cell_fps: None, godot_files: None, too_big })
+}
+
+/// Cells, animations and names, worked out and waiting to be laid out and written for an engine.
+pub(crate) struct Ready {
+    pub cells: Vec<Cell>,
+    pub cell_of_frame: Vec<usize>,
+    pub animations: Vec<Animation>,
+    pub names: Vec<String>,
+    /// Each cell's own speed, when they come from artboards that play at different rates.
+    pub cell_fps: Option<Vec<f64>>,
+    /// What Godot's file for each separate sprite is called (None: the sheet's name, then the sprite's).
+    pub godot_files: Option<Vec<String>>,
+    /// What to say when it doesn't fit on one picture.
+    pub too_big: String,
+}
+
+/// Lays the cells out and writes the files for the chosen engine: the half a single drawing and packed artboards share.
+pub(crate) fn write_sheet(job: &SheetJob, ready: Ready) -> Result<SheetFiles> {
+    let Ready { cells, cell_of_frame, animations, names, cell_fps, godot_files, too_big } = ready;
+    let sheet = job.sheet;
+    let slices = job.slices;
+    let (start, end) = job.range;
+    let separate = sheet.content == Content::Separate;
+    let engine = sheet.engine_id();
+    let clips = list(job.doc, "clips");
+    let fps = f_or(job.doc, "fps", 12.0);
     let doc_name = fl_doc::jv::s(job.doc, "name").unwrap_or("");
     let own = if job.typed_name { job.name.to_string() } else { sheet_name(job.name, "sprites") };
     let texture_path = godot_texture_path(&sheet.godot_path, &format!("{own}.png"));
@@ -256,7 +284,7 @@ pub fn build_sheet_files(job: &SheetJob) -> Result<SheetFiles> {
         LayoutKind::Packed => layout_packed(&cells, sheet.padding, sheet.pot, sheet.extrude_px(), job.max_side),
         LayoutKind::Grid => Some(layout_cells(&cells, &grid)),
     };
-    let too_big = || anyhow!("The sheet would be bigger than {} pixels on a side. Try a smaller size, trimming, or exporting one clip at a time.", job.max_side);
+    let too_big = || anyhow!("{too_big}");
     let layout = layout.ok_or_else(too_big)?;
     if layout.width > job.max_side || layout.height > job.max_side {
         return Err(too_big());
@@ -267,12 +295,12 @@ pub fn build_sheet_files(job: &SheetJob) -> Result<SheetFiles> {
     let s_names = sl::slice_names(slices, &names, &|n| safe_name(n, "slice"));
     let at0 = layout.positions.get(cell_of_frame.first().copied().unwrap_or(0)).copied().unwrap_or(At { x: 0, y: 0 });
     // Where an exported frame sits on the sheet (the one that holds a key of a moving slice).
-    let last_frame = job.frames.len().saturating_sub(1);
+    let last_frame = cell_of_frame.len().saturating_sub(1);
     let at_frame = |frame: usize| -> At { layout.positions.get(cell_of_frame.get(frame.min(last_frame)).copied().unwrap_or(0)).copied().unwrap_or(at0) };
     let key_names = sl::slice_key_names(slices, &s_names, &names);
-    let frame_count = job.frames.len();
+    let frame_count = cell_of_frame.len();
     let generic_json = || {
-        let mut a = build_atlas(&AtlasInput { image: &image, layout: &layout, cells: &cells, cell_of_frame: &cell_of_frame, animations: &animations, fps, scale: job.scale, frame_count: job.frames.len(), names: &names, hash: sheet.json_style == JsonStyle::Hash, cell_fps: None });
+        let mut a = build_atlas(&AtlasInput { image: &image, layout: &layout, cells: &cells, cell_of_frame: &cell_of_frame, animations: &animations, fps, scale: job.scale, frame_count, names: &names, hash: sheet.json_style == JsonStyle::Hash, cell_fps: cell_fps.as_deref() });
         if !slices.is_empty() {
             if let Some(m) = a.get_mut("meta").and_then(Value::as_object_mut) {
                 m.insert("slices".into(), sl::slice_meta(slices, &s_names));
@@ -393,7 +421,8 @@ pub fn build_sheet_files(job: &SheetJob) -> Result<SheetFiles> {
             let md = MoreData { image: &image, layout: &layout, cells: &cells, cell_of_frame: &cell_of_frame, animations: &animations, names: &names };
             if separate {
                 for (i, c) in cells.iter().enumerate() {
-                    files.push((format!("{base}-{}.tres", slug(&names[i], "sprite")), godot_atlas_texture(&texture_path, c, layout.positions[i]).into_bytes()));
+                    let file = godot_files.as_ref().map_or_else(|| format!("{base}-{}.tres", slug(&names[i], "sprite")), |f| format!("{}.tres", f[i]));
+                    files.push((file, godot_atlas_texture(&texture_path, c, layout.positions[i]).into_bytes()));
                 }
             } else {
                 files.push((format!("{base}.tres"), godot_sprite_frames(&texture_path, &md, job.native_bounce).into_bytes()));

@@ -119,6 +119,19 @@ pub fn single_frame_note(d: &Dialog, frame: usize) -> String {
     fl_export::artboard_export::single_frame_note(plan_of(d).as_deref(), frame)
 }
 
+/// What each artboard turns into on a packed sheet, for where it's going.
+fn atlas_note(sheet: &fl_export::settings::SheetSettings) -> &'static str {
+    use fl_export::settings::Content;
+    match sheet.engine_id() {
+        "none" => "Every ticked artboard goes on the one picture.",
+        "json" => "Each artboard becomes an animation in the JSON, named after it; its clips come along as \"artboard/clip\".",
+        _ if sheet.content == Content::Separate => "Each artboard is a sprite of its own, named after it.",
+        "unity" => "Each artboard becomes an animation, named after it; its clips come along as \"artboard_clip\".",
+        "css" => "Each artboard becomes an animation, named after it; its clips come along as \"artboard-clip\".",
+        _ => "Each artboard becomes an animation, named after it; its clips come along as \"artboard/clip\".",
+    }
+}
+
 /// The row under "Artboards": how they go out, which ones, and what each way needs.
 pub fn row(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     let doc = d.doc.clone();
@@ -184,7 +197,7 @@ pub fn row(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
                 note(ui, cx, &t, w);
             }
         }
-        Mode::Atlas => note(ui, cx, "Each artboard becomes an animation in the JSON, named after it; its clips come along as \"artboard/clip\".", w),
+        Mode::Atlas => note(ui, cx, atlas_note(&d.st.sheet), w),
         Mode::Each => note(ui, cx, &format!("{} file{}, each with its artboard's name.", picked.len(), if picked.len() == 1 { "" } else { "s" }), w),
         Mode::One => {}
     }
