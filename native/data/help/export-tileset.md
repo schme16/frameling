@@ -8,7 +8,7 @@ Leave **Godot TileSet** and **Godot scene** ticked, pick a folder inside your Go
 - **name.tres**: a TileSet. Animated tiles keep their frames and timing. Collision shapes become a physics layer, custom values become custom data layers, and terrains become a terrain set, so the level is playable straight away (see [Collision shapes](help:tile-collision), [Custom values](help:tile-values) and [Terrains](help:tile-terrains)).
 - **name.tscn**: a scene with one **TileMapLayer** for each of your tilemap layers, painted just like yours, flips, turns and all. Each layer is scaled to its pixel size, so the level is the same size in Godot as in Frameling. Drop it into a level.
 
-The files point at **res://tiles/name.png** unless you type another place. Put the picture there (or change the path to where it will live) and Godot opens everything without any setting up. The scene turns off smoothing so pixel art stays crisp.
+The files look for the picture right next to them, so any folder in your project works and Godot opens everything without any setting up. Keeping the picture somewhere else? Type where it will live, like **res://art/tiles.png**. The scene turns off smoothing so pixel art stays crisp.
 
 ## The picture
 

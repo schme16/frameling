@@ -5,8 +5,7 @@ This takes about a minute. It's written for Godot 4.
 1. Press **Ctrl+E**, pick **Sprite sheet**, then the **Godot** card.
 2. Pixel art goes out at real size by itself.
 3. Leave **Also make a ready-to-play scene** ticked.
-4. Check **Where the picture will live in your Godot project**. The default is `res://sprites/<your name>.png`. Change it if your project keeps pictures somewhere else, for example `res://art/hero.png`.
-5. Press **Export** and choose the folder **inside your Godot project** that matches that path. For `res://sprites/`, that's the `sprites` folder in your project (make it if it doesn't exist).
+4. Press **Export** and choose any folder **inside your Godot project**, for example `textures/hero`.
 
 ## In Godot
 
@@ -30,4 +29,6 @@ With **Separate sprites**, each sprite gets its own small `.tres` (an *AtlasText
 
 ## If Godot says a file is missing
 
-The path you typed in Frameling has to match where the picture really is in your Godot project. Fix the path in the export dialog and export again, replacing the old files.
+The files look for their picture right next to them, so keep the `.png`, the `.tres` and the `.tscn` in the same folder. To move them, move the whole folder, or move them inside Godot, which keeps track for you.
+
+Files from older versions of Frameling always looked in `res://sprites`. Export them again, replacing the old ones, and they'll load from where they are.

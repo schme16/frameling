@@ -424,7 +424,7 @@ fn body(ui: &mut Ui, cx: &mut Cx, win: &mut Win, w: f32, maps: usize, name: &str
         win.st.godot_scene = v;
     }
     if win.st.godot || win.st.godot_scene {
-        ui::words(ui, "Where the picture will live in your Godot project", 700, cx.look.metrics().fs, cx.pal.text, cx.look, w);
+        ui::words(ui, "Moving the picture somewhere else in your Godot project? (optional)", 700, cx.look.metrics().fs, cx.pal.text, cx.look, w);
         ui::gap(ui, 4.0);
         let hint = tileset_texture_path("", name);
         ui::input(ui, cx, Id::unique("export-tileset-path"), &mut win.st.godot_path, w, &hint);

@@ -74,7 +74,10 @@ impl Dialog {
 
     /// The settings as they go out: a sprite sheet for an engine, made of pixel art, is at real size whatever the buttons last said.
     pub fn settings(&self) -> ExportSettings {
-        with_real_size(&self.doc, &self.st)
+        let mut st = with_real_size(&self.doc, &self.st);
+        // The files look for their picture next to them. A path kept by an older version isn't shown here, so it isn't used either.
+        st.sheet.godot_path.clear();
+        st
     }
 
     /// The copy whole again, to hand to the worker.
@@ -572,11 +575,20 @@ fn sheet_where(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
         if id == "json" {
             d.st.sheet.json = true;
         }
+        if id == "godot" {
+            d.st.sheet.godot_scene = true;
+        }
     }
     if let Some(e) = ENGINES.iter().find(|e| e.0 == engine) {
         let link_text = if e.3 { format!("How to use it in {}", e.1) } else { "How to use it".to_string() };
         if note_link(ui, cx, Id::unique("export-engine-help"), &format!("{}.", e.2), &link_text, w) {
             crate::app::help::ask(ui.ctx(), engine_help(&engine), None);
+        }
+    }
+    if engine == "godot" && !layers_in_one(d) && d.st.sheet.content != Content::Separate {
+        ui::gap(ui, 4.0);
+        if let Some(v) = check(ui, cx, "godot-scene", d.st.sheet.godot_scene, "Also make a ready-to-play scene", true, "", w) {
+            d.st.sheet.godot_scene = v;
         }
     }
     if !layers_in_one(d) {

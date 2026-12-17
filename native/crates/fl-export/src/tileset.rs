@@ -36,7 +36,7 @@ pub struct TilesetSettings {
     pub godot_scene: bool,
     pub json: bool,
     pub tiled: bool,
-    /// Where the picture will live in the Godot project. Empty: res://tiles/<name>.png.
+    /// Where the picture will live in the Godot project, when it isn't next to the other files. Empty: next to them.
     pub godot_path: String,
 }
 
@@ -759,11 +759,11 @@ pub fn tileset_json(atlas: &Atlas, image: &str, fps: f64, maps: &[LayerMap]) -> 
 
 // ---------------------------------------------------------------- the files
 
-/// Where the picture lives in the Godot project.
+/// Where the Godot files look for the picture: next to them, unless a path was typed.
 pub fn tileset_texture_path(custom: &str, name: &str) -> String {
     let c = custom.trim().replace('\\', "/");
     if c.is_empty() {
-        return format!("res://tiles/{}.png", sheet_name(name, "tileset"));
+        return format!("{}.png", sheet_name(name, "tileset"));
     }
     if c.starts_with("res://") { c } else { format!("res://{}", c.trim_start_matches('/')) }
 }

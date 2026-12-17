@@ -237,9 +237,10 @@ pub fn build_sheet_files(job: &SheetJob) -> Result<SheetFiles> {
     }
     let names = if separate { separate_sprite_names(start, end, &clips, &markers) } else { animation_cell_names(&animations, &cell_of_frame, cells.len()) };
     let doc_name = fl_doc::jv::s(job.doc, "name").unwrap_or("");
-    let texture_path = if job.typed_name && sheet.godot_path.trim().is_empty() { format!("res://sprites/{}.png", job.name) } else { godot_texture_path(&sheet.godot_path, doc_name) };
+    let own = if job.typed_name { job.name.to_string() } else { sheet_name(job.name, "sprites") };
+    let texture_path = godot_texture_path(&sheet.godot_path, &format!("{own}.png"));
     let godot_base = texture_path.rsplit('/').next().map(|f| match f.rfind('.') { Some(i) => f[..i].to_string(), None => f.to_string() }).unwrap_or_default();
-    let base = if engine == "godot" && !godot_base.is_empty() { godot_base } else if job.typed_name { job.name.to_string() } else { sheet_name(job.name, "sprites") };
+    let base = if engine == "godot" && !godot_base.is_empty() { godot_base } else { own };
 
     if separate && sheet.separate_files {
         let mut files = Vec::new();

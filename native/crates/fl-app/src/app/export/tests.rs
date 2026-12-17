@@ -290,3 +290,40 @@ fn every_export_starts_with_the_files_name() {
     assert!(r.window().plan().name.starts_with("ss_meals"));
     let _ = std::fs::remove_dir_all(&r.dir);
 }
+
+/// Every file a Godot file asks for is in the folder with it, whichever folder that is.
+fn godot_files_find_each_other(folder: &std::path::Path) -> usize {
+    let mut n = 0;
+    for name in names_in(folder).iter().filter(|f| f.ends_with(".tres") || f.ends_with(".tscn")) {
+        let text = std::fs::read_to_string(folder.join(name)).unwrap();
+        for line in text.lines().filter(|l| l.starts_with("[ext_resource")) {
+            let path = line.split(" path=\"").nth(1).and_then(|r| r.split('"').next()).unwrap();
+            assert!(!path.contains('/') && folder.join(path).is_file(), "{name} asks for {path}");
+            n += 1;
+        }
+    }
+    n
+}
+
+#[test]
+fn godot_files_look_for_their_picture_next_to_them() {
+    use fl_export::settings::Content;
+    let mut r = rig("godot-paths");
+    for (tag, content) in [("anim", Content::Animation), ("sep", Content::Separate)] {
+        r.open_window();
+        let mut st = ExportSettings { format: "sheet".into(), transparent: true, ..Default::default() };
+        st.sheet.engine = Some("godot".into());
+        st.sheet.content = content;
+        st.sheet.godot_scene = true;
+        // Kept by an older version: the window has no box for it, so it isn't used.
+        st.sheet.godot_path = "res://sprites/old.png".into();
+        r.window().st = st;
+        let folder = r.dir.join("textures").join(tag);
+        std::fs::create_dir_all(&folder).unwrap();
+        r.export_to(Target::Folder(folder.clone()));
+        r.until("the Godot files to finish", |e| matches!(e.stage, Stage::Idle));
+        assert!(folder.join("kitchen.png").is_file());
+        assert!(godot_files_find_each_other(&folder) >= 2, "{tag}: {:?}", names_in(&folder));
+    }
+    let _ = std::fs::remove_dir_all(&r.dir);
+}

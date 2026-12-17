@@ -3,7 +3,7 @@
 
 use crate::clip_play::direction_name;
 use crate::pack::At;
-use crate::plan::{sheet_name, slug};
+use crate::plan::slug;
 use crate::sheet::{animation_runs, play_extras, Animation, Cell, Layout};
 use fl_format::load::js::n as jn;
 use fl_geom::js::num_to_string as num;
@@ -200,11 +200,12 @@ fn gd_float(n: f64) -> String {
     if n.fract() == 0.0 { format!("{n:.1}") } else { num(round_to(n, 10000.0)) }
 }
 
-/// Where the sheet's picture will live in a Godot project.
-pub fn godot_texture_path(custom: &str, doc_name: &str) -> String {
+/// Where the Godot files look for the sheet's picture. Godot reads a plain file name as "next to this file", so the set works in whichever
+/// folder it is exported to, and goes on working when that folder is moved or copied into a project. A path given by hand is used instead.
+pub fn godot_texture_path(custom: &str, picture: &str) -> String {
     let c = custom.trim().replace('\\', "/");
     if c.is_empty() {
-        return format!("res://sprites/{}.png", sheet_name(doc_name, "sprites"));
+        return picture.to_string();
     }
     if c.starts_with("res://") { c } else { format!("res://{}", c.trim_start_matches('/')) }
 }
