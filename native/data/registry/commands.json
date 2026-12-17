@@ -12187,6 +12187,28 @@
   "hasChecked": false
  },
  {
+  "id": "file.exportLayers",
+  "label": "Export layers...",
+  "category": "File",
+  "description": "Exports each layer as its own file, or every layer as a sprite on one sheet. Tick the layers you want and give the files a name.",
+  "help": "export-items",
+  "keywords": [
+   "layer",
+   "separate layers",
+   "each layer",
+   "split layers",
+   "parts",
+   "cutout",
+   "batch export",
+   "png",
+   "zip"
+  ],
+  "global": true,
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
   "id": "file.exportPsd",
   "label": "Export Photoshop layers (PSD)...",
   "category": "File",

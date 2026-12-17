@@ -31,6 +31,7 @@ ENTRIES = [
     P("import-photocraft", run=["file.importPhotocraft"]),
     P("exporting", run=["file.export"]),
     P("export-ways", run=["file.export"]),
+    P("export-items", doc="puppet", run=["file.exportLayers"]),
     P("export-video", run=["file.export"]),
     P("export-sheet", run=["file.export"]),
     P("export-unity", run=["file.export"]),

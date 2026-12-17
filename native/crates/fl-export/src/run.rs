@@ -7,7 +7,8 @@ use crate::contact::Sheet;
 use crate::icons::{build_icns, build_ico, favicon_html, favicon_manifest, favicon_readme, fit_of, fit_rect, plan_favicon, plan_icons};
 use crate::engines::{build_sheet_files, SheetJob};
 use crate::gif::{build_palette, sample_frames, GifOptions, GifWriter};
-use crate::plan::{frame_number, plan_export, plan_frames, slug, Plan, MAX_SHEET_SIDE};
+use crate::layer_export::LayerSet;
+use crate::plan::{frame_number, plan_export, plan_frames, slug, typed_name, Plan, MAX_SHEET_SIDE};
 use crate::pngio::encode_png;
 use crate::settings::{format_info, ExportSettings, RangeKind};
 use crate::stills::{build_animated_webp, encode_jpeg, encode_webp_still, jpeg_quality_of, webp_delays, webp_lossless_of, webp_quality_of, WebpFrameIn, WebpOut};
@@ -106,6 +107,9 @@ fn export_doc(doc: &Value, back: Back) -> Value {
 
 struct Drawer<'a> {
     doc: Value,
+    /// Layers as the pictures: picture N is layer N on its own, so `doc` is only looked at for the page.
+    layers: Option<&'a LayerSet<'a>>,
+    back: Back,
     blobs: &'a Blobs,
     opts: RenderOptions,
     scale: f64,
@@ -122,7 +126,10 @@ impl Drawer<'_> {
 
     /// The frame drawn into any view: a small picture on a contact sheet, or an icon's size.
     fn draw_view(&self, frame: usize, view: &View) -> Result<Image> {
-        let scene = build_scene_blobs(&self.doc, self.blobs, frame as f64, &self.opts, view);
+        let scene = match self.layers {
+            Some(set) => build_scene_blobs(&export_doc(&set.doc_of(frame), self.back), self.blobs, set.frame as f64, &self.opts, view),
+            None => build_scene_blobs(&self.doc, self.blobs, frame as f64, &self.opts, view),
+        };
         if !scene.unsupported.is_empty() {
             let mut n = self.notes.lock().unwrap();
             for u in &scene.unsupported {
@@ -194,6 +201,15 @@ impl Drop for Relax {
 
 /// Runs the export the settings ask for.
 pub fn run_export(ctx: &RunCtx) -> Result<Made, Stop> {
+    run_with(ctx, None)
+}
+
+/// The same with a set of layers as the pictures, one each: `ctx.doc` is the set's own `strip`.
+pub(crate) fn run_layers(ctx: &RunCtx, set: &LayerSet) -> Result<Made, Stop> {
+    run_with(ctx, Some(set))
+}
+
+fn run_with(ctx: &RunCtx, layers: Option<&LayerSet>) -> Result<Made, Stop> {
     let _relax = Relax;
     let st = ctx.settings;
     let plan = plan_export(ctx.doc, st, ctx.current_frame);
@@ -306,6 +322,8 @@ pub fn run_export(ctx: &RunCtx) -> Result<Made, Stop> {
     }
     let drawer = Drawer {
         doc: export_doc(ctx.doc, back),
+        layers,
+        back,
         blobs: ctx.blobs,
         opts: RenderOptions { background: back != Back::None, ..RenderOptions::default() },
         scale: st.scale,
@@ -350,6 +368,8 @@ pub fn draw_frames(ctx: &RunCtx) -> Result<(Plan, Vec<RawFrame>), Stop> {
     let back = background_for(ctx.doc, st.transparent, true);
     let drawer = Drawer {
         doc: export_doc(ctx.doc, back),
+        layers: None,
+        back,
         blobs: ctx.blobs,
         opts: RenderOptions { background: back != Back::None, ..RenderOptions::default() },
         scale: st.scale,
@@ -486,7 +506,8 @@ fn make(ctx: &RunCtx, plan: &Plan, frames: &[usize], drawer: &Drawer, back: Back
                 check(ctx.cancel)?;
                 step(i, format!("Drawing frame {} of {}", i + 1, plan.count));
                 let img = drawer.draw(*f)?;
-                zip.start_file(format!("{}-{}.png", plan.name, frame_number(i, plan.count)), o).map_err(|e| anyhow!("zip: {e}"))?;
+                let tail = drawer.layers.map_or_else(|| frame_number(i, plan.count), |set| set.names[i].clone());
+                zip.start_file(format!("{}-{tail}.png", plan.name), o).map_err(|e| anyhow!("zip: {e}"))?;
                 zip.write_all(&encode_png(&img)?).map_err(|e| anyhow!("zip: {e}"))?;
             }
             step(plan.count, "Packing the zip".into());
@@ -539,8 +560,8 @@ fn make(ctx: &RunCtx, plan: &Plan, frames: &[usize], drawer: &Drawer, back: Back
             }
             step(plan.count, "Packing the sheet".into());
             check(ctx.cancel)?;
-            let slices = crate::slices::slices_for_export(fl_doc::jv::list(ctx.doc, "layers"), st.scale, Some((plan.range.start, plan.range.end)));
-            let out = build_sheet_files(&SheetJob { slices: &slices, doc: ctx.doc, sheet: &st.sheet, frames: imgs, range: (plan.range.start, plan.range.end), whole: st.range == RangeKind::All, clip_id: st.clip_id.as_deref(), scale: st.scale, name: &plan.name, max_side: MAX_SHEET_SIDE, pixel_art: is_crisp(ctx.doc), native_bounce: false })?;
+            let slices = if drawer.layers.is_some() { Vec::new() } else { crate::slices::slices_for_export(fl_doc::jv::list(ctx.doc, "layers"), st.scale, Some((plan.range.start, plan.range.end))) };
+            let out = build_sheet_files(&SheetJob { slices: &slices, doc: ctx.doc, sheet: &st.sheet, frames: imgs, range: (plan.range.start, plan.range.end), whole: st.range == RangeKind::All, clip_id: st.clip_id.as_deref(), scale: st.scale, name: &plan.name, typed_name: crate::plan::typed_name(st).is_some(), max_side: MAX_SHEET_SIDE, pixel_art: is_crisp(ctx.doc), native_bounce: false })?;
             let folder = out.main.trim_end_matches(".png").to_string();
             Ok(Output::Files { folder, files: out.files, main: out.main })
         }
@@ -595,7 +616,7 @@ fn make(ctx: &RunCtx, plan: &Plan, frames: &[usize], drawer: &Drawer, back: Back
         }
         "icons" | "favicon" => {
             let fav = st.format == "favicon";
-            let (icons, favicon) = (plan_icons(st.icon_files.unwrap_or_default(), &slug(doc_name_of(ctx.doc), "icon")), plan_favicon());
+            let (icons, favicon) = (plan_icons(st.icon_files.unwrap_or_default(), &typed_name(st).unwrap_or_else(|| slug(doc_name_of(ctx.doc), "icon"))), plan_favicon());
             let sizes = if fav { favicon.sizes.clone() } else { icons.sizes.clone() };
             let fit = fit_of(st);
             let mut pngs: HashMap<u32, Vec<u8>> = HashMap::new();
@@ -638,7 +659,7 @@ fn make(ctx: &RunCtx, plan: &Plan, frames: &[usize], drawer: &Drawer, back: Back
         }
         "stickers" => {
             let services = crate::stickers::sticker_pick(st.sticker_for.as_deref());
-            let base = slug(doc_name_of(ctx.doc), "sticker");
+            let base = typed_name(st).unwrap_or_else(|| slug(doc_name_of(ctx.doc), "sticker"));
             let fit = fit_of(st);
             let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
             let o = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
@@ -673,7 +694,7 @@ fn make(ctx: &RunCtx, plan: &Plan, frames: &[usize], drawer: &Drawer, back: Back
                             b
                         }
                     };
-                    let name = if plan.count == 1 { base.clone() } else { format!("{base}-{}", crate::plan::frame_number(i, plan.count)) };
+                    let name = if let Some(set) = drawer.layers { format!("{base}-{}", set.names[i]) } else if plan.count == 1 { base.clone() } else { format!("{base}-{}", crate::plan::frame_number(i, plan.count)) };
                     zip.start_file(format!("{}/{name}.{}", sv.id, sv.kind.ext()), o).map_err(|e| anyhow!("zip: {e}"))?;
                     zip.write_all(&bytes).map_err(|e| anyhow!("zip: {e}"))?;
                 }

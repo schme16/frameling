@@ -1,5 +1,5 @@
-//! "Which artboards" in the Export window (`src/artboards/ExportPicker.tsx`): This artboard, Each as its own file, All in order as one, or
-//! Packed onto one sheet, and which artboards to take. The decisions, the plans and the files are `fl_export::artboard_export` (and
+//! "Artboards" under "What to export" in the Export window (`src/artboards/ExportPicker.tsx`): Each as its own file, All in order as one, or
+//! Packed onto one sheet, and which artboards to take (`items.rs` has the choice between frames, layers and artboards). The decisions, the plans and the files are `fl_export::artboard_export` (and
 //! `artboard_atlas` for the sheet); this file is the row, and what the window keeps between frames.
 
 use super::dialog::{heading, note, pills, Dialog, Pill};
@@ -12,16 +12,13 @@ use fl_doc::boards::rates::rate_of;
 use fl_doc::boards::variation_ops::family_of;
 use fl_doc::boards::{active_id, artboards_of, size_of};
 use fl_doc::jv::s_or_empty;
-use fl_export::artboard_export::{effective_mode, film_of, film_settings, mode_off, plan_artboards, speed_note, summary as plan_summary, ArtboardPlan, Film, Mode};
+use fl_export::artboard_export::{artboards_mode, film_of, film_settings, mode_off, plan_artboards, speed_note, summary as plan_summary, ArtboardPlan, Film, Mode};
 use fl_export::plan::{plan_export, Plan};
 use std::rc::Rc;
 
-/// What the window's artboard row is set to. It starts on "This artboard" for a new window.
+/// How the shots of a joined film fit together. Which artboards go out, and how, is in the export settings.
 #[derive(Default, Clone)]
 pub struct Atlas {
-    pub mode: Mode,
-    /// Which artboards (None = all of them).
-    pub ids: Option<Vec<String>>,
     /// How shots of other sizes fit the joined picture ("bars" or "fill"), the picture's size ("first", "largest" or "custom") and the
     /// colour of the bars: the remembered answers, copied in and out by the owner of the window.
     pub fit: String,
@@ -41,14 +38,14 @@ pub struct Cache {
 
 /// The mode the window really is in: what was picked, unless it doesn't go with the format or there is only one artboard.
 pub fn mode(d: &Dialog) -> Mode {
-    if artboards_of(&d.doc).len() < 2 { Mode::One } else { effective_mode(d.atlas.mode, &d.st) }
+    if artboards_of(&d.doc).len() < 2 { Mode::One } else { artboards_mode(&d.st) }
 }
 
 /// The ticked artboards, in list order.
 pub fn chosen(d: &Dialog) -> Vec<String> {
     let all: Vec<String> = artboards_of(&d.doc).iter().map(|a| s_or_empty(a, "id").to_string()).collect();
-    match &d.atlas.ids {
-        Some(ids) => all.into_iter().filter(|a| ids.contains(a)).collect(),
+    match d.st.picked_ids() {
+        Some(ids) => all.into_iter().filter(|a| ids.contains(&a.as_str())).collect(),
         None => all,
     }
 }
@@ -122,43 +119,36 @@ pub fn single_frame_note(d: &Dialog, frame: usize) -> String {
     fl_export::artboard_export::single_frame_note(plan_of(d).as_deref(), frame)
 }
 
-/// The row: which artboards, and what each way needs. Nothing for a drawing with one artboard.
+/// The row under "Artboards": how they go out, which ones, and what each way needs.
 pub fn row(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     let doc = d.doc.clone();
     let list = artboards_of(&doc);
     if list.len() < 2 {
         return;
     }
-    heading(ui, cx, "Which artboards", w);
-    let open = fl_doc::boards::active_artboard(&d.doc);
-    let modes = [Mode::One, Mode::Each, Mode::Joined, Mode::Atlas];
-    let labels = [format!("This artboard ({})", s_or_empty(&open, "name")), "Each as its own file".to_string(), "All in order, as one".to_string(), "Packed onto one sheet".to_string()];
-    let items: Vec<Pill> = modes.iter().zip(&labels).map(|(m, l)| Pill { label: l.clone(), enabled: mode_off(*m, &d.st).is_none(), why: mode_off(*m, &d.st).unwrap_or_default().to_string() }).collect();
+    let modes = [Mode::Each, Mode::Joined, Mode::Atlas];
+    let labels = ["Each as its own file", "All in order, as one", "Packed onto one sheet"];
+    let items: Vec<Pill> = modes.iter().zip(&labels).map(|(m, l)| Pill { label: l.to_string(), enabled: mode_off(*m, &d.st).is_none(), why: mode_off(*m, &d.st).unwrap_or_default().to_string() }).collect();
     if let Some(i) = pills(ui, cx, "artboard-mode", w, &items, modes.iter().position(|m| *m == mode(d))) {
-        d.atlas.mode = modes[i];
+        d.st.items_as = modes[i].word().map(str::to_string);
     }
-    // What was picked but doesn't go with this format falls back to the open artboard, and says why.
-    if let Some(why) = mode_off(d.atlas.mode, &d.st) {
-        let l = &labels[modes.iter().position(|m| *m == d.atlas.mode).unwrap_or(0)];
+    // What was picked but doesn't go with this format becomes a file each, and says why.
+    let wanted = Mode::from_word(d.st.items_as.as_deref()).unwrap_or(Mode::Each);
+    if let Some(why) = mode_off(wanted, &d.st) {
+        let l = labels[modes.iter().position(|m| *m == wanted).unwrap_or(0)];
         note(ui, cx, &format!("{l}: {why}."), w);
     }
     // "This artboard and its variations": the open one and every linked copy, each as its own file.
     let family: Vec<String> = family_of(&d.doc, &active_id(&d.doc)).iter().map(|a| s_or_empty(a, "id").to_string()).collect();
     if family.len() > 1 {
         let picked = chosen(d);
-        let on = mode(d) != Mode::One && picked.len() == family.len() && family.iter().all(|f| picked.contains(f));
+        let on = picked.len() == family.len() && family.iter().all(|f| picked.contains(f));
         let items = [Pill::on(&format!("This artboard and its variations ({})", family.len()))];
         if pills(ui, cx, "artboard-family", w, &items, on.then_some(0)).is_some() {
-            d.atlas.ids = Some(family.clone());
-            if mode(d) == Mode::One {
-                d.atlas.mode = Mode::Each;
-            }
+            d.st.pick_ids(Some(family.clone()));
         }
     }
     let now = mode(d);
-    if now == Mode::One {
-        return;
-    }
     // The tick boxes run along the row and wrap (`.ab-export-list`), a short gap between them.
     ui::gap(ui, 2.0);
     let picked = chosen(d);
@@ -176,7 +166,7 @@ pub fn row(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     });
     if let Some((id, v)) = toggled {
         let next: Vec<String> = list.iter().map(|x| s_or_empty(x, "id").to_string()).filter(|x| if *x == id { v } else { picked.contains(x) }).collect();
-        d.atlas.ids = if next.len() == list.len() { None } else { Some(next) };
+        d.st.pick_ids((next.len() != list.len()).then_some(next));
     }
     ui::gap(ui, 4.0);
     let picked = chosen(d);
@@ -195,7 +185,7 @@ pub fn row(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
             }
         }
         Mode::Atlas => note(ui, cx, "Each artboard becomes an animation in the JSON, named after it; its clips come along as \"artboard/clip\".", w),
-        Mode::Each => note(ui, cx, &format!("{} file{}, each named after its artboard (or its export name).", picked.len(), if picked.len() == 1 { "" } else { "s" }), w),
+        Mode::Each => note(ui, cx, &format!("{} file{}, each with its artboard's name.", picked.len(), if picked.len() == 1 { "" } else { "s" }), w),
         Mode::One => {}
     }
     let rates: Vec<(String, f64)> = boards.iter().map(|a| (s_or_empty(a, "name").to_string(), rate_of(&doc, s_or_empty(a, "id")))).collect();

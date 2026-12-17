@@ -20,6 +20,6 @@ Do that once for each way. Each one shows as a button.
 - The ways live in the drawing's file, so they travel with it, and an older file simply has none.
 - A drawing keeps up to 12 ways.
 - A new drawing starts from the choices you used last on any drawing, until it has its own.
-- Which artboards go out is not part of a way; the Export window asks that each time.
+- A way keeps the name you typed, and which layers or artboards go out.
 
 More about the formats: [Exporting](help:exporting).

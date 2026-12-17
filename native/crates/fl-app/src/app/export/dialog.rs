@@ -38,7 +38,12 @@ pub struct Dialog {
     pub way_name: String,
     /// What the person asked for with the ways, for the owner of the window to put into the drawing.
     pub way_cmd: Option<WayCmd>,
-    /// "Which artboards": packed onto one sheet or not, and which ones (`artboards.rs`).
+    /// The name box (`items.rs`), what it and the layers were last worked out for, and whether "Transparent background" was ticked before
+    /// Layers was picked.
+    pub name: super::items::NameBox,
+    pub item_cache: super::items::Cache,
+    pub before_layers: Option<bool>,
+    /// How the shots of several artboards fit one film (`artboards.rs`).
     pub atlas: super::artboards::Atlas,
     /// What the artboard plan and the joined film were last worked out for.
     pub ab_cache: super::artboards::Cache,
@@ -57,7 +62,7 @@ impl Dialog {
         let more = !format_info(&st.format).popular.is_some();
         let doc = Rc::new(std::mem::take(&mut snap.doc));
         let ways = fl_export::ways::ways_of(doc.get("exports"));
-        Dialog { doc, columns: st.sheet.columns.to_string(), padding: st.sheet.padding.to_string(), extrude: st.sheet.extrude.to_string(), ways, snap, st, more, error, features: Default::default(), naming: false, way_name: String::new(), way_cmd: None, atlas: Default::default(), ab_cache: Default::default() }
+        Dialog { doc, columns: st.sheet.columns.to_string(), padding: st.sheet.padding.to_string(), extrude: st.sheet.extrude.to_string(), ways, snap, st, more, error, features: Default::default(), naming: false, way_name: String::new(), way_cmd: None, name: Default::default(), item_cache: Default::default(), before_layers: None, atlas: Default::default(), ab_cache: Default::default() }
     }
 
     /// What this drawing uses that some formats can't carry (worked out once).
@@ -84,7 +89,7 @@ impl Dialog {
     pub fn plan(&self) -> Plan {
         let st = self.settings();
         // "All in order, as one" is planned on the joined film itself, so its size and frames are what comes out.
-        let mut p = super::artboards::base_plan(self);
+        let mut p = super::items::base_plan(self);
         // A video needs FFmpeg, and says so here, before anyone waits for a drawing.
         if p.problem.is_none() && matches!(st.format.as_str(), "mp4" | "webm") {
             p.problem = fl_export::video::support(&st.format, st.webm_codec.as_deref().unwrap_or("av1"), false).err();
@@ -373,20 +378,29 @@ fn id_is_ai_one(st: &fl_export::settings::ExportSettings) -> bool {
     st.format == "ai" && fl_export::settings::ai_frames_of(st) == "one"
 }
 
-fn what_to_export(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
+/// Every layer as one picture of a single file: there are no frames to choose between, and no animation on a sheet.
+fn layers_in_one(d: &Dialog) -> bool {
+    super::items::kind(d) == fl_export::settings::Items::Layers && super::items::mode(d) == fl_export::artboard_export::Mode::Joined
+}
+
+fn which_frames(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     let doc = d.doc.clone();
     let info = format_info(&d.st.format);
     let still = !fl_export::plan::doc_length(&doc).gt(&1) && !doc.get("animated").and_then(|v| v.as_bool()).unwrap_or(false);
     if !info.animated || (id_is_ai_one(&d.st)) {
         let f = d.plan().range.start;
-        note(ui, cx, &super::artboards::single_frame_note(d, f), w);
+        note(ui, cx, &super::items::single_frame_note(d, f), w);
+        return;
+    }
+    if layers_in_one(d) {
+        note(ui, cx, &super::items::single_frame_note(d, d.frame()), w);
         return;
     }
     if still {
         note(ui, cx, "This drawing is a picture, so it comes out as one frame. Add animation to give it frames to export.", w);
         return;
     }
-    heading(ui, cx, "What to export", w);
+    heading(ui, cx, "Which frames", w);
     let clips = list(&doc, "clips");
     let io = in_out_range(&doc);
     let mut items = vec![("all", Pill::on("Whole animation")), ("clip", Pill::when("A clip", !clips.is_empty()))];
@@ -563,7 +577,9 @@ fn sheet_where(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
             crate::app::help::ask(ui.ctx(), engine_help(&engine), None);
         }
     }
-    super::third::sheet_flow_notes(ui, cx, d, w);
+    if !layers_in_one(d) {
+        super::third::sheet_flow_notes(ui, cx, d, w);
+    }
     if engine == "json" {
         let v = if d.st.sheet.json_style == JsonStyle::Hash { "hash" } else { "array" };
         if let Some(n) = seg(ui, cx, "json-style", w, &[("array", "Frames as a list"), ("hash", "Frames by name")], v) {
@@ -573,19 +589,23 @@ fn sheet_where(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
 }
 
 fn sheet_layout(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
-    let separate = d.st.sheet.content == Content::Separate;
-    heading(ui, cx, "What's on it", w);
-    if let Some(n) = seg(ui, cx, "content", w, &[("animation", "An animation"), ("separate", "Separate sprites")], if separate { "separate" } else { "animation" }) {
-        d.st.sheet.content = if n == "separate" { Content::Separate } else { Content::Animation };
-    }
-    if separate {
-        if let Some(n) = seg(ui, cx, "separate-files", w, &[("one", "All on one sheet"), ("each", "One PNG each")], if d.st.sheet.separate_files { "each" } else { "one" }) {
-            d.st.sheet.separate_files = n == "each";
+    // Layers on one sheet are always sprites of their own, so that isn't asked.
+    let layers = layers_in_one(d);
+    let separate = layers || d.st.sheet.content == Content::Separate;
+    if !layers {
+        heading(ui, cx, "What's on it", w);
+        if let Some(n) = seg(ui, cx, "content", w, &[("animation", "An animation"), ("separate", "Separate sprites")], if separate { "separate" } else { "animation" }) {
+            d.st.sheet.content = if n == "separate" { Content::Separate } else { Content::Animation };
         }
-        note(ui, cx, "Each frame is one sprite. Put a marker on a frame to name it, or it is named after its clip.", w);
+        if separate {
+            if let Some(n) = seg(ui, cx, "separate-files", w, &[("one", "All on one sheet"), ("each", "One PNG each")], if d.st.sheet.separate_files { "each" } else { "one" }) {
+                d.st.sheet.separate_files = n == "each";
+            }
+            note(ui, cx, "Each frame is one sprite. Put a marker on a frame to name it, or it is named after its clip.", w);
+        }
+        ui::gap(ui, 12.0);
     }
-    ui::gap(ui, 12.0);
-    if separate && d.st.sheet.separate_files {
+    if !layers && separate && d.st.sheet.separate_files {
         if let Some(v) = check(ui, cx, "trim", d.st.sheet.trim, "Trim empty space around each sprite", true, "", w) {
             d.st.sheet.trim = v;
         }
@@ -638,15 +658,15 @@ fn options(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     let plan = d.plan();
     let id = d.st.format.clone();
     let info = format_info(&id);
-    // The order today's window has: your ways out, which artboards, where it's going (a sprite sheet), what to export, the size, the
+    // The order the window has: your ways out, the name, what to export, where it's going (a sprite sheet), which frames, the size, the
     // background, what carries over, then what the format itself asks (playback, or what is on the sheet and how it is laid out).
     // Every section is the same gap from the next (`.ex-options { gap: 18px }`).
     super::third::ways_block(ui, cx, d, w);
     ui::gap(ui, SECTION_GAP);
-    if list(&d.doc, "artboards").len() > 1 {
-        super::artboards::row(ui, cx, d, w);
-        ui::gap(ui, SECTION_GAP);
-    }
+    super::items::name_row(ui, cx, d, w);
+    ui::gap(ui, SECTION_GAP);
+    super::items::section(ui, cx, d, w);
+    ui::gap(ui, SECTION_GAP);
     if id == "sheet" {
         sheet_where(ui, cx, d, w);
         ui::gap(ui, SECTION_GAP);
@@ -654,7 +674,7 @@ fn options(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     if super::third::before(ui, cx, d, w) {
         ui::gap(ui, SECTION_GAP);
     }
-    what_to_export(ui, cx, d, w);
+    which_frames(ui, cx, d, w);
     ui::gap(ui, SECTION_GAP);
     if !(super::more::size_section(ui, cx, d, &plan, w) || super::third::size_section(ui, cx, d, &plan, w)) {
         size_options(ui, cx, d, w);

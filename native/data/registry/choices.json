@@ -3398,16 +3398,16 @@
  },
  {
   "id": "artboards.exportAs",
-  "title": "Exporting several artboards",
-  "question": "Where should the artboards go, one file each?",
+  "title": "Exporting several layers or artboards",
+  "question": "Where should the files go, one for each?",
   "category": "Export",
   "default": "folder",
-  "help": "Each artboard is saved as its own file, named after the artboard.",
+  "help": "Each layer or artboard is saved as its own file, named after it.",
   "options": [
    {
     "value": "folder",
     "label": "Into a folder",
-    "detail": "Pick a folder and every artboard lands in it, ready to use."
+    "detail": "Pick a folder and every file lands in it, ready to use."
    },
    {
     "value": "zip",

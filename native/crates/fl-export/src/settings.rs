@@ -229,6 +229,51 @@ pub struct ExportSettings {
     /// Stickers: the apps picked, as a comma list (missing = every app).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sticker_for: Option<String>,
+    /// What goes out: the drawing's frames (missing), each of its layers, or each of its artboards.
+    #[serde(skip_serializing_if = "Items::is_frames")]
+    pub items: Items,
+    /// How the layers or artboards go out: `each` (a file each), `joined` (in order, as one) or `atlas` (artboards packed onto one sheet).
+    /// Missing = whichever suits the format.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub items_as: Option<String>,
+    /// Which layers or artboards, as a comma list of ids (missing = the layers that are showing, or every artboard).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item_ids: Option<String>,
+    /// The name typed for the export (missing = the drawing's own name).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// What an export is made of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Items {
+    #[default]
+    Frames,
+    Layers,
+    Artboards,
+}
+
+impl Items {
+    pub fn is_frames(&self) -> bool {
+        *self == Items::Frames
+    }
+}
+
+impl ExportSettings {
+    /// The ids picked by hand, or None when the usual ones go out.
+    pub fn picked_ids(&self) -> Option<Vec<&str>> {
+        self.item_ids.as_deref().map(|t| t.split(',').filter(|x| !x.is_empty()).collect())
+    }
+
+    pub fn pick_ids(&mut self, ids: Option<Vec<String>>) {
+        self.item_ids = ids.map(|l| l.join(","));
+    }
+
+    /// Back to the drawing's frames, under the drawing's own name.
+    pub fn plain_items(&mut self) {
+        (self.items, self.items_as, self.item_ids, self.name) = (Items::Frames, None, None, None);
+    }
 }
 
 /// `IconParts` in icons.ts: which parts of an app icon set to make.
@@ -275,6 +320,10 @@ impl Default for ExportSettings {
             lottie_soft: None,
             ai_frames: None,
             sticker_for: None,
+            items: Items::Frames,
+            items_as: None,
+            item_ids: None,
+            name: None,
         }
     }
 }
@@ -313,5 +362,20 @@ mod tests {
         assert!(s.sheet.dedupe);
         let none: SheetSettings = serde_json::from_str(r#"{"json":false}"#).unwrap();
         assert_eq!(none.engine_id(), "none");
+    }
+
+    #[test]
+    fn the_items_and_the_name_are_only_written_once_picked() {
+        let plain = serde_json::to_value(ExportSettings::default()).unwrap();
+        assert!(["items", "itemsAs", "itemIds", "name"].iter().all(|k| plain.get(k).is_none()), "older settings stay as they were");
+        let mut s = ExportSettings { items: Items::Layers, items_as: Some("each".into()), name: Some("Hero".into()), ..Default::default() };
+        s.pick_ids(Some(vec!["a".into(), "b".into()]));
+        let back: ExportSettings = serde_json::from_value(serde_json::to_value(&s).unwrap()).unwrap();
+        assert_eq!(back, s);
+        assert_eq!(back.picked_ids(), Some(vec!["a", "b"]));
+        s.pick_ids(Some(vec![]));
+        assert_eq!(s.picked_ids(), Some(vec![]), "nothing ticked is not the same as never picked");
+        s.plain_items();
+        assert_eq!(s, ExportSettings::default());
     }
 }

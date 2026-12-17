@@ -4893,6 +4893,25 @@
   "order": 1
  },
  {
+  "id": "export-items",
+  "title": "Exporting layers, artboards and the name",
+  "summary": "Choose what goes out (the frames, each layer or each artboard) and what the files are called.",
+  "section": "Exporting",
+  "keywords": [
+   "export layers",
+   "separate layers",
+   "each layer",
+   "file name",
+   "rename export",
+   "name",
+   "frames",
+   "artboards",
+   "sprite parts"
+  ],
+  "media": "export-items.png",
+  "order": 2
+ },
+ {
   "id": "export-ways",
   "title": "Saved ways out",
   "summary": "Keep a few named sets of Export choices in the drawing (the sprite sheet, the web video) and send it out the same way again.",

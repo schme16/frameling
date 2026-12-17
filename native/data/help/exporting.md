@@ -25,7 +25,9 @@ The four formats most people want come first: **Animated GIF**, **MP4 video**, *
 
 ## Options everyone shares
 
-- **What to export:** the whole animation, one clip, or just this frame.
+- **Name:** what the file is called. It starts as your drawing's name.
+- **What to export:** the frames, each layer, or each artboard. See [layers, artboards and the name](help:export-items).
+- **Which frames:** the whole animation, one clip, or just this frame.
 - **Size:** how many times bigger than your drawing. Pixel art only offers whole numbers, so every pixel stays a crisp square.
 - **Transparent background:** leave the background see-through, for formats that can do that. If a format can't, the box is greyed out and says why.
 

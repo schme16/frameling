@@ -27,7 +27,7 @@ ENTRIES = [
     P("artboards-speed", run=["view.panel.artboards", "artboards.new"], ws="animate"),
     P("artboards-letterbox", run=["view.panel.artboards", "artboards.new"], ws="animate"),
     P("layer-to-artboard", run=["view.panel.artboards", "artboards.new", "artboards.new", "artboards.next", "layers.copyToArtboard@5"], ws="animate"),
-    P("artboards-export", run=["artboards.export"], ws="animate"),
+    P("artboards-export", run=["artboards.new", "artboards.export"], ws="animate"),
     C("variations", [("wait", 3.0)], run=["view.panel.artboards", "artboards.makeVariation"], ws="animate"),
     P("variations-recolour", run=["view.panel.artboards", "artboards.makeVariation"], ws="animate"),
     P("clip-flow", doc="hero-sprites", run=["view.panel.clip-flow"], ws="animate", crop="right"),

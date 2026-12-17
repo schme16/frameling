@@ -178,3 +178,88 @@ fn export_all_with_no_saved_ways_opens_the_window_and_says_so() {
     r.until("the window", |e| matches!(e.stage, Stage::Dialog(_)));
     assert!(r.export.queue.is_empty());
 }
+
+/// The names in a folder, sorted.
+fn names_in(dir: &std::path::Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn layers_go_out_each_as_their_own_file_under_the_name_that_was_typed() {
+    let mut r = rig("layers");
+    r.export.shared.cmds.borrow_mut().push(Cmd::Layers);
+    r.until("the window", |e| matches!(e.stage, Stage::Dialog(_)));
+    let d = r.window();
+    assert_eq!(items::kind(d), Items::Layers);
+    assert!(d.st.transparent, "a layer starts see-through");
+    let ids: Vec<String> = fl_export::layer_export::layers_of(&d.doc).iter().take(2).map(|l| fl_doc::jv::s_or_empty(l, "id").to_string()).collect();
+    assert_eq!(ids.len(), 2, "the drawing has layers to take");
+    d.st.format = "png".into();
+    d.st.name = Some("Knight".into());
+    d.st.pick_ids(Some(ids));
+    assert!(items::many_files(d));
+    let note = items::file_names(d);
+    assert!(note.starts_with("Saves as Knight-") && note.contains(" and Knight-"), "{note}");
+    let folder = r.dir.join("layers");
+    r.export_to(Target::Folder(folder.clone()));
+    r.until("the layers to finish", |e| matches!(e.stage, Stage::Idle));
+    let names = names_in(&folder);
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert!(names.iter().all(|n| n.starts_with("Knight-") && n.ends_with(".png")), "{names:?}");
+    assert!(names.iter().all(|n| note.contains(n.as_str())), "the window said so first: {note} {names:?}");
+    let _ = std::fs::remove_dir_all(&r.dir);
+}
+
+#[test]
+fn one_ticked_layer_is_one_file_and_all_on_a_sheet_is_one_sheet() {
+    let mut r = rig("layer-one");
+    r.open_window();
+    let d = r.window();
+    items::set_kind(d, Items::Layers);
+    let first = fl_doc::jv::s_or_empty(fl_export::layer_export::layers_of(&d.doc)[0], "id").to_string();
+    d.st.format = "png".into();
+    d.st.name = Some("Arm".into());
+    d.st.pick_ids(Some(vec![first]));
+    assert!(!items::many_files(d), "one layer asks for one file, not a folder");
+    assert_eq!(items::file_names(d), "Saves as Arm.png.");
+    let file = r.dir.join("Arm.png");
+    r.export_to(Target::File(file.clone()));
+    r.until("the layer to finish", |e| matches!(e.stage, Stage::Idle));
+    assert_eq!(&std::fs::read(&file).unwrap()[1..4], b"PNG");
+
+    r.open_window();
+    let d = r.window();
+    assert_eq!((items::kind(d), d.st.name.as_deref()), (Items::Layers, Some("Arm")), "the same drawing keeps its choices");
+    d.st.format = "sheet".into();
+    d.st.pick_ids(None);
+    assert_eq!(items::mode(d), Mode::Joined);
+    let folder = r.dir.join("sheet");
+    r.export_to(Target::Folder(folder.clone()));
+    r.until("the sheet to finish", |e| matches!(e.stage, Stage::Idle));
+    assert!(names_in(&folder).contains(&"Arm.png".to_string()), "{:?}", names_in(&folder));
+    let _ = std::fs::remove_dir_all(&r.dir);
+}
+
+#[test]
+fn the_window_draws_layers_and_going_back_to_frames_puts_the_background_back() {
+    let mut r = rig("layer-draw");
+    r.open_window();
+    r.window().st.transparent = false;
+    items::set_kind(r.window(), Items::Layers);
+    for format in ["gif", "png", "pngseq", "svg", "sheet", "mp4", "icons", "stickers", "psd", "pdf"] {
+        for how in [None, Some("each".to_string()), Some("joined".to_string())] {
+            r.window().st.format = format.into();
+            r.window().st.items_as = how;
+            r.frame();
+        }
+    }
+    let d = r.window();
+    d.st.pick_ids(Some(Vec::new()));
+    assert!(d.plan().problem.is_some(), "nothing ticked can't go out");
+    items::set_kind(d, Items::Frames);
+    assert!(!d.st.transparent);
+    assert!(d.st.item_ids.is_none() && d.st.items_as.is_none());
+    r.frame();
+}

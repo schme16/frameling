@@ -239,6 +239,31 @@ pub fn slug(name: &str, fallback: &str) -> String {
     if out.is_empty() { fallback.to_string() } else { out }
 }
 
+/// The name typed for the export, safe for a file and without the ending it gets anyway, or None when the drawing's own name is used.
+pub fn typed_name(st: &ExportSettings) -> Option<String> {
+    let mut name = file_safe(st.name.as_deref()?, "");
+    let extra: &[&str] = match st.format.as_str() {
+        "jpeg" => &["jpeg"],
+        "lottie" => &["json", "lottie"],
+        "sheet" => &["png"],
+        _ => &[],
+    };
+    let ending = std::iter::once(extension_of(st)).chain(extra.iter().copied()).find(|e| {
+        let at = name.len().checked_sub(e.len() + 1);
+        at.is_some_and(|i| name.is_char_boundary(i) && name[i..].starts_with('.') && name[i + 1..].eq_ignore_ascii_case(e))
+    });
+    if let Some(e) = ending {
+        name.truncate(name.len() - e.len() - 1);
+    }
+    let name = name.trim_end().to_string();
+    (!name.is_empty()).then_some(name)
+}
+
+/// What the export goes by: the name typed for it, else the drawing's.
+pub fn out_name(doc: &Value, st: &ExportSettings) -> String {
+    typed_name(st).unwrap_or_else(|| file_safe(doc_name(doc), "Untitled"))
+}
+
 /// Pictures to look at keep the direction but hold each frame once, however often the clip repeats; the rest bake the whole run.
 pub fn clip_play_order(doc: &Value, st: &ExportSettings, range: FrameRange) -> Option<Vec<usize>> {
     let info = format_info(&st.format);
@@ -311,6 +336,10 @@ pub fn plan_export(doc: &Value, st: &ExportSettings, current_frame: usize) -> Pl
             name += &format!("-frames-{}-{}", range.start + 1, range.end + 1);
         }
     }
+    // A name typed by hand is used just as it was typed.
+    if let Some(typed) = typed_name(st) {
+        name = typed;
+    }
     let problem = if !(st.scale > 0.0) {
         Some("Pick a size first.".to_string())
     } else if width > MAX_SIDE || height > MAX_SIDE {
@@ -361,6 +390,20 @@ mod tests {
 
     fn doc() -> Value {
         json!({"name": "My: hero?", "width": 100, "height": 60, "length": 10, "fps": 12, "background": null, "layers": [], "clips": [{"id": "c1", "name": "Run", "start": 2, "end": 5, "loop": false, "direction": "pingpong", "repeat": 2}]})
+    }
+
+    #[test]
+    fn a_typed_name_is_used_just_as_typed_and_the_drawings_own_until_then() {
+        let mut st = ExportSettings { format: "gif".into(), range: RangeKind::Clip, clip_id: Some("c1".into()), ..Default::default() };
+        assert_eq!(plan_export(&doc(), &st, 0).name, "My hero-Run");
+        for (typed, want) in [("Walk cycle", "Walk cycle"), (" final.GIF ", "final"), ("v1.2", "v1.2"), ("a/b:c", "abc"), ("  ", "My hero-Run"), (".gif", "gif"), ("\u{e9}t\u{e9}", "\u{e9}t\u{e9}")] {
+            st.name = Some(typed.into());
+            assert_eq!(plan_export(&doc(), &st, 0).name, want, "{typed:?}");
+        }
+        st.name = Some("shot.jpeg".into());
+        st.format = "jpeg".into();
+        assert_eq!(plan_export(&doc(), &st, 3).name, "shot", "no frame number after a typed name");
+        assert_eq!(out_name(&doc(), &ExportSettings::default()), "My hero");
     }
 
     #[test]

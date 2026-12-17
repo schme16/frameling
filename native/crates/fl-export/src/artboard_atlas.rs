@@ -105,6 +105,8 @@ pub struct AtlasJob<'a> {
     pub scale: f64,
     pub transparent: bool,
     pub pot: bool,
+    /// The name typed for the export, or None for the drawing's own.
+    pub name: Option<String>,
     pub cancel: &'a AtomicBool,
     pub progress: &'a (dyn Fn(Progress) + Sync),
     pub threads: u16,
@@ -136,7 +138,7 @@ pub fn atlas_files(job: &AtlasJob) -> Result<(Vec<(String, Vec<u8>)>, String), S
         });
     }
     (job.progress)(Progress { done: total, total, label: "Packing the sheet".into() });
-    let base = format!("{}-atlas", file_safe(s_or_empty(job.root, "name"), "Drawing"));
+    let base = job.name.clone().unwrap_or_else(|| format!("{}-atlas", file_safe(s_or_empty(job.root, "name"), "Drawing")));
     let o = PackOptions { fps: f_or(job.root, "fps", 12.0), scale: job.scale, trim: None, padding: None, pot: job.pot, max_side: MAX_SHEET_SIDE, image: format!("{base}.png") };
     let packed = pack_artboard_atlas(&sets, &o).map_err(Stop::Problem)?;
     let json = serde_json::to_string_pretty(&packed.json).map_err(|e| Stop::Problem(e.to_string()))?;

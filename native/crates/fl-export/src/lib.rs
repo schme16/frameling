@@ -17,6 +17,7 @@ pub mod engines_more;
 pub mod gif;
 pub mod gifenc;
 pub mod icons;
+pub mod layer_export;
 pub mod lottie;
 pub mod lottie_build;
 pub mod pack;

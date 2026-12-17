@@ -91,14 +91,14 @@ fn personality_choice() -> ChoiceDef {
     d
 }
 
-/// Where several artboards go when each is its own file (`artboards.exportAs`, `src/artboards/export.ts`).
+/// Where several layers or artboards go when each is its own file (`artboards.exportAs`, `src/artboards/export.ts`).
 fn artboards_export_as_choice() -> ChoiceDef {
     let mut folder = ChoiceOption::new("folder", "Into a folder");
-    folder.detail = Some("Pick a folder and every artboard lands in it, ready to use.".into());
+    folder.detail = Some("Pick a folder and every file lands in it, ready to use.".into());
     let mut zip = ChoiceOption::new("zip", "One zip file");
     zip.detail = Some("Everything in one .zip, handy for sending or uploading.".into());
-    let mut d = ChoiceDef::new("artboards.exportAs", "Exporting several artboards", "Where should the artboards go, one file each?", vec![folder, zip], "folder", "Export");
-    d.help = Some("Each artboard is saved as its own file, named after the artboard.".into());
+    let mut d = ChoiceDef::new("artboards.exportAs", "Exporting several layers or artboards", "Where should the files go, one for each?", vec![folder, zip], "folder", "Export");
+    d.help = Some("Each layer or artboard is saved as its own file, named after it.".into());
     d
 }
 

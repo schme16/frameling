@@ -171,6 +171,8 @@ pub struct SheetJob<'a> {
     pub scale: f64,
     /// Name for the files when the engine doesn't decide it.
     pub name: &'a str,
+    /// The name was typed for this export, so the files are called just that.
+    pub typed_name: bool,
     pub max_side: u32,
     /// A drawing made only of pixels: CSS and Unity are told, and Godot's scene filters it hard.
     pub pixel_art: bool,
@@ -235,9 +237,9 @@ pub fn build_sheet_files(job: &SheetJob) -> Result<SheetFiles> {
     }
     let names = if separate { separate_sprite_names(start, end, &clips, &markers) } else { animation_cell_names(&animations, &cell_of_frame, cells.len()) };
     let doc_name = fl_doc::jv::s(job.doc, "name").unwrap_or("");
-    let texture_path = godot_texture_path(&sheet.godot_path, doc_name);
+    let texture_path = if job.typed_name && sheet.godot_path.trim().is_empty() { format!("res://sprites/{}.png", job.name) } else { godot_texture_path(&sheet.godot_path, doc_name) };
     let godot_base = texture_path.rsplit('/').next().map(|f| match f.rfind('.') { Some(i) => f[..i].to_string(), None => f.to_string() }).unwrap_or_default();
-    let base = if engine == "godot" && !godot_base.is_empty() { godot_base } else { slug(job.name, "sprites") };
+    let base = if engine == "godot" && !godot_base.is_empty() { godot_base } else if job.typed_name { job.name.to_string() } else { slug(job.name, "sprites") };
 
     if separate && sheet.separate_files {
         let mut files = Vec::new();
@@ -455,7 +457,7 @@ mod tests {
         let d = doc();
         let frames = vec![solid(4, 4, [255, 0, 0, 255]), solid(4, 4, [0, 255, 0, 255])];
         let sheet = SheetSettings::default();
-        let out = build_sheet_files(&SheetJob { slices: &[], doc: &d, sheet: &sheet, frames, range: (0, 1), whole: true, clip_id: None, scale: 1.0, name: "Hero run", max_side: 4096, pixel_art: false, native_bounce: false }).unwrap();
+        let out = build_sheet_files(&SheetJob { slices: &[], doc: &d, typed_name: false, sheet: &sheet, frames, range: (0, 1), whole: true, clip_id: None, scale: 1.0, name: "Hero run", max_side: 4096, pixel_art: false, native_bounce: false }).unwrap();
         assert_eq!(out.files.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["hero-run.png", "hero-run.json"]);
         let atlas: Value = serde_json::from_slice(&out.files[1].1).unwrap();
         assert_eq!(atlas["frames"].as_array().unwrap().len(), 2);
