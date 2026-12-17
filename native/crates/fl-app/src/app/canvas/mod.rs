@@ -596,7 +596,7 @@ impl CanvasView {
     pub fn zoom_to_at_open(&mut self, store: &mut Store, zoom: f64) {
         let doc = Self::doc_size(store);
         self.pull_view(store);
-        self.ctl.zoom_to(zoom, None, &doc);
+        self.ctl.zoom_to(zoom, None);
         self.ctl.center(&doc);
         self.push_view(store);
     }
@@ -613,15 +613,15 @@ impl CanvasView {
         self.pull_view(store);
         match act {
             Act::Open => self.wants_open = true,
-            Act::ZoomIn => drop(self.ctl.zoom_step(1, None, &doc)),
-            Act::ZoomOut => drop(self.ctl.zoom_step(-1, None, &doc)),
+            Act::ZoomIn => drop(self.ctl.zoom_step(1, None)),
+            Act::ZoomOut => drop(self.ctl.zoom_step(-1, None)),
             Act::Fit => drop(self.ctl.fit(false, &doc)),
             Act::Zoom100 => drop(self.ctl.zoom100(&doc)),
             Act::PixelZoom(i) => {
                 let px = commands::art_pixel_now(store.doc());
                 if px > 0.0 {
                     let percent = fl_pixel::px::ART_ZOOM_PRESETS[(i as usize).min(5)] as f64;
-                    let _ = self.ctl.zoom_to(fl_pixel::px::zoom_for_art_percent(percent, px), None, &doc);
+                    let _ = self.ctl.zoom_to(fl_pixel::px::zoom_for_art_percent(percent, px), None);
                 }
             }
             Act::Center => drop(self.ctl.center(&doc)),
@@ -693,7 +693,6 @@ impl CanvasView {
             egui::MouseWheelUnit::Point => (-delta.x as f64, -delta.y as f64, 0),
         };
         let e = WheelLike { delta_x: dx, delta_y: dy, delta_mode: mode, ctrl: m.ctrl, meta: m.mac_cmd, shift: m.shift, alt: m.alt };
-        let doc = Self::doc_size(store);
         self.pull_view(store);
         let q = self.rel(pos, rect);
         match wheel::wheel_intent(&e, self.wheel_mode, self.wheel_ctrl) {
@@ -701,12 +700,12 @@ impl CanvasView {
                 let ev = WheelEventLike { delta_y: dy, delta_mode: mode, ctrl: m.ctrl, meta: m.mac_cmd };
                 let read = self.wheel.read(&ev, self.now_ms, step, 1.0, self.zoom_speed.scale());
                 let v = zoom_about(&self.ctl.view, self.ctl.view.zoom * read.factor, q.x, q.y);
-                self.ctl.set_view(v, true, &doc);
+                self.ctl.set_view(v, true);
             }
             WheelIntent::Pan { dx, dy } => {
                 let d = unturn_vector(&self.turn, dx, dy);
                 let v = View { zoom: self.ctl.view.zoom, pan_x: self.ctl.view.pan_x - d.x, pan_y: self.ctl.view.pan_y - d.y };
-                self.ctl.set_view(v, true, &doc);
+                self.ctl.set_view(v, true);
             }
         }
         self.push_view(store);
@@ -732,7 +731,6 @@ impl CanvasView {
     }
 
     fn move_gesture(&mut self, store: &mut Store, pos: egui::Pos2, rect: egui::Rect, shift: bool) {
-        let doc = Self::doc_size(store);
         match self.gesture {
             Some(Gesture::AltWait { start }) => {
                 let d = pos - start;
@@ -752,7 +750,7 @@ impl CanvasView {
             Some(Gesture::Pan { start, pan_x, pan_y, .. }) => {
                 let d = unturn_vector(&self.turn, (pos.x - start.x) as f64, (pos.y - start.y) as f64);
                 self.ctl.view = View { zoom: store.ui().zoom, pan_x: store.ui().pan_x, pan_y: store.ui().pan_y };
-                self.ctl.set_view(View { zoom: self.ctl.view.zoom, pan_x: pan_x + d.x, pan_y: pan_y + d.y }, true, &doc);
+                self.ctl.set_view(View { zoom: self.ctl.view.zoom, pan_x: pan_x + d.x, pan_y: pan_y + d.y }, true);
                 self.push_view(store);
             }
             None => {}
@@ -771,12 +769,11 @@ impl CanvasView {
                 }
                 egui::Event::Zoom(factor) if hovered => {
                     // A trackpad pinch: its own size, already as fine as a finger can be.
-                    let doc = Self::doc_size(store);
                     self.pull_view(store);
                     let at = ui.input(|i| i.pointer.hover_pos()).unwrap_or(rect.center());
                     let q = self.rel(at, rect);
                     let v = zoom_about(&self.ctl.view, self.ctl.view.zoom * factor as f64, q.x, q.y);
-                    self.ctl.set_view(v, true, &doc);
+                    self.ctl.set_view(v, true);
                     self.push_view(store);
                 }
                 egui::Event::PointerButton { pos, button, pressed: true, modifiers } if rect.contains(pos) && hovered => self.start_gesture(store, button, pos, rect, modifiers),

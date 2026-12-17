@@ -2565,10 +2565,10 @@ impl App {
             // What the Zoom tool asked of the page.
             for act in std::mem::take(&mut self.draw.view_acts) {
                 use crate::app::draw::gestures::zoom::ViewAct;
-                self.canvas.dare_view(cx.store, |ctl, doc| {
+                self.canvas.dare_view(cx.store, |ctl, _| {
                     match act {
-                        ViewAct::Step { dir, x, y } => ctl.zoom_at_doc(crate::app::canvas::view::next_zoom_step(ctl.view.zoom, dir), x, y, doc),
-                        ViewAct::Box { x, y, w, h } => ctl.zoom_to_doc_rect(&crate::app::canvas::view::Rect { x, y, w, h }, doc),
+                        ViewAct::Step { dir, x, y } => ctl.zoom_at_doc(crate::app::canvas::view::next_zoom_step(ctl.view.zoom, dir), x, y),
+                        ViewAct::Box { x, y, w, h } => ctl.zoom_to_doc_rect(&crate::app::canvas::view::Rect { x, y, w, h }),
                     };
                 });
             }
