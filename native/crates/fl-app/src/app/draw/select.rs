@@ -304,6 +304,28 @@ fn picked_shared_in(slot: &mut Option<(PickedKey, Rc<Vec<Value>>, Option<ShapeBo
 
 /// The ids of the shapes a move leaves out of the page, and a number that names that page: the same for the same shapes of the same
 /// drawing, so a page drawn ahead is the one the move wants.
+/// Whether anything is drawn over these shapes of the drawing: shapes after them in it, or a shown layer above the one it's on with a
+/// drawing on this frame.
+pub(super) fn covered(store: &fl_doc::store::Store, drawing_id: &str, picked: &[Value]) -> bool {
+    let doc = store.doc();
+    let ids: std::collections::HashSet<&str> = picked.iter().filter_map(|o| s(o, "id")).collect();
+    let after = fl_format::packed::drawing(doc, drawing_id).is_some_and(|d| {
+        let shapes = d.get("shapes").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+        let last = shapes.iter().rposition(|x| s(x, "id").is_some_and(|i| ids.contains(i)));
+        last.is_some_and(|l| l + 1 < shapes.len())
+    });
+    if after {
+        return true;
+    }
+    let frame = store.ui().frame;
+    let layers = fl_doc::doc::layers(doc);
+    fn at(l: &Value, frame: f64) -> Option<&Value> {
+        fl_doc::doc::cel_at(l, frame).map(|ci| &fl_doc::jv::list(l, "cels")[ci])
+    }
+    let Some(mine) = layers.iter().position(|l| at(l, frame).is_some_and(|c| s(c, "drawingId") == Some(drawing_id))) else { return false };
+    layers[mine + 1..].iter().any(|l| l.get("visible").and_then(Value::as_bool).unwrap_or(true) && l.get("opacity").and_then(Value::as_f64).unwrap_or(1.0) > 0.0 && at(l, frame).is_some())
+}
+
 pub(super) fn hide_of(drawing_id: &str, originals: &[Value]) -> (Rc<std::collections::HashSet<String>>, u64) {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -814,6 +836,17 @@ impl Draw {
         let m = g.m?;
         if g.mode == Mode::Marquee || !g.moved {
             return None;
+        }
+        // Something drawn over the shapes (later shapes in the drawing, or a layer above it): they're shown moving in their own place in
+        // the stack, the whole drawing made again each frame, so they never jump in front of what covers them.
+        if g.page.is_none() && g.parts.is_empty() && covered(store, &g.drawing_id, &g.originals) {
+            let ids: std::collections::HashMap<&str, &Value> = g.originals.iter().filter_map(|o| Some((s(o, "id")?, o))).collect();
+            let d = fl_format::packed::drawing_cloned(store.doc(), &g.drawing_id)?;
+            let shapes = d.get("shapes").and_then(Value::as_array).map(|a| a.iter().map(|x| match s(x, "id").and_then(|i| ids.get(i)) {
+                Some(o) => transform_picked(store.doc(), &self.kinds, o, &m, &g.parts),
+                None => x.clone(),
+            }).collect()).unwrap_or_default();
+            return Some(Live::Erased { drawing_id: g.drawing_id.clone(), shapes });
         }
         if let (Mode::Move, true, Some(b), Some(shared)) = (g.mode, g.parts.is_empty(), g.bounds, &g.shared) {
             if m[0] == 1.0 && m[1] == 0.0 && m[2] == 0.0 && m[3] == 1.0 && fits(&b) {

@@ -914,7 +914,8 @@ fn moving_many_shapes_costs() {
 fn the_page_drawn_ahead_of_a_move_is_the_one_the_move_asks_for() {
     use crate::app::canvas::compose::leave_tests::crowded;
     let mut run = Run::new(&crowded(400));
-    let ids: Vec<String> = (0..30).map(|i| format!("s{i}")).collect();
+    // The top 30: nothing is drawn over them, so the move can slide a picture of them.
+    let ids: Vec<String> = (370..400).map(|i| format!("s{i}")).collect();
     run.store.set_ui(fl_doc::store::UiPatch { selection: Some(ids), active_layer_id: Some(Some("l1".into())), ..Default::default() });
     run.store.set_ui_with(|u| u.tool = "select".into());
     let (mut cx, draw) = run.cx(1.0);
@@ -922,9 +923,9 @@ fn the_page_drawn_ahead_of_a_move_is_the_one_the_move_asks_for() {
     assert_eq!(ahead_ids.len(), 30);
     // Asked again for the same picking, it is the same (and was made once).
     assert_eq!(draw.move_ahead(cx.store).map(|a| a.2), Some(name));
-    draw.down(Tool::of("select").unwrap(), &mouse(21.0, 20.0), &mut cx);
+    draw.down(Tool::of("select").unwrap(), &mouse(1144.0, 289.0), &mut cx);
     assert_eq!(draw.move_ahead(cx.store).map(|a| a.2), Some(name), "a press on what is picked asks for the same page");
-    draw.move_to(&mouse(80.0, 60.0), &mut cx);
+    draw.move_to(&mouse(1203.0, 329.0), &mut cx);
     match draw.live(cx.store) {
         Some(Live::Moved { serial, hide, shift: Some(_), .. }) => {
             assert_eq!(serial, name, "the move names its page as the one drawn ahead");
@@ -939,6 +940,38 @@ fn the_page_drawn_ahead_of_a_move_is_the_one_the_move_asks_for() {
     small.store.set_ui_with(|u| u.tool = "select".into());
     let (cx, draw) = small.cx(1.0);
     assert!(draw.move_ahead(cx.store).is_none(), "a small drawing's page costs nothing to make when the move starts");
+}
+
+/// Shapes with something drawn over them stay in their place in the stack while they move: the drawing is shown as it would be, in
+/// its own order, not the moved shapes on top of everything.
+#[test]
+fn a_move_under_other_shapes_stays_under_them() {
+    use crate::app::canvas::compose::leave_tests::crowded;
+    let mut run = Run::new(&crowded(50));
+    run.store.set_ui(fl_doc::store::UiPatch { selection: Some(vec!["s0".into()]), active_layer_id: Some(Some("l1".into())), ..Default::default() });
+    run.store.set_ui_with(|u| u.tool = "select".into());
+    let (mut cx, draw) = run.cx(1.0);
+    draw.down(Tool::of("select").unwrap(), &mouse(21.0, 20.0), &mut cx);
+    draw.move_to(&mouse(80.0, 60.0), &mut cx);
+    match draw.live(cx.store) {
+        Some(Live::Erased { drawing_id, shapes }) => {
+            assert_eq!(drawing_id, "d1");
+            let ids: Vec<&str> = shapes.iter().map(|x| x["id"].as_str().unwrap()).collect();
+            assert_eq!(ids.len(), 50);
+            assert_eq!(ids[0], "s0", "still first, under the rest");
+            assert!(shapes[0]["points"][0]["x"].as_f64().unwrap() > 70.0, "and moved");
+        }
+        _ => panic!("a covered move is shown in its place"),
+    }
+    // The top shape has nothing over it: it slides.
+    let mut run = Run::new(&crowded(50));
+    run.store.set_ui(fl_doc::store::UiPatch { selection: Some(vec!["s49".into()]), active_layer_id: Some(Some("l1".into())), ..Default::default() });
+    run.store.set_ui_with(|u| u.tool = "select".into());
+    let (mut cx, draw) = run.cx(1.0);
+    let (x, y) = ((49 * 37 % 1240) as f64 + 21.0, (49 * 91 % 680) as f64 + 20.0);
+    draw.down(Tool::of("select").unwrap(), &mouse(x, y), &mut cx);
+    draw.move_to(&mouse(x + 50.0, y + 30.0), &mut cx);
+    assert!(matches!(draw.live(cx.store), Some(Live::Moved { .. })));
 }
 
 fn mouse(x: f64, y: f64) -> ToolPointer {
