@@ -168,6 +168,8 @@ pub struct SelectState {
     /// The turned box of the picked shapes, kept for the same selection (the pointer asks on every move, and working a turned shape's box
     /// out from its points is real work).
     turned: std::cell::RefCell<Option<(PickedKey, Option<Turned>)>>,
+    /// The options of the selection tool (the Transform handles, picking from any layer), read from the remembered answers.
+    pub(super) prefs: super::sel_xf::SelPrefs,
 }
 
 /// What a picked list was made for: the drawing as it stood, which one, the selection and its picked points.
@@ -419,8 +421,11 @@ impl Draw {
             corner_pulls: RefCell::new([None, None]),
         };
         // Items turned by a transform of their own (turned text, symbols) have the box along their own sides.
-        let turned = if parts.is_empty() && cut.is_none() { self.turned_of(cx.store, &did, &selection, originals.iter()) } else { None };
-        if let (Some(b), Some(t)) = (bounds, turned) {
+        // With the Transform handles on, they stand in for these (a press on one never reaches here).
+        let xf_shown = self.sel_xf_shown(cx.store);
+        let turned = if parts.is_empty() && cut.is_none() && !xf_shown { self.turned_of(cx.store, &did, &selection, originals.iter()) } else { None };
+        let handle_bounds = if xf_shown { None } else { bounds };
+        if let (Some(b), Some(t)) = (handle_bounds, turned) {
             if let Some(h) = t.hit(e.x, e.y, zoom) {
                 let mut g = base(Some(b), originals);
                 g.turned = Some(t);
@@ -430,7 +435,7 @@ impl Draw {
                 self.sel.g = Some(g);
                 return;
             }
-        } else if let Some(b) = bounds {
+        } else if let Some(b) = handle_bounds {
             // Handles sit round the picked points, not on them, so a corner you picked can still be grabbed.
             let bx = handle_box(b, &parts, zoom);
             if let Some(h) = hit_handle(&bx, e.x, e.y, zoom) {
@@ -461,6 +466,18 @@ impl Draw {
         }
         if cut.is_some() {
             self.sel.cut = None;
+        }
+        // Picking from any layer: the topmost thing you can see is what a click picks, and the layer list goes to its layer.
+        if !magnetic {
+            match self.auto_layer_plan(e, cx) {
+                super::sel_xf::Plan::Normal => {}
+                plan => {
+                    if self.auto_layer_apply(plan, e, cx) {
+                        return self.select_down(way, e, cx);
+                    }
+                    return;
+                }
+            }
         }
         let _p = crate::app::prof::span("sel.down.hit");
         let hit = if magnetic { None } else { self.top_hit(cx.store, &d, e.x, e.y, HIT_TOL / zoom) };

@@ -4,6 +4,7 @@
 use super::{ToolOptionsPanel, GAP};
 use crate::app::controls::{self, slider, Skin, SliderSpec};
 use crate::app::dock::panel::PanelCx;
+use crate::app::draw::sel_xf::{is_on, AUTO_LAYER_CHOICE, HANDLES_CHOICE};
 use crate::app::draw::select::SCOPE_CHOICE;
 
 fn words(v: f64) -> &'static str {
@@ -53,12 +54,33 @@ impl ToolOptionsPanel {
             self.cling_slider(ui, s);
             ui.add_space(GAP);
         }
+        // The Select tool's two options: picking from any layer, and the Transform handles.
+        let auto = is_on(self.choices.current_choice(AUTO_LAYER_CHOICE).as_deref());
+        if controls::toggle(ui, s, "tool-select-auto-layer", "Pick from any layer", auto, true) {
+            self.choices.set_choice(AUTO_LAYER_CHOICE, Some(if auto { "off" } else { "on" }));
+        }
+        ui.add_space(4.0);
+        controls::tip(ui, s, "On: a click picks whatever you can see under the pointer, on any layer, and the layer list moves there. Hidden layers are skipped. Off: it only picks from the layer you are on.");
+        ui.add_space(GAP);
+        let handles = is_on(self.choices.current_choice(HANDLES_CHOICE).as_deref());
+        if controls::toggle(ui, s, "tool-select-handles", "Transform handles", handles, true) {
+            self.choices.set_choice(HANDLES_CHOICE, Some(if handles { "off" } else { "on" }));
+        }
+        ui.add_space(4.0);
+        controls::tip(ui, s, "Move, stretch, squash, slant and turn what you picked without changing tools. Off: Select keeps its own corner and round handles.");
+        ui.add_space(GAP);
         let how = match tool {
             "select-magnetic" => "Trace roughly round shapes and the outline clings to their edges. Click to place a point, Backspace takes one back, Enter closes it.",
             "select-lasso" | "select-polygon" => "Click a shape, or draw a lasso round several (hold Alt as you let go for straight sides).",
             _ => "Click a shape, or drag a box round several.",
         };
         let first = if count > 0 { format!("{count} selected. ") } else { String::new() };
-        controls::tip(ui, s, &format!("{first}{how} Hold Shift to add more. Drag a corner to resize and the round handle to turn."));
+        if handles {
+            controls::tip(ui, s, &format!("{first}{how} Hold Shift to add more."));
+            ui.add_space(GAP);
+            self.transform_options(ui, cx, s);
+        } else {
+            controls::tip(ui, s, &format!("{first}{how} Hold Shift to add more. Drag a corner to resize and the round handle to turn."));
+        }
     }
 }

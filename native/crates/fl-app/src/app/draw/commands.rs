@@ -110,7 +110,7 @@ pub fn merge_layer(store: &Store) -> Option<(String, String, bool)> {
 }
 
 pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, choices: &Choices, asks: &Queue, cmds: &Rc<RefCell<Vec<ToolCmd>>>, clip_has: &Rc<std::cell::Cell<u8>>) {
-    super::transform::register(table, store, cmds, clip_has);
+    super::transform::register(table, store, choices, cmds, clip_has);
     for id in TOOLS {
         let (st, tool) = (store.clone(), id.to_string());
         let (st2, tool2) = (store.clone(), id.to_string());
@@ -160,6 +160,22 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, choices: &
     })
     .checked(move || parts(&c2));
     table.register("select.scope", h);
+    // The selection tool's two options, each on or off for good: the Transform handles, and picking what you can see on any layer.
+    for (id, choice, now_on, now_off) in [
+        ("select.handles", super::sel_xf::HANDLES_CHOICE, "Select now has the Transform handles. Drag a corner, the middle of a side or the round knob; Enter keeps the change.", "Select is back to its own corner and round handles."),
+        ("select.autoLayer", super::sel_xf::AUTO_LAYER_CHOICE, "Select now picks whatever you can see, on any layer, and the layer list follows.", "Select now picks only from the layer you are on."),
+    ] {
+        let (c1, c2, q) = (choices.clone(), choices.clone(), asks.clone());
+        table.register(
+            id,
+            Handler::new(move || {
+                let on = super::sel_xf::is_on(c1.current_choice(choice).as_deref());
+                c1.set_choice(choice, Some(if on { "off" } else { "on" }));
+                q.toast(if on { now_off } else { now_on }, ToastOpts::default());
+            })
+            .checked(move || super::sel_xf::is_on(c2.current_choice(choice).as_deref())),
+        );
+    }
     // Hold to tidy: on or off for good (`draw.holdToTidy`), and tidying picked lines now (`arrange.tidyStroke`).
     let (c1, c2, q) = (choices.clone(), choices.clone(), asks.clone());
     table.register(
