@@ -63,6 +63,10 @@ pub enum Cmd {
     PrevTab,
     /// The list of open drawings, under the button at the end of the row.
     TabsList,
+    /// Copy the picked layers, the selection or the open artboard into another open drawing (`ctl_send.rs`).
+    SendLayers,
+    SendShapes,
+    SendBoard,
 }
 
 /// What waits for the unsaved-changes question, and runs once it is answered.
@@ -182,6 +186,8 @@ pub struct Files {
     pub tabs: TabList<Parked>,
     /// What is waiting to change which drawing is in front.
     tab_ops: Vec<tabs_impl::TabOp>,
+    /// Something on its way to another open drawing (`ctl_send.rs`).
+    sending: Option<send_impl::Sending>,
     /// The list of drawings is open under this button.
     pub tabs_list: Option<egui::Rect>,
     /// Where the row was last drawn, so the list can open under it when a command asks for it.
@@ -285,6 +291,7 @@ impl Files {
             found_rx: None,
             tabs: TabList::new(),
             tab_ops: Vec::new(),
+            sending: None,
             tabs_list: None,
             tabs_button: egui::Rect::NOTHING,
             quit_sheet: None,
@@ -318,7 +325,7 @@ impl Files {
 
     /// Hands the file commands to the shell, and the question for a choice that needs the person to answer.
     pub fn register(&self, shell: &mut Shell) {
-        let table: [(&str, Cmd); 15] = [
+        let table: [(&str, Cmd); 18] = [
             ("file.new", Cmd::NewSheet { custom: false }),
             ("file.newCustom", Cmd::NewSheet { custom: true }),
             ("file.openExample", Cmd::Examples),
@@ -334,6 +341,9 @@ impl Files {
             ("tabs.next", Cmd::NextTab),
             ("tabs.prev", Cmd::PrevTab),
             ("tabs.list", Cmd::TabsList),
+            ("layers.copyToDrawing", Cmd::SendLayers),
+            ("edit.copyToDrawing", Cmd::SendShapes),
+            ("artboards.copyToDrawing", Cmd::SendBoard),
         ];
         for (id, cmd) in table {
             let shared = self.shared.clone();
@@ -460,6 +470,7 @@ impl Files {
             }
         }
         self.sync_front_tab();
+        self.send_frame(&mut acts);
         self.tab_frame(shell, &mut acts);
         self.quit_run_frame(&mut acts);
         self.reopen_frame(&mut acts);
@@ -541,6 +552,9 @@ impl Files {
             Cmd::NextTab => self.tab_ops.push(tabs_impl::TabOp::Step(1)),
             Cmd::PrevTab => self.tab_ops.push(tabs_impl::TabOp::Step(-1)),
             Cmd::TabsList => self.tabs_list = Some(egui::Rect::NOTHING),
+            Cmd::SendLayers => self.start_send(send_impl::Pick::Layers(Vec::new()), None, acts),
+            Cmd::SendShapes => self.start_send(send_impl::Pick::Shapes, None, acts),
+            Cmd::SendBoard => self.start_send(send_impl::Pick::Board(String::new()), None, acts),
         }
     }
 
@@ -1127,4 +1141,7 @@ mod rescue;
 
 #[path = "ctl_tabs.rs"]
 pub mod tabs_impl;
+
+#[path = "ctl_send.rs"]
+pub mod send_impl;
 use tabs_impl::tab_info_of;

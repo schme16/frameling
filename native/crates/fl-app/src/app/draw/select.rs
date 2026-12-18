@@ -226,6 +226,14 @@ fn handle_box(b: ShapeBox, parts: &PartMap, zoom: f64) -> ShapeBox {
 }
 
 impl Draw {
+    /// Shapes are being dragged with Select (not a box being drawn): the window watches where they're let go, as a drop on another
+    /// drawing's tab copies them there instead of moving them.
+    pub fn moving_selection(&self) -> bool {
+        self.sel.g.as_ref().is_some_and(|g| g.mode == Mode::Move && g.lasso.is_none())
+    }
+}
+
+impl Draw {
     /// The box along the picked shapes' own turn, kept while the selection is what it was.
     fn turned_of<'a>(&self, store: &fl_doc::store::Store, did: &str, selection: &[String], shapes: impl IntoIterator<Item = &'a Value>) -> Option<Turned> {
         let key: PickedKey = (store.doc_version, store.loads, did.to_string(), selection.to_vec(), PartMap::new());

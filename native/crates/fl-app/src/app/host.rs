@@ -1137,6 +1137,7 @@ impl App {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
                 Want::Panel(id) => self.dock.model.borrow_mut().reveal_at_top(&id),
+                Want::Open(path) => self.open(path, ctx),
                 Want::Ask(q) => {
                     let (id, how) = q.split_once(':').unwrap_or((q.as_str(), ""));
                     let opts = fl_doc::choices::AskOpts { matters: None, gently: (how == "toast").then_some(fl_doc::choices::Gently::Yes) };
@@ -2485,6 +2486,18 @@ impl App {
             self.overlays.grab_perspective(&mut outs, &mut store, zoom);
             // What a quest's "Show me how" asked the real tools to do.
             outs.extend(std::mem::take(&mut self.scripted));
+            // Shapes dragged with Select onto another drawing's tab: copied there, and here the move is called off.
+            if self.draw.moving_selection() {
+                let p = ctx.input(|i| i.pointer.hover_pos());
+                if let Some(tab) = crate::app::files::ctl::send_impl::over_tab(ctx, p) {
+                    for o in outs.iter_mut() {
+                        if let fl_pen::stream::Out::Up { tool, restore, .. } = o {
+                            *o = fl_pen::stream::Out::Cancel { tool: tool.clone(), restore: restore.clone() };
+                            crate::app::files::ctl::send_impl::drop_on_tab(ctx, tab, crate::app::files::ctl::send_impl::Pick::Shapes);
+                        }
+                    }
+                }
+            }
             if let Some(mut demo) = self.draw.dab.demo.take() {
                 // The scripted pen stands in for the real one.
                 let drawn = self.canvas.stats.drawn > 0;

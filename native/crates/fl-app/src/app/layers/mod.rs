@@ -269,8 +269,17 @@ impl LayersPanel {
         let pointer = ui.input(|i| i.pointer.hover_pos());
         let released = ui.input(|i| i.pointer.any_released());
         let mut drop_mark: Option<(usize, Drop)> = None;
+        // A layer dragged onto another drawing's tab goes into that drawing (the picked ones, when it is one of them).
+        let over_tab = match &self.drag {
+            Some(Node::Layer(_)) => crate::app::files::ctl::send_impl::over_tab(ui.ctx(), pointer),
+            _ => None,
+        };
+        if let (Some(tab), Some(Node::Layer(id)), true) = (over_tab, &self.drag, released) {
+            let ids = if self.acts_on_picked(id) { self.picked.clone() } else { vec![id.clone()] };
+            crate::app::files::ctl::send_impl::drop_on_tab(ui.ctx(), tab, crate::app::files::ctl::send_impl::Pick::Layers(ids));
+        }
         // While a row is being dragged: where it would land, if it can.
-        if let (Some(dragged), Some(pt)) = (self.drag.clone(), pointer) {
+        if let (Some(dragged), Some(pt), None) = (self.drag.clone(), pointer, over_tab) {
             if area.contains(pt) || (pt.x >= area.left() && pt.x <= area.right() && pt.y >= area.top() - ROW_H && pt.y <= area.bottom() + ROW_H) {
                 let y = (pt.y - area.top()).clamp(0.0, doc_rows.len() as f32 * ROW_H - 0.01);
                 let i = (y / ROW_H) as usize;
@@ -835,6 +844,7 @@ impl LayersPanel {
             vec![
                 ("merge", format!("Merge {n} layers"), true, false),
                 ("duplicate", format!("Duplicate {n} layers"), true, false),
+                ("send", format!("Copy {n} layers to another drawing..."), true, false),
                 ("delete", format!("Delete {n} layers"), total > n, true),
                 ("-", String::new(), true, false),
                 ("up", format!("Bring {n} layers forward (move up)"), true, false),
@@ -865,6 +875,7 @@ impl LayersPanel {
             ("duplicate", "Duplicate".into(), true, false),
             ("delete", "Delete".into(), total >= 2, true),
             ("merge-down", "Merge down".into(), index > 0, false),
+            ("send", "Copy to another drawing...".into(), true, false),
             ("-", String::new(), true, false),
             ("up", "Bring forward (move up)".into(), index + 1 < total, false),
             ("down", "Send backward (move down)".into(), index > 0, false),
@@ -964,6 +975,12 @@ impl LayersPanel {
                 "visible" => acts.push(Act::Visible(id.clone(), !visible)),
                 "locked" => acts.push(Act::Locked(id.clone(), !locked)),
                 "merge" => acts.push(Act::Command("layers.merge")),
+                "send" => {
+                    if !several {
+                        acts.push(Act::Pick(id.clone()));
+                    }
+                    acts.push(Act::Command("layers.copyToDrawing"));
+                }
                 "folder" => acts.push(Act::Command("layers.newFolder")),
                 "merge-down" => {
                     acts.push(Act::Pick(id.clone()));

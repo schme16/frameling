@@ -104,6 +104,7 @@ fn basics(doc: &Value, l: &Value, acts: &Acts, thing: &str) -> Vec<Entry> {
     }
     out.push(Entry::Item(del));
     out.push(Entry::Item(Item::command("Merge down", "layers.mergeDown", None).enabled(crate::app::layers::merge::below(doc, &id).is_some())));
+    out.push(Entry::Item(Item::command(format!("Copy {thing} to another drawing..."), "layers.copyToDrawing", None)));
     // Another artboard to send it to: copy or move it there in one step.
     if super::edit::to_board::can(doc, Some(&id)) {
         out.push(Entry::Item(Item::command(format!("Copy {thing} to artboard..."), "layers.copyToArtboard", None)));

@@ -45,6 +45,7 @@ enum Act {
     Zoom(String),
     Rename(String, String),
     Duplicate(String),
+    Send(String),
     Delete(String),
     Move(String, usize),
     New,
@@ -241,7 +242,12 @@ impl Panel for ArtboardsPanel {
                 let pointer = ui.input(|i| i.pointer.hover_pos());
                 let released = ui.input(|i| i.pointer.any_released());
                 let mut drop_at: Option<usize> = None;
-                if let (Some(dragged), Some(pt)) = (self.drag.clone(), pointer) {
+                // An artboard dragged onto another drawing's tab goes into that drawing.
+                let over_tab = if self.drag.is_some() { crate::app::files::ctl::send_impl::over_tab(ui.ctx(), pointer) } else { None };
+                if let (Some(tab), Some(dragged), true) = (over_tab, self.drag.clone(), released) {
+                    crate::app::files::ctl::send_impl::drop_on_tab(ui.ctx(), tab, crate::app::files::ctl::send_impl::Pick::Board(dragged));
+                }
+                if let (Some(dragged), Some(pt), None) = (self.drag.clone(), pointer, over_tab) {
                     if pt.y >= area.top() - ROW_H && pt.y <= area.bottom() + ROW_H {
                         let i = (((pt.y - area.top()) / ROW_H).round() as i64).clamp(0, shown.len() as i64) as usize;
                         drop_at = Some(i);
@@ -387,7 +393,7 @@ impl Panel for ArtboardsPanel {
         two.finish(ui);
         self.context_menu(ui.ctx(), cx, sk, &doc, &all, can_vary, &mut acts);
         self.boards.find.set(false);
-        self.apply(acts, cx);
+        self.apply(acts, cx, ui.ctx());
     }
 }
 
@@ -470,7 +476,7 @@ impl ArtboardsPanel {
                 acts.push(Act::FitAll);
             }
         });
-        self.apply(acts, cx);
+        self.apply(acts, cx, ui.ctx());
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -555,6 +561,7 @@ impl ArtboardsPanel {
         let mut items: Vec<(&str, bool, Act)> = vec![
             ("Rename", true, Act::Rename(id.clone(), String::new())),
             ("Duplicate", true, Act::Duplicate(id.clone())),
+            ("Copy to another drawing...", !var, Act::Send(id.clone())),
             ("Delete", many, Act::Delete(id.clone())),
             ("Move up (earlier in Play all)", i > 0, Act::Move(id.clone(), i.saturating_sub(1))),
             ("Move down (later in Play all)", i + 1 < all.len(), Act::Move(id.clone(), i + 1)),
@@ -609,7 +616,7 @@ impl ArtboardsPanel {
         }
     }
 
-    fn apply(&mut self, acts: Vec<Act>, cx: &mut PanelCx<'_>) {
+    fn apply(&mut self, acts: Vec<Act>, cx: &mut PanelCx<'_>, ctx: &egui::Context) {
         let b = self.boards.clone();
         for a in acts {
             match a {
@@ -619,6 +626,7 @@ impl ArtboardsPanel {
                 Act::Duplicate(id) => {
                     b.with(|o| o.duplicate(Some(&id)));
                 }
+                Act::Send(id) => crate::app::files::ctl::send_impl::send_asking(ctx, crate::app::files::ctl::send_impl::Pick::Board(id)),
                 Act::Delete(id) => {
                     if !b.with(|o| o.delete(Some(&id))) {
                         b.say("That's the only artboard, so it stays. Every document has at least one.");

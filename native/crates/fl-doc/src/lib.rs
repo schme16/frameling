@@ -62,6 +62,7 @@ pub mod slice;
 pub mod tiles;
 pub mod brush_flatten;
 pub mod pixel_slices;
+pub mod transfer;
 
 pub use draft::{Draft, produce};
 pub use store::{Store, UiPatch, UiState, UpdateOpts};

@@ -4966,6 +4966,29 @@
   "hasChecked": false
  },
  {
+  "id": "edit.copyToDrawing",
+  "label": "Copy selection to another drawing...",
+  "category": "Edit",
+  "description": "Put a copy of what you selected into another drawing you have open, on the drawing you're on there.",
+  "help": "send-to-drawing",
+  "keywords": [
+   "another drawing",
+   "other drawing",
+   "other file",
+   "copy to file",
+   "send to drawing",
+   "between drawings",
+   "tab",
+   "transfer",
+   "drag to tab",
+   "copy shapes",
+   "copy objects"
+  ],
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
   "id": "edit.copy",
   "label": "Copy",
   "category": "Edit",
@@ -8757,6 +8780,28 @@
   "hasChecked": false
  },
  {
+  "id": "layers.copyToDrawing",
+  "label": "Copy layer to another drawing...",
+  "category": "Layers",
+  "description": "Put a copy of the picked layers, with their drawings, into another drawing you have open. You can also drag a layer onto that drawing's tab.",
+  "help": "send-to-drawing",
+  "keywords": [
+   "another drawing",
+   "other drawing",
+   "other file",
+   "copy to file",
+   "send to drawing",
+   "between drawings",
+   "tab",
+   "transfer",
+   "drag to tab",
+   "copy layer"
+  ],
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
   "id": "layers.up",
   "label": "Move layer up",
   "category": "Layers",
@@ -11235,6 +11280,28 @@
    "variation"
   ],
   "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "artboards.copyToDrawing",
+  "label": "Copy artboard to another drawing...",
+  "category": "Artboards",
+  "description": "Put a copy of this artboard, with everything on it, into another drawing you have open.",
+  "help": "send-to-drawing",
+  "keywords": [
+   "another drawing",
+   "other drawing",
+   "other file",
+   "copy to file",
+   "send to drawing",
+   "between drawings",
+   "tab",
+   "transfer",
+   "drag to tab",
+   "copy artboard"
+  ],
+  "hasEnabled": false,
   "hasReason": false,
   "hasChecked": false
  },

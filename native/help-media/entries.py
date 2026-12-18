@@ -131,7 +131,7 @@ def clip_steps(e, rect, feed="$FEED"):
             out.append(f"xdotool key {s[1]}; sleep 0.3")
         elif k == "cmd":  # a command by its name, through the palette (Ctrl+K), as a person would
             out.append(f"xdotool key ctrl+k; sleep 0.7; xdotool type --delay 40 {shq(s[1])}; sleep 0.5; xdotool key Return; sleep 0.4")
-        elif k in ("run", "frame", "workspace", "help", "prefs", "ask", "panel"):
+        elif k in ("run", "frame", "workspace", "help", "prefs", "ask", "panel", "open"):
             # Straight to the app, no palette on screen: a line in the file the app reads while filmed (--cmd-file).
             out.append(f"echo {shq(k + ' ' + str(s[1]))} >> {feed}; sleep {s[2] if len(s) > 2 else 0.5}")
         elif k == "hdrag":  # a drag that stays still at the end before letting go: ("hdrag", path, seconds)
@@ -140,6 +140,8 @@ def clip_steps(e, rect, feed="$FEED"):
             for x, y in pts[1:]:
                 out.append(f"xdotool mousemove {x} {y}; sleep 0.04")
             out.append(f"sleep {s[2]}; xdotool mouseup 1; sleep 0.3")
+        elif k == "press_abs":  # press at window pixels and keep holding (a picture of a drag under way): ("press_abs", (x, y))
+            out.append(f"xdotool mousemove {s[1][0]} {s[1][1]}; sleep 0.15; xdotool mousedown 1; sleep 0.2")
         elif k == "hold":  # press and hold at window pixels: ("hold", (x, y), seconds)
             out.append(f"xdotool mousemove {s[1][0]} {s[1][1]}; sleep 0.15; xdotool mousedown 1; sleep {s[2]}; xdotool mouseup 1; sleep 0.3")
         elif k == "move_abs":

@@ -5540,6 +5540,26 @@
   "media": "layers-merge.png"
  },
  {
+  "id": "send-to-drawing",
+  "title": "Copy to another drawing",
+  "summary": "Drag a layer, shapes or an artboard onto another drawing's tab to put a copy there.",
+  "section": "Animating",
+  "keywords": [
+   "another drawing",
+   "other file",
+   "tab",
+   "drag to tab",
+   "copy layer",
+   "copy artboard",
+   "copy shapes",
+   "between drawings",
+   "transfer",
+   "move to file"
+  ],
+  "media": "send-to-drawing.png",
+  "order": 2
+ },
+ {
   "id": "quest-card",
   "title": "The quest card",
   "summary": "It sits beside what a step points at, never over it. Drag it anywhere, or tuck it away for a moment.",

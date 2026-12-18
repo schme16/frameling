@@ -50,7 +50,7 @@ mod tests {
     #[test]
     fn the_button_counts_the_same_questions_as_todays() {
         let (_, defs) = data::load_catalogue();
-        assert_eq!(defs.len(), 155);
-        assert_eq!(load(&defs, false).usual_answer_ids().len(), 87);
+        assert_eq!(defs.len(), 157);
+        assert_eq!(load(&defs, false).usual_answer_ids().len(), 89);
     }
 }

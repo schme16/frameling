@@ -222,7 +222,7 @@ def clip(e, theme, a, tmp):
     m = re.search(r"canvas (-?[\d.]+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)", r.stdout)
     rect = tuple(float(v) for v in m.groups()) if m else (140, 46, w - 420, h - 220)
     script = os.path.join(work, "clip.sh")
-    steps = ent.clip_steps(e, rect, shell_quote(feed))
+    steps = [s.replace("{docs}", a.docs) for s in ent.clip_steps(e, rect, shell_quote(feed))]
     crop = region(e, rect, (w, h))
     cx, cy, cw, ch = [int(v) // 2 * 2 for v in crop]
     raw = os.path.join(work, "raw.mp4")

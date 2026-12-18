@@ -65,6 +65,9 @@ pub fn show(ui: &mut Ui, tabs: &[RowTab], active: usize, pal: &Palette, look: Lo
     let radius = m.radius_small.round() as u8 + 2;
     let top_round = CornerRadius { nw: radius, ne: radius, sw: 0, se: 0 };
     let mut x = area.left();
+    // A layer or an artboard dragged over a tab: that tab lights up, ready to take it.
+    let drop_over = crate::app::files::ctl::send_impl::hovered_tab(ui.ctx());
+    let mut rects = Vec::new();
     for i in places {
         let t = &tabs[i];
         let on = i == active;
@@ -72,8 +75,20 @@ pub fn show(ui: &mut Ui, tabs: &[RowTab], active: usize, pal: &Palette, look: Lo
         let resp = ui.interact(r, egui::Id::unique(("tab-row-tab", t.id)), Sense::click());
         crate::app::shell::pointer::hand(&resp);
         let hot = resp.hovered();
+        if !on {
+            rects.push((t.id, r));
+        }
         if on {
             ui.painter().rect_filled(r, top_round, pal.chosen_bg);
+        } else if drop_over == Some(t.id) {
+            ui.painter().rect_filled(r, top_round, pal.chosen_bg.gamma_multiply(0.35));
+            ui.painter().rect_stroke(r.shrink(1.0), top_round, egui::Stroke::new(2.0, pal.chosen_bg), egui::StrokeKind::Inside);
+            // A word under it, over whatever is below, so it's plain what letting go will do.
+            let words = ui.painter().layout_no_wrap("Let go to copy it here".into(), font(look, 600, m.fs_small), pal.chosen_fg);
+            let pill = Rect::from_min_size(pos2(r.left() + 6.0, r.bottom() + 6.0), words.size() + vec2(16.0, 8.0));
+            let fg = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("tab-drop-word")));
+            fg.rect_filled(pill, CornerRadius::same(radius), pal.chosen_bg);
+            fg.galley(pill.min + vec2(8.0, 4.0), words, egui::Color32::PLACEHOLDER);
         } else if hot {
             ui.painter().rect_filled(r, top_round, pal.hover_bg);
         }
@@ -107,6 +122,7 @@ pub fn show(ui: &mut Ui, tabs: &[RowTab], active: usize, pal: &Palette, look: Lo
         resp.on_hover_text(&t.tip);
         x += w + GAP;
     }
+    crate::app::files::ctl::send_impl::publish_tabs(ui.ctx(), rects);
     // The plus, right after the last tab.
     let plus = Rect::from_center_size(pos2(x + 16.0, area.top() + ROW_H / 2.0 + 2.0), vec2(28.0, 26.0));
     let pr = ui.interact(plus, egui::Id::unique("tab-row-new"), Sense::click());

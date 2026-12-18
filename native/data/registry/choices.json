@@ -3549,5 +3549,50 @@
   "dismiss": "fresh",
   "category": "Files",
   "help": "tabs"
+ },
+ {
+  "id": "tabs.afterSend",
+  "title": "After copying to another drawing",
+  "question": "You copied something into another drawing. Should Frameling take you there to see it, or keep you on the drawing you were on?",
+  "category": "Drawings",
+  "default": "go",
+  "dismiss": "go",
+  "help": "send-to-drawing",
+  "options": [
+   {
+    "value": "go",
+    "label": "Take me there",
+    "detail": "The drawing it went into comes to the front, with what you brought in picked.",
+    "did": "Copying to another drawing now takes you there."
+   },
+   {
+    "value": "stay",
+    "label": "Stay here",
+    "detail": "It goes in quietly and you carry on where you were. The other drawing's tab shows it has changes.",
+    "did": "Copying to another drawing now keeps you where you were."
+   }
+  ]
+ },
+ {
+  "id": "tabs.longerLayer",
+  "title": "A layer longer than the animation",
+  "question": "The layers you're bringing in run longer than this drawing's animation. Make the animation longer, or cut them to fit?",
+  "category": "Drawings",
+  "default": "longer",
+  "help": "send-to-drawing",
+  "options": [
+   {
+    "value": "longer",
+    "label": "Make the animation longer",
+    "detail": "Nothing is lost: the animation gets the extra frames, and the other layers hold their last drawing.",
+    "did": "Layers that run long now make the animation longer."
+   },
+   {
+    "value": "cut",
+    "label": "Cut them to fit",
+    "detail": "The animation stays as long as it is, and the drawings past its end are left out.",
+    "did": "Layers that run long are now cut to fit."
+   }
+  ]
  }
 ]

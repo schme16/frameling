@@ -748,3 +748,58 @@ fn many_tabs_say_so_once() {
     assert_eq!(said, 1);
     let _ = std::fs::remove_dir_all(&r.dir);
 }
+
+#[test]
+fn a_layer_sent_to_the_other_drawing_lands_there_and_you_go_with_it_or_stay() {
+    let mut r = rig("tab-send");
+    let a = r.make_file("a.frameling", "blink");
+    let b = r.make_file("b.frameling", "bouncing-ball");
+    r.open_in_tab(&a);
+    r.open_in_tab(&b);
+    let names = |r: &Rig| fl_doc::doc::layers(r.store.borrow().doc()).iter().map(|l| fl_doc::jv::s_or_empty(l, "name").to_string()).collect::<Vec<_>>();
+    let (from, before) = {
+        let s = r.store.borrow();
+        let l = fl_doc::doc::layers(s.doc()).last().unwrap().clone();
+        (fl_doc::jv::s_or_empty(&l, "name").to_string(), ())
+    };
+    let _ = before;
+    let in_a = {
+        r.files.push(Cmd::PrevTab);
+        r.settle();
+        names(&r)
+    };
+    r.files.push(Cmd::NextTab);
+    r.settle();
+    assert_eq!(r.store.borrow().ui().file_path.as_deref(), b.to_str());
+    r.files.push(Cmd::SendLayers);
+    let said = r.settle();
+    // There is one other drawing, so it went there without asking which, and you went with it.
+    assert_eq!(r.store.borrow().ui().file_path.as_deref(), a.to_str());
+    let now = names(&r);
+    assert_eq!(now.len(), in_a.len() + 1);
+    assert!(now.contains(&from), "{now:?} has {from}");
+    assert!(said.iter().any(|h| matches!(h, HostAction::Hint(w) if w.starts_with("Brought in the layer"))), "{:?}", hints(&said));
+    // Asked to stay: it goes in, and you're back where you were.
+    r.shell.prefs_win.choices.set_choice("tabs.afterSend", Some("stay"));
+    r.files.push(Cmd::NextTab);
+    r.settle();
+    r.files.push(Cmd::SendLayers);
+    r.settle();
+    assert_eq!(r.store.borrow().ui().file_path.as_deref(), b.to_str());
+    r.files.push(Cmd::PrevTab);
+    r.settle();
+    assert_eq!(names(&r).len(), in_a.len() + 2);
+    let _ = std::fs::remove_dir_all(&r.dir);
+}
+
+#[test]
+fn with_no_other_drawing_open_sending_says_so() {
+    let mut r = rig("tab-send-none");
+    r.files.push(Cmd::SendLayers);
+    let said = r.settle();
+    assert!(said.iter().any(|h| matches!(h, HostAction::Hint(w) if w.starts_with("There's no other drawing open"))), "{:?}", hints(&said));
+}
+
+fn hints(acts: &[HostAction]) -> Vec<String> {
+    acts.iter().filter_map(|a| if let HostAction::Hint(w) = a { Some(w.clone()) } else { None }).collect()
+}
