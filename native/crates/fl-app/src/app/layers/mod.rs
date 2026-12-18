@@ -7,6 +7,7 @@
 //! as a mark on its row), and the property rows under a layer. Both lists read the one document, so a change in one shows in the other.
 
 mod rows;
+pub mod swipe;
 #[cfg(test)]
 mod tests;
 
@@ -25,6 +26,7 @@ use rows::{double_click_goes, drop_at, pair_name, rows as make_rows, DoubleClick
 use serde_json::Value;
 use std::collections::HashSet;
 use std::rc::Rc;
+use swipe::{Col, Swipe};
 
 pub const ROW_H: f32 = 36.0;
 const TOOLS_H: f32 = 44.0;
@@ -63,6 +65,9 @@ enum Act {
     FxToggle(String, &'static str),
     /// Open the Layer window for a layer.
     LayerWindow(String),
+    /// A swipe down a button column starts: what follows, until it ends, is one Undo.
+    SwipeBegin,
+    SwipeEnd,
 }
 
 struct Edit {
@@ -90,11 +95,16 @@ pub struct LayersPanel {
     height: f32,
     /// How tall the picked layer's settings came out last frame, so they always fit, whatever the look and the words.
     foot_need: f32,
+    /// Pressing an eye, lock or onion skin button and dragging: every row passed takes the first one's new state.
+    swipe: Option<Swipe>,
+    swipe_mark: Option<fl_doc::store::GroupMark>,
+    /// A button drag that began this frame: its column, the state it sets, the row.
+    swipe_start: Option<(Col, bool, String)>,
 }
 
 impl LayersPanel {
     pub fn new(hub: Rc<Hub>) -> LayersPanel {
-        LayersPanel { closed: HashSet::new(), editing: None, drag: None, menu: None, menu_pair: false, menu_fx: false, hub, height: 300.0, foot_need: FOOT_H }
+        LayersPanel { closed: HashSet::new(), editing: None, drag: None, menu: None, menu_pair: false, menu_fx: false, hub, height: 300.0, foot_need: FOOT_H, swipe: None, swipe_mark: None, swipe_start: None }
     }
 }
 
@@ -254,6 +264,20 @@ impl LayersPanel {
         if released {
             self.drag = None;
         }
+        // A swipe under way: set every row the pointer has passed since last frame, or end it when the button is let go.
+        if let Some(sw) = self.swipe.as_mut() {
+            if ui.input(|i| i.pointer.primary_down()) {
+                if let Some(pt) = ui.input(|i| i.pointer.latest_pos()) {
+                    let at = swipe::row_at(pt.y - area.top(), ROW_H, doc_rows.len());
+                    for i in sw.pass(at, &swipe::slots(doc_rows, sw.col)) {
+                        acts.push(set_act(&doc_rows[i], sw.col, sw.on));
+                    }
+                }
+                ui.ctx().request_repaint();
+            } else {
+                acts.push(Act::SwipeEnd);
+            }
+        }
         for (i, row) in doc_rows.iter().enumerate() {
             let r = Rect::from_min_size(area.min + vec2(0.0, i as f32 * ROW_H), vec2(w, ROW_H));
             if !ui.is_rect_visible(r) {
@@ -263,6 +287,13 @@ impl LayersPanel {
                 Row::Layer(l) if l.half.is_some() => self.pair_row(ui, cx, s, r, l, active, acts),
                 Row::Layer(l) => self.layer_row(ui, cx, s, r, l, active == Some(l.id.as_str()), acts),
                 Row::Folder { .. } => self.folder_row(ui, cx, s, r, row, acts),
+            }
+        }
+        if let Some((col, on, id)) = self.swipe_start.take() {
+            if let Some(i) = doc_rows.iter().position(|r| swipe::row_id(r) == id) {
+                acts.push(Act::SwipeBegin);
+                acts.push(set_act(&doc_rows[i], col, on));
+                self.swipe = Some(Swipe::new(col, on, i, &id));
             }
         }
         // The mark where a drop would land.
@@ -343,26 +374,39 @@ impl LayersPanel {
             hit_button |= r2.hovered();
         }
         bx -= pitch;
-        let mut button = |ui: &mut Ui, cx: &mut PanelCx<'_>, bx: f32, icon: &str, on: bool, tip: &str, key: &str| -> bool {
+        let mut button = |ui: &mut Ui, cx: &mut PanelCx<'_>, bx: f32, icon: &str, on: bool, tip: &str, key: &str| -> egui::Response {
             let b = Rect::from_center_size(pos2(bx, cy), vec2(24.0, 24.0));
-            let rs = ui.interact(b, Id::unique((key, l.id.as_str())), Sense::click()).hand();
+            let rs = ui.interact(b, Id::unique((key, l.id.as_str())), Sense::click_and_drag()).hand();
             if rs.hovered() {
                 ui.painter().rect_filled(b, 4.0, s.pal.hover_bg);
             }
             cx.shell.icons_mut().paint_at(ui, icon, b.center(), 15.0, if on { s.pal.text } else { s.pal.faint });
             hit_button |= rs.hovered();
-            crate::app::timeline::a11y::button(rs.tip(tip), tip).clicked()
+            crate::app::timeline::a11y::button(rs.tip(tip), tip)
         };
-        if button(ui, cx, bx, "onion", l.onion, if l.onion { "Leave this layer out of the onion skin" } else { "Show this layer in the onion skin" }, "layer-onion") {
+        // Click to flip one; press and drag up or down to set every row passed the same way.
+        let rs = button(ui, cx, bx, "onion", l.onion, if l.onion { "Leave this layer out of the onion skin (drag across rows for more)" } else { "Show this layer in the onion skin (drag across rows for more)" }, "layer-onion");
+        if rs.clicked() {
             acts.push(Act::Onion(l.id.clone(), !l.onion));
         }
-        bx -= pitch;
-        if button(ui, cx, bx, if l.locked { "lock" } else { "unlock" }, l.locked, if l.locked { "Unlock layer" } else { "Lock layer (protect it from changes)" }, "layer-lock") {
-            acts.push(Act::Locked(l.id.clone(), !l.locked));
+        if rs.drag_started() {
+            self.swipe_start = Some((Col::Onion, !l.onion, l.id.clone()));
         }
         bx -= pitch;
-        if button(ui, cx, bx, if l.visible { "eye" } else { "eye-off" }, l.visible, if l.visible { "Hide layer" } else { "Show layer" }, "layer-eye") {
+        let rs = button(ui, cx, bx, if l.locked { "lock" } else { "unlock" }, l.locked, if l.locked { "Unlock layer (drag across rows for more)" } else { "Lock layer (protect it from changes; drag across rows for more)" }, "layer-lock");
+        if rs.clicked() {
+            acts.push(Act::Locked(l.id.clone(), !l.locked));
+        }
+        if rs.drag_started() {
+            self.swipe_start = Some((Col::Lock, !l.locked, l.id.clone()));
+        }
+        bx -= pitch;
+        let rs = button(ui, cx, bx, if l.visible { "eye" } else { "eye-off" }, l.visible, if l.visible { "Hide layer (drag across rows for more)" } else { "Show layer (drag across rows for more)" }, "layer-eye");
+        if rs.clicked() {
             acts.push(Act::Visible(l.id.clone(), !l.visible));
+        }
+        if rs.drag_started() {
+            self.swipe_start = Some((Col::Eye, !l.visible, l.id.clone()));
         }
         let _ = &mut names_right;
         // What it is for others: a mask, or clipped to the layer below.
@@ -470,23 +514,27 @@ impl LayersPanel {
             hit_button |= r2.hovered();
         }
         bx -= pitch;
-        let mut button = |ui: &mut Ui, cx: &mut PanelCx<'_>, bx: f32, icon: &str, on: bool, tip: &str, key: &str| -> bool {
+        let mut button = |ui: &mut Ui, cx: &mut PanelCx<'_>, bx: f32, icon: &str, on: bool, tip: &str, key: &str| -> egui::Response {
             let b = Rect::from_center_size(pos2(bx, cy), vec2(24.0, 24.0));
-            let rs = ui.interact(b, Id::unique((key, l.id.as_str())), Sense::click()).hand();
+            let rs = ui.interact(b, Id::unique((key, l.id.as_str())), Sense::click_and_drag()).hand();
             if rs.hovered() {
                 ui.painter().rect_filled(b, 4.0, s.pal.hover_bg);
             }
             cx.shell.icons_mut().paint_at(ui, icon, b.center(), 15.0, if on { s.pal.text } else { s.pal.faint });
             hit_button |= rs.hovered();
-            crate::app::timeline::a11y::button(rs.tip(tip), tip).clicked()
+            crate::app::timeline::a11y::button(rs.tip(tip), tip)
         };
         let lock_word = match locked_n {
             2 => "Unlock both layers",
             1 => "Lock both layers",
             _ => "Lock both layers so they can not be changed by accident",
         };
-        if button(ui, cx, bx, if locked_n > 0 { "lock" } else { "unlock" }, locked_n > 0, lock_word, "pair-lock") {
+        let rs = button(ui, cx, bx, if locked_n > 0 { "lock" } else { "unlock" }, locked_n > 0, lock_word, "pair-lock");
+        if rs.clicked() {
             acts.push(Act::PairLocked(l.id.clone(), locked_n < 2));
+        }
+        if rs.drag_started() {
+            self.swipe_start = Some((Col::Lock, locked_n < 2, l.id.clone()));
         }
         bx -= pitch;
         let eye_word = match hidden_n {
@@ -494,8 +542,12 @@ impl LayersPanel {
             1 => "Show the hidden half",
             _ => "Hide both layers",
         };
-        if button(ui, cx, bx, if hidden_n == 2 { "eye-off" } else { "eye" }, hidden_n < 2, eye_word, "pair-eye") {
+        let rs = button(ui, cx, bx, if hidden_n == 2 { "eye-off" } else { "eye" }, hidden_n < 2, eye_word, "pair-eye");
+        if rs.clicked() {
             acts.push(Act::PairVisible(l.id.clone(), hidden_n > 0));
+        }
+        if rs.drag_started() {
+            self.swipe_start = Some((Col::Eye, hidden_n > 0, l.id.clone()));
         }
         let names_right = bx - pitch * 0.0 - 16.0;
         // The two chips, Pixels then Vectors, like the switch on the tool rail.
@@ -599,12 +651,15 @@ impl LayersPanel {
         cx.shell.icons_mut().paint_at(ui, "folder", pos2(x + 8.0, cy), 15.0, with_alpha(s.pal.text, dim));
         x += 16.0 + 6.0;
         let eye = Rect::from_center_size(pos2(r.right() - 18.0 - 28.0, cy), vec2(24.0, 24.0));
-        let re = ui.interact(eye, Id::unique(("folder-eye", id.as_str())), Sense::click()).hand();
+        let re = ui.interact(eye, Id::unique(("folder-eye", id.as_str())), Sense::click_and_drag()).hand();
         if re.hovered() {
             p.rect_filled(eye, 4.0, s.pal.hover_bg);
         }
         cx.shell.icons_mut().paint_at(ui, if *visible { "eye" } else { "eye-off" }, eye.center(), 15.0, if *visible { s.pal.text } else { s.pal.faint });
         hit_button |= re.hovered();
+        if re.drag_started() {
+            self.swipe_start = Some((Col::Eye, !*visible, id.clone()));
+        }
         if re.tip(if *visible { "Hide folder" } else { "Show folder" }).clicked() {
             acts.push(Act::FolderVisible(id.clone(), !*visible));
         }
@@ -894,9 +949,29 @@ impl LayersPanel {
                 Act::Blend(id, mode) => drop(hub.run(&mut st, |o| o.set_blend(Target::Layer(&id), &mode))),
                 Act::FxToggle(id, kind) => crate::app::effects::menu::toggle(&mut st, &hub, &id, kind),
                 Act::LayerWindow(id) => hub.open_layer_window(&id),
+                Act::SwipeBegin => self.swipe_mark = Some(st.start_group()),
+                Act::SwipeEnd => {
+                    if let (Some(sw), Some(mark)) = (self.swipe.take(), self.swipe_mark.take()) {
+                        st.end_group(&mark, swipe::label(sw.col, sw.on, sw.count()));
+                    }
+                }
                 Act::Command(_) => {}
             }
         }
+    }
+}
+
+/// The edit that sets one row in a swipe's column.
+fn set_act(row: &Row, col: Col, on: bool) -> Act {
+    match row {
+        Row::Folder { id, .. } => Act::FolderVisible(id.clone(), on),
+        Row::Layer(l) => match (col, l.half.is_some()) {
+            (Col::Eye, true) => Act::PairVisible(l.id.clone(), on),
+            (Col::Lock, true) => Act::PairLocked(l.id.clone(), on),
+            (Col::Eye, false) => Act::Visible(l.id.clone(), on),
+            (Col::Lock, false) => Act::Locked(l.id.clone(), on),
+            (Col::Onion, _) => Act::Onion(l.id.clone(), on),
+        },
     }
 }
 

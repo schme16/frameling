@@ -3869,6 +3869,27 @@
   "order": 5
  },
  {
+  "id": "layer-swipe",
+  "title": "Hide, lock or onion skin many layers at once (swipe)",
+  "summary": "Press a layer's eye, padlock or onion skin button and drag up or down: every layer you pass gets the same change.",
+  "section": "Animating",
+  "keywords": [
+   "swipe",
+   "drag",
+   "hide layers",
+   "show layers",
+   "lock layers",
+   "unlock layers",
+   "onion skin",
+   "many layers",
+   "all layers",
+   "eye",
+   "padlock"
+  ],
+  "media": "layer-swipe.mp4",
+  "order": 6
+ },
+ {
   "id": "timeline-playing",
   "title": "Playing your animation",
   "summary": "Press Enter to watch it. It plays at your fps, and loops until you stop it.",

@@ -127,6 +127,28 @@ fn the_padlock_locks_and_the_onion_button_leaves_a_layer_out_of_the_onion_skin()
 }
 
 #[test]
+fn dragging_down_the_padlocks_locks_every_row_passed_as_one_undo_step() {
+    let mut rig = Rig::new("tweens");
+    let keys: Vec<String> = rig.panel.layout().unwrap().rows.iter().take(2).map(|r| r.key.clone()).collect();
+    assert_eq!(keys.len(), 2);
+    for k in &keys {
+        assert!(!has(&rig.layer(k), "locked"), "{k} starts unlocked");
+    }
+    let (y0, y1) = (rig.row_y(0), rig.row_y(1));
+    rig.drag((LOCK, y0), (LOCK - 4.0, y1));
+    for k in &keys {
+        assert!(has(&rig.layer(k), "locked"), "{k} locked by the swipe");
+    }
+    assert_eq!(rig.store.undo_label(), Some("Lock layers"));
+    rig.store.undo();
+    for k in &keys {
+        assert!(!has(&rig.layer(k), "locked"), "{k} unlocked again by one Undo");
+    }
+    // Nothing was dragged to a new place.
+    assert_eq!(rig.panel.layout().unwrap().rows[0].key, keys[0]);
+}
+
+#[test]
 fn solo_shows_only_that_layer_and_again_brings_the_others_back() {
     let mut rig = Rig::new("tweens");
     let top = rig.panel.layout().unwrap().rows[0].key.clone();

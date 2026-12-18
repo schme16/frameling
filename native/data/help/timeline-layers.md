@@ -20,6 +20,7 @@ doing. Anything you change in one shows in the other at once. The Animate worksp
 - **Double-click** its name to rename it.
 - The **eye** hides it so you can see the layers below. Nothing is deleted.
 - The **padlock** locks it, so you can't draw on it or change its frames by accident.
+- **Press and drag** down the eyes, padlocks or onion skin buttons to change many layers in one go ([swipe](help:layer-swipe)).
 - The **...** button (or right-click) has the opacity slider, to make a whole layer see-through, plus move up and move down.
 - **Drag** a layer up or down to change what's in front.
 
