@@ -1636,6 +1636,75 @@
   ]
  },
  {
+  "id": "select.handles",
+  "title": "Transform handles on the Select tool",
+  "question": "Should the Select tool show the Transform handles round what you picked?",
+  "category": "Drawing",
+  "silent": true,
+  "default": "on",
+  "help": "select-handles",
+  "options": [
+   {
+    "value": "on",
+    "label": "Yes, show them",
+    "detail": "Drag a corner to stretch, the middle of a side to squash (hold Ctrl to slant), the round knob to turn. Enter keeps the change, Escape puts it back.",
+    "did": "The Select tool now has the Transform handles."
+   },
+   {
+    "value": "off",
+    "label": "No, keep Select simple",
+    "detail": "Select moves, resizes and turns what you picked with its own corner and round handles, one step at a time.",
+    "did": "The Select tool is back to its own handles."
+   }
+  ]
+ },
+ {
+  "id": "select.autoLayer",
+  "title": "Picking from any layer",
+  "question": "When you click with the Select tool, should it pick whatever you can see under the pointer, on any layer?",
+  "category": "Drawing",
+  "silent": true,
+  "default": "on",
+  "help": "select-auto-layer",
+  "options": [
+   {
+    "value": "on",
+    "label": "Yes, pick what I can see",
+    "detail": "The click picks the topmost thing under the pointer, and the layer list moves to its layer. Hidden layers are skipped.",
+    "did": "Select now picks whatever you can see, on any layer."
+   },
+   {
+    "value": "off",
+    "label": "No, only the layer I am on",
+    "detail": "A click only picks things on the layer you have chosen in the timeline.",
+    "did": "Select now picks only from the layer you are on."
+   }
+  ]
+ },
+ {
+  "id": "select.lockedLayers",
+  "title": "Clicking on a locked layer",
+  "question": "That click landed on something that is on a locked layer. Should clicks carry on through locked layers to what is underneath, or stop there?",
+  "category": "Drawing",
+  "default": "through",
+  "dismiss": "through",
+  "help": "select-auto-layer",
+  "options": [
+   {
+    "value": "through",
+    "label": "Carry on to what is underneath",
+    "detail": "Locked layers are skipped, as if they were not there, so you can pick what is beneath them.",
+    "did": "Clicks now go through locked layers."
+   },
+   {
+    "value": "stop",
+    "label": "Stop there and tell me",
+    "detail": "A click on a locked layer picks nothing and says which layer is locked, so you know to unlock it.",
+    "did": "Clicks now stop at locked layers and say so."
+   }
+  ]
+ },
+ {
   "id": "transform.skewKey",
   "title": "Slanting with the Transform tool",
   "question": "Which key turns an edge drag into a slant (a skew)?",

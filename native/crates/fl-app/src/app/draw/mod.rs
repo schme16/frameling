@@ -41,6 +41,7 @@ pub mod pick;
 pub mod restyle;
 pub mod select;
 pub mod sel_menu;
+pub mod sel_xf;
 pub mod shape_tool;
 pub mod shapes;
 pub mod stroke;
@@ -642,15 +643,16 @@ impl Draw {
         self.pen_wants_enter(&store.ui().tool)
     }
 
-    /// Is something open that Enter is there to finish (a lasso, polygon or magnetic lasso between clicks, a pen path, a tile shape)? Then
+    /// Is something open that Enter is there to finish (a lasso, polygon or magnetic lasso between clicks, a pen path, a tile shape, a Transform change)? Then
     /// Enter is that tool's, and it does not also play the animation.
     pub fn holds_enter(&self) -> bool {
-        self.lasso_open() || self.psel_open() || self.gest.pen.path.is_some() || self.tile.shape.draft.len() >= 3
+        self.lasso_open() || self.psel_open() || self.gest.pen.path.is_some() || self.tile.shape.draft.len() >= 3 || self.xf_dirty()
     }
 
     /// Once a frame: the commands the shell queued, the answers that came, and a tool's pointer.
     pub fn frame(&mut self, cx: &mut Cx) {
         self.camera_now = cx.camera;
+        self.sync_select_prefs(cx.choices);
         self.gest_left(cx);
         let done = self.editor.pump(cx.store, cx.choices, &mut self.tracing);
         for d in done {
@@ -781,6 +783,11 @@ impl Draw {
             // Select says its own reason for a layer it cannot work on.
             Tool::PixelSelect(mode) => return self.psel_down(mode, e, cx),
             Tool::Select(way) => {
+                self.sync_select_prefs(cx.choices);
+                // A press on a Transform handle is the Transform code's (the options of the selection tool).
+                if self.select_xf_down(e, cx) {
+                    return;
+                }
                 if way == select::Way::Box && self.select_double_text(e, cx) {
                     return;
                 }
@@ -1006,7 +1013,13 @@ impl Draw {
             }
             Some(Tool::Transform) => self.cursor = self.xf_hover(e, cx),
             Some(Tool::Eraser | Tool::Dab | Tool::Clone | Tool::Soften(_)) => self.cursor = Cursor::Crosshair,
-            Some(Tool::Select(_)) => self.cursor = self.select_hover(e, cx),
+            Some(Tool::Select(_)) => {
+                self.sync_select_prefs(cx.choices);
+                self.cursor = match self.select_xf_hover(e, cx) {
+                    Some(c) => c,
+                    None => self.select_hover(e, cx),
+                };
+            }
             Some(_) => self.cursor = Cursor::Crosshair,
             None => {}
         }

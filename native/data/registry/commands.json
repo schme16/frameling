@@ -99,6 +99,54 @@
   "hasChecked": true
  },
  {
+  "id": "select.handles",
+  "label": "Transform handles on the Select tool",
+  "category": "Select",
+  "description": "Show the Transform handles round what the Select tool has picked, so you can move, stretch, squash, slant and turn it without changing tools. Turn it off and Select keeps its own corner and round handles.",
+  "help": "select-handles",
+  "keywords": [
+   "select",
+   "transform",
+   "handles",
+   "resize",
+   "rotate",
+   "turn",
+   "skew",
+   "slant",
+   "squash",
+   "stretch",
+   "scale",
+   "pivot",
+   "bounding box"
+  ],
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": true
+ },
+ {
+  "id": "select.autoLayer",
+  "label": "Select picks what you can see, on any layer",
+  "category": "Select",
+  "description": "A click with the Select tool picks the topmost thing under the pointer, whichever layer it is on, and the layer list moves to that layer. Hidden layers are skipped. Turn it off to pick only from the layer you are on.",
+  "help": "select-auto-layer",
+  "keywords": [
+   "select",
+   "pick",
+   "layer",
+   "any layer",
+   "auto select",
+   "auto layer",
+   "topmost",
+   "click",
+   "locked",
+   "hidden",
+   "active layer"
+  ],
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": true
+ },
+ {
   "id": "draw.toggleMerge",
   "label": "Merge shapes on this layer",
   "category": "Draw",

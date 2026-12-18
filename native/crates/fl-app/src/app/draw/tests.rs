@@ -95,6 +95,9 @@ fn choices() -> Choices {
     for d in defs {
         c.register_choice(d);
     }
+    // The recorded scenes predate the selection tool's Transform handles and picking from any layer, which are on to begin with.
+    c.set_choice(super::sel_xf::HANDLES_CHOICE, Some("off"));
+    c.set_choice(super::sel_xf::AUTO_LAYER_CHOICE, Some("off"));
     c
 }
 

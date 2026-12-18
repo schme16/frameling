@@ -71,6 +71,18 @@ impl ToolOptionsPanel {
                     super::apply_brush(cx.store, Box::new(move |b| t::set_smoothing(b, v)));
                 }
             }
+            SelHandles => {
+                let on = crate::app::draw::sel_xf::is_on(self.choices.current_choice(crate::app::draw::sel_xf::HANDLES_CHOICE).as_deref());
+                if inline::toggle(ui, s, "bar-select-handles", "Transform handles", on, "Show the Transform handles round what you picked: drag a corner to stretch, a side to squash (Ctrl slants), the round knob to turn. Enter keeps the change, Escape puts it back.") {
+                    self.choices.set_choice(crate::app::draw::sel_xf::HANDLES_CHOICE, Some(if on { "off" } else { "on" }));
+                }
+            }
+            SelAutoLayer => {
+                let on = crate::app::draw::sel_xf::is_on(self.choices.current_choice(crate::app::draw::sel_xf::AUTO_LAYER_CHOICE).as_deref());
+                if inline::toggle(ui, s, "bar-select-auto-layer", "Any layer", on, "On: a click picks whatever you can see under the pointer, on any layer, and the layer list follows. Off: it only picks from the layer you are on.") {
+                    self.choices.set_choice(crate::app::draw::sel_xf::AUTO_LAYER_CHOICE, Some(if on { "off" } else { "on" }));
+                }
+            }
             HoldTidy => {
                 let on = self.choices.remembered_choice(crate::app::draw::quick::TIDY_CHOICE).as_deref() == Some("on");
                 if inline::toggle(ui, s, "bar-hold-tidy", "Hold to tidy", on, "Keep the pen still at the end of a line and it becomes a clean line, circle, box or triangle. Undo gives your line back.") {

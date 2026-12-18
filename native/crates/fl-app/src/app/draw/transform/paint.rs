@@ -54,11 +54,14 @@ impl Draw {
         }
         painter.circle_filled(knob, 5.0, Color32::WHITE);
         painter.circle_stroke(knob, 5.0, Stroke::new(1.25, ink));
-        // The pivot: a ring with a dot, so it does not look like a handle.
-        let pv = to_win(pivot_point(&f));
-        painter.circle_filled(pv, 5.0, Color32::from_white_alpha(230));
-        painter.circle_stroke(pv, 5.0, Stroke::new(1.5, ink));
-        painter.circle_filled(pv, 1.6, ink);
+        // The pivot: a ring with a dot, so it does not look like a handle. The selection tool shows it once a change is open, so the middle
+        // of a shape stays a shape to drag.
+        if store.ui().tool == "transform" || self.xf.session().is_some() {
+            let pv = to_win(pivot_point(&f));
+            painter.circle_filled(pv, 5.0, Color32::from_white_alpha(230));
+            painter.circle_stroke(pv, 5.0, Stroke::new(1.5, ink));
+            painter.circle_filled(pv, 1.6, ink);
+        }
     }
 
     fn xf_selection_is_pixel(&self, store: &Store) -> bool {

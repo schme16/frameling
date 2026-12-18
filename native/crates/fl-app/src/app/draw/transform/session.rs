@@ -133,7 +133,7 @@ impl Xform {
 }
 
 /// What a selection's box is: whether it is pixels, and its rectangle in document pixels.
-pub(super) struct BoxOf {
+pub(in crate::app::draw) struct BoxOf {
     pub pixel: bool,
     pub r0: Rect,
     /// Where `r0` lies: the identity for an upright box, or the own turn and slant of the item (or items turned alike) it is round.
@@ -166,7 +166,7 @@ impl Draw {
     // ---------------------------------------------------------------- what is selected
 
     /// The box round what is selected on the layer you are on, and which kind of thing it is. None when nothing is.
-    pub(super) fn xf_selection_box(&self, store: &Store) -> Option<BoxOf> {
+    pub(in crate::app::draw) fn xf_selection_box(&self, store: &Store) -> Option<BoxOf> {
         if let Some((layer, w, h)) = grid_of(store) {
             let m = self.px.selection().filter(|m| m.width == w && m.height == h)?;
             let b = mask_bounds(&m)?;
@@ -207,7 +207,7 @@ impl Draw {
     }
 
     /// The frame to draw and hit-test: the session's, or a fresh one round the selection when no session has begun.
-    pub(super) fn xf_current_frame(&self, store: &Store) -> Option<Frame> {
+    pub(in crate::app::draw) fn xf_current_frame(&self, store: &Store) -> Option<Frame> {
         match &self.xf.s {
             Some(s) => Some(s.f),
             None => self.xf_selection_box(store).map(|b| frame_turned(b.r0, b.base)),
@@ -415,7 +415,7 @@ impl Draw {
     }
 
     /// Puts everything back as it was (Escape).
-    pub(super) fn xf_cancel(&mut self) {
+    pub(in crate::app::draw) fn xf_cancel(&mut self) {
         self.xf_drop(false);
     }
 
@@ -433,7 +433,7 @@ impl Draw {
             self.xf.drag = None;
             return self.xf_drop(true);
         }
-        if cx.store.ui().tool != "transform" {
+        if !self.xf_tool_active(cx.store) {
             self.xf.drag = None;
             self.xf_land(cx);
         }

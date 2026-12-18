@@ -24,6 +24,8 @@ pub fn body_ids(item: Item) -> &'static [&'static str] {
         Dip => &["tool-dip"],
         Merge => &["tool-merge-shapes"],
         Picks => &["tool-select-picks"],
+        SelHandles => &["tool-select-handles"],
+        SelAutoLayer => &["tool-select-auto-layer"],
         Cling => &["tool-cling"],
         FillGap => &["tool-fill-gap"],
         FillTop => &["tool-fill-top"],

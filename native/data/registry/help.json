@@ -1974,6 +1974,48 @@
   "media": "select.png"
  },
  {
+  "id": "select-handles",
+  "title": "Select with the Transform handles",
+  "summary": "Pick something, then move, stretch, squash, slant and turn it with the Transform handles, without switching tools. Switch it off in the Select options.",
+  "section": "Drawing",
+  "keywords": [
+   "select handles",
+   "transform handles",
+   "select and transform",
+   "resize",
+   "rotate",
+   "turn",
+   "skew",
+   "slant",
+   "squash",
+   "stretch",
+   "pivot",
+   "apply",
+   "put back",
+   "bounding box"
+  ],
+  "media": "select-handles.mp4"
+ },
+ {
+  "id": "select-auto-layer",
+  "title": "Picking from any layer",
+  "summary": "Click something with Select and it's picked on whatever layer it's on, and the layer list follows. Hidden layers are skipped. Switch it off in the Select options.",
+  "section": "Drawing",
+  "keywords": [
+   "pick any layer",
+   "auto select",
+   "auto layer",
+   "select from any layer",
+   "which layer",
+   "active layer",
+   "locked layer",
+   "hidden layer",
+   "topmost",
+   "click to select layer"
+  ],
+  "media": "select-auto-layer.mp4"
+ },
+ {
   "id": "tool-eyedropper",
   "title": "Eyedropper",
   "summary": "Pick up a colour from the page and draw with it.",

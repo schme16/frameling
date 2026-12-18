@@ -8,7 +8,7 @@ import importlib, os
 
 PARTS = ["entries_basics", "entries_draw", "entries_pixel", "entries_anim", "entries_more"]
 # The second pass: the interaction clips and the pictures that show their point. A name here replaces the first pass's entry.
-LATER = ["entries_live", "entries_live2", "entries_live3"]
+LATER = ["entries_live", "entries_live2", "entries_live3", "entries_select"]
 
 
 def all_entries():

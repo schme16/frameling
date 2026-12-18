@@ -387,7 +387,10 @@ pub fn paint(painter: &egui::Painter, rect: egui::Rect, to_win: &dyn Fn((f64, f6
             painter.circle_stroke(c, 3.5, Stroke::new(1.5, Color32::WHITE));
         }
     }
-    if let Some(f) = o.frame {
+    // The selection tool's box is the Transform one while its handles are on.
+    if draw.sel_xf_shown(store) {
+        draw.xf_paint(painter, to_win, zoom, store, ink);
+    } else if let Some(f) = o.frame {
         paint_frame(painter, to_win, &f, ink);
     }
 }
