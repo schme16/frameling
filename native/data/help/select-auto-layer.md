@@ -2,8 +2,10 @@ With the **Select** tool, a click picks whatever you can see under the pointer, 
 
 **Try it:** draw on two layers, then click each shape in turn. The picked layer lights up in the layer list as you go.
 
+**On pixel layers and tile maps too:** with the pixel **Select**, a click (not a drag) picks the pixels you can see there and moves the layer list to their layer, so you can drag them straight away. The first time, Frameling asks whether a click should pick **everything on that layer** or **just the piece you clicked** (the pixels touching it, corners included). A drag still draws a box as it always did. A click on a tile in a tile map goes to that tile map and picks the tile with its own **Select**.
+
 **What counts as "what you can see":**
-- The topmost thing at that spot wins, so where two shapes overlap you get the one in front.
+- The topmost thing at that spot wins, so where two things overlap you get the one in front. See-through pixels and empty tiles don't count, so a click goes on to what shows through them.
 - **Hidden layers** are skipped, and so are layers in a hidden folder.
 - **Locked layers** are skipped too, so you can pick what's under them. Frameling asks you the first time whether clicks should carry on through a locked layer or stop there and tell you which layer is locked. You can change your mind in **Preferences > Behaviour**.
 

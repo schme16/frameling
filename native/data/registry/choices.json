@@ -1705,6 +1705,29 @@
   ]
  },
  {
+  "id": "select.pixelPick",
+  "title": "Clicking pixels with Select",
+  "question": "A click with Select picked the pixels you can see there. Should it pick everything on that layer, or just the piece you clicked?",
+  "category": "Drawing",
+  "default": "layer",
+  "dismiss": "layer",
+  "help": "select-auto-layer",
+  "options": [
+   {
+    "value": "layer",
+    "label": "Everything on that layer",
+    "detail": "A click picks every pixel on the layer it lands on, so a layer with one thing on it comes up whole, ready to drag.",
+    "did": "A click with Select now picks everything on the layer."
+   },
+   {
+    "value": "piece",
+    "label": "Just the piece I clicked",
+    "detail": "A click picks the pixels touching the one you clicked, corners included, and leaves the rest of the layer alone.",
+    "did": "A click with Select now picks just the piece you clicked."
+   }
+  ]
+ },
+ {
   "id": "transform.skewKey",
   "title": "Slanting with the Transform tool",
   "question": "Which key turns an edge drag into a slant (a skew)?",

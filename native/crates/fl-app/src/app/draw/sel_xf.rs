@@ -10,7 +10,14 @@
 use super::hit::HitIndex;
 use super::select::{set_selection, vector_drawing, Cursor, HIT_TOL};
 use super::transform::maths::{hit_box, BoxHit};
+use super::dab::block_of;
+use super::tile::session::MapSession;
+use fl_doc::tiles::cells::cell_key;
+use super::dab::session::Block;
+use super::select::Way;
 use super::{Cx, Draw, Tool};
+use fl_pixel::mask::SelectOp;
+use fl_pixel::px::doc_to_pixel;
 use fl_doc::choices::{AskOpts, Choices, Gently};
 use fl_doc::folders::folder_chain;
 use fl_doc::jv::{self, list, s};
@@ -26,6 +33,10 @@ pub const HANDLES_CHOICE: &str = "select.handles";
 pub const AUTO_LAYER_CHOICE: &str = "select.autoLayer";
 /// What a click does when the thing it lands on is on a locked layer ("through" or "stop"; asked once).
 pub const LOCKED_CHOICE: &str = "select.lockedLayers";
+/// What a click on pixels picks: everything on that layer ("layer") or the piece it lands on ("piece"); asked once.
+pub const PIXEL_PICK_CHOICE: &str = "select.pixelPick";
+/// The tile map's own Select, which a click on a tile hands over to.
+const TILE_SELECT: &str = super::tile::select::TOOL;
 
 /// A click that lands on a locked layer: carry on to what is underneath, or stop there and say so.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,6 +87,10 @@ pub enum Seen {
     Nothing,
     /// The topmost thing: the layer it is on and its id.
     Pick { layer_id: String, shape_id: String },
+    /// The topmost thing is a pixel you can see, on this pixel layer.
+    Pixels { layer_id: String },
+    /// The topmost thing is a tile, on this tile map layer.
+    Tiles { layer_id: String },
     /// The topmost thing is on a locked layer, and a click stops there.
     Stopped { name: String },
 }
@@ -87,10 +102,13 @@ pub struct Looked {
     pub skipped_locked: bool,
 }
 
-/// Can this layer's shapes be seen (and so picked)? Hidden layers, reference layers, masks, layers in a hidden folder and layers that are not
-/// vector ones are not.
+/// Can this layer's shapes or pixels be seen (and so picked)? Hidden layers, see-through ones, reference layers, masks, layers in a hidden
+/// folder and layers that are neither vector nor pixel ones are not.
 pub fn layer_shows(doc: &Value, l: &Value) -> bool {
-    if !jv::has(l, "visible") || jv::has(l, "reference") || jv::has(l, "mask") || s(l, "kind").unwrap_or("vector") != "vector" {
+    if !jv::has(l, "visible") || jv::has(l, "reference") || jv::has(l, "mask") || !matches!(s(l, "kind").unwrap_or("vector"), "vector" | "pixel" | "tilemap") {
+        return false;
+    }
+    if l.get("opacity").and_then(Value::as_f64).is_some_and(|o| o <= 0.0) {
         return false;
     }
     !(jv::has(l, "folder") && folder_chain(doc.get("folders"), s(l, "folder")).iter().any(|fo| !jv::has(fo, "visible")))
@@ -101,23 +119,40 @@ pub fn layer_locked(doc: &Value, l: &Value) -> bool {
     jv::has(l, "locked") || (jv::has(l, "folder") && folder_chain(doc.get("folders"), s(l, "folder")).iter().any(|fo| jv::has(fo, "locked")))
 }
 
+/// Is the pixel of this block at grid cell (x, y) one you can see?
+pub fn block_seen(b: &Block, x: i64, y: i64) -> bool {
+    let (bx, by) = (x - b.x, y - b.y);
+    if bx < 0 || by < 0 || bx >= b.width as i64 || by >= b.height as i64 {
+        return false;
+    }
+    b.pixels.get((by as usize * b.width + bx as usize) * 4 + 3).is_some_and(|a| *a != 0)
+}
+
 /// The topmost thing you can see at a point (`tol` is how far off still counts, in document pixels): layers from the top down, skipping the
-/// ones that do not show, and the locked ones as `locked` says.
-pub fn look(doc: &Value, frame: f64, kinds: &ShapeKinds, x: f64, y: f64, tol: f64, locked: Locked) -> Looked {
+/// ones that do not show, and the locked ones as `locked` says. `seen_at(layer, drawing)` says whether a pixel layer's drawing has a pixel you
+/// can see at the point, or a tile map's has a tile there.
+#[allow(clippy::too_many_arguments)]
+pub fn look(doc: &Value, frame: f64, kinds: &ShapeKinds, x: f64, y: f64, tol: f64, locked: Locked, seen_at: &dyn Fn(&Value, &Value) -> bool) -> Looked {
     let mut skipped_locked = false;
     for l in list(doc, "layers").iter().rev() {
         if !layer_shows(doc, l) {
             continue;
         }
         let Some(d) = shown_drawing(doc, l, frame) else { continue };
-        if s(&d, "kind") != Some("vector") {
-            continue;
-        }
-        let shapes = list(&d, "shapes");
-        if shapes.is_empty() {
-            continue;
-        }
-        let Some(i) = HitIndex::new(doc, kinds, shapes).top_at(shapes, doc, kinds, x, y, tol) else { continue };
+        let layer_id = s(l, "id").unwrap_or("").to_string();
+        let seen = match (s(l, "kind").unwrap_or("vector"), s(&d, "kind")) {
+            ("vector", Some("vector")) => {
+                let shapes = list(&d, "shapes");
+                if shapes.is_empty() {
+                    continue;
+                }
+                let Some(i) = HitIndex::new(doc, kinds, shapes).top_at(shapes, doc, kinds, x, y, tol) else { continue };
+                Seen::Pick { layer_id, shape_id: s(&shapes[i], "id").unwrap_or("").to_string() }
+            }
+            ("pixel", Some("pixel")) if seen_at(l, &d) => Seen::Pixels { layer_id },
+            ("tilemap", Some("tilemap")) if seen_at(l, &d) => Seen::Tiles { layer_id },
+            _ => continue,
+        };
         if layer_locked(doc, l) {
             match locked {
                 Locked::Stop => return Looked { seen: Seen::Stopped { name: s(l, "name").unwrap_or("").to_string() }, skipped_locked },
@@ -127,7 +162,7 @@ pub fn look(doc: &Value, frame: f64, kinds: &ShapeKinds, x: f64, y: f64, tol: f6
                 }
             }
         }
-        return Looked { seen: Seen::Pick { layer_id: s(l, "id").unwrap_or("").to_string(), shape_id: s(&shapes[i], "id").unwrap_or("").to_string() }, skipped_locked };
+        return Looked { seen, skipped_locked };
     }
     Looked { seen: Seen::Nothing, skipped_locked }
 }
@@ -138,6 +173,10 @@ pub(super) enum Plan {
     Normal,
     /// The topmost thing is on this other layer: the layer list goes there and the press runs again.
     Switch(String),
+    /// The topmost thing is a pixel on this pixel layer (maybe the one you are on): Select picks pixels there.
+    Pixels(String),
+    /// The topmost thing is a tile on this tile map layer: the tile Select picks it.
+    Tiles(String),
     /// The topmost thing is on a locked layer (named) and the click stops there.
     Stop(String),
 }
@@ -219,7 +258,18 @@ impl Draw {
             return Plan::Normal;
         }
         let ui = cx.store.ui();
-        let looked = look(cx.store.doc(), ui.frame, &self.kinds, e.x, e.y, HIT_TOL / cx.zoom, self.sel.prefs.locked);
+        let blobs = &cx.store.blobs;
+        let doc = cx.store.doc();
+        let seen_at = |l: &Value, d: &Value| {
+            if s(d, "kind") == Some("tilemap") {
+                let m = MapSession::new(doc, l, ui.frame, false);
+                let (x, y) = m.cell(e.x, e.y);
+                return x >= 0 && y >= 0 && x < m.columns && y < m.rows && m.cells.get((y * m.columns + x) as usize).is_some_and(|c| cell_key(*c) != 0);
+            }
+            let c = doc_to_pixel(e.x, e.y, jv::f_or(l, "pixelSize", 1.0).max(1.0));
+            block_seen(&block_of(Some(d), blobs, false).0, c.x, c.y)
+        };
+        let looked = look(doc, ui.frame, &self.kinds, e.x, e.y, HIT_TOL / cx.zoom, self.sel.prefs.locked, &seen_at);
         if looked.skipped_locked && cx.choices.remembered_choice(LOCKED_CHOICE).is_none() {
             let _ = cx.choices.with_choice(LOCKED_CHOICE, |_| {}, &AskOpts { matters: None, gently: Some(Gently::Yes) });
         }
@@ -231,13 +281,89 @@ impl Draw {
                 Plan::Normal
             }
             Seen::Pick { layer_id, .. } => Plan::Switch(layer_id),
+            Seen::Pixels { layer_id } => Plan::Pixels(layer_id),
+            Seen::Tiles { layer_id } => Plan::Tiles(layer_id),
         }
+    }
+
+    /// A click (not a drag) with Select on a pixel layer, when picking from any layer is on: the topmost thing you can see is picked and the
+    /// layer list goes to its layer. Pixels are picked as pixels (all of that layer, or the piece clicked, as asked once); a vector shape
+    /// switches to the vector Select and picks the shape. False when nothing is there, so the click does what it always did.
+    pub(super) fn pixel_click_pick(&mut self, e: &ToolPointer, op: SelectOp, cx: &mut Cx) -> bool {
+        self.sync_select_prefs(cx.choices);
+        match self.auto_layer_plan(e, cx) {
+            Plan::Normal => false,
+            Plan::Stop(name) => {
+                self.set_pixel_selection(None, cx);
+                self.hints.push(format!("That's on \"{name}\", which is locked. Unlock it in the timeline to select it."));
+                true
+            }
+            Plan::Switch(layer_id) => {
+                self.set_pixel_selection(None, cx);
+                set_selection(cx.store, Vec::new());
+                cx.store.set_ui(UiPatch { active_layer_id: Some(Some(layer_id)), tool: Some("select".into()), ..Default::default() });
+                self.live_changed = true;
+                let t = Tool::Select(Way::Box);
+                self.down(t, e, cx);
+                self.up(e, cx);
+                true
+            }
+            Plan::Pixels(layer_id) => self.pick_pixels_on(&layer_id, e, op, cx),
+            Plan::Tiles(layer_id) => {
+                self.set_pixel_selection(None, cx);
+                self.pick_tile_on(layer_id, e, cx);
+                true
+            }
+        }
+    }
+
+    /// Moves the layer list to this tile map and picks the tile under the pointer with the tile Select, as a click of its own would.
+    fn pick_tile_on(&mut self, layer_id: String, e: &ToolPointer, cx: &mut Cx) {
+        set_selection(cx.store, Vec::new());
+        cx.store.set_ui(UiPatch { active_layer_id: Some(Some(layer_id)), tool: Some(TILE_SELECT.into()), ..Default::default() });
+        self.live_changed = true;
+        if let Some(t) = Tool::of(TILE_SELECT) {
+            let plain = ToolPointer { shift: false, alt: false, modifier: false, ..*e };
+            self.down(t, &plain, cx);
+            self.up(&plain, cx);
+        }
+    }
+
+    /// Picks the pixels you can see at the pointer on this pixel layer, moving the layer list there (and to the pixel Select) first when it is
+    /// another layer. A pick on the layer you are on goes with the tool's own Add or Take away; on another layer it starts afresh.
+    fn pick_pixels_on(&mut self, layer_id: &str, e: &ToolPointer, op: SelectOp, cx: &mut Cx) -> bool {
+        let here = cx.store.ui().active_layer_id.as_deref() == Some(layer_id);
+        if !here {
+            self.set_pixel_selection(None, cx);
+            set_selection(cx.store, Vec::new());
+            cx.store.set_ui(UiPatch { active_layer_id: Some(Some(layer_id.to_string())), ..Default::default() });
+            if cx.store.ui().active_layer_id.as_deref() != Some(layer_id) {
+                return false;
+            }
+        }
+        if !cx.store.ui().tool.starts_with("pixel-select") {
+            cx.store.set_ui(UiPatch { tool: Some("pixel-select".into()), ..Default::default() });
+        }
+        if cx.choices.remembered_choice(PIXEL_PICK_CHOICE).is_none() {
+            let _ = cx.choices.with_choice(PIXEL_PICK_CHOICE, |_| {}, &AskOpts { matters: None, gently: Some(Gently::Yes) });
+        }
+        let whole = cx.choices.current_choice(PIXEL_PICK_CHOICE).as_deref() != Some("piece");
+        self.pick_pixels_here(e, if here { op } else { SelectOp::Replace }, whole, cx);
+        true
     }
 
     /// Does what the plan says. True when the layer list moved, so the press should be run again on the new layer.
     pub(super) fn auto_layer_apply(&mut self, plan: Plan, e: &ToolPointer, cx: &mut Cx) -> bool {
         match plan {
             Plan::Normal => false,
+            Plan::Pixels(layer_id) => {
+                self.pick_pixels_on(&layer_id, e, SelectOp::Replace, cx);
+                false
+            }
+            Plan::Tiles(layer_id) => {
+                self.pick_tile_on(layer_id, e, cx);
+                false
+            }
             Plan::Stop(name) => {
                 if !e.shift {
                     set_selection(cx.store, Vec::new());
@@ -290,7 +416,7 @@ mod tests {
     }
 
     fn look_at(doc: &Value, x: f64, y: f64, locked: Locked) -> Looked {
-        look(doc, 0.0, &ShapeKinds::new(), x, y, 1.0, locked)
+        look(doc, 0.0, &ShapeKinds::new(), x, y, 1.0, locked, &|_, _| false)
     }
 
     fn pick(layer: &str, shape: &str) -> Seen {

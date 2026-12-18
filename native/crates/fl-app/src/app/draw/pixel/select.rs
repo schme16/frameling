@@ -405,6 +405,10 @@ impl Draw {
                 let Some((_, w, h)) = grid_of(cx) else { return };
                 let clicked = ((e.x - start.0).powi(2) + (e.y - start.1).powi(2)).sqrt() * cx.zoom < DRAG_PX;
                 if clicked {
+                    // A plain click picks what you can see there, on whichever layer (when that option is on).
+                    if !e.shift && !e.alt && self.pixel_click_pick(e, op, cx) {
+                        return;
+                    }
                     // A click off the selection lets go of it.
                     if op == SelectOp::Replace {
                         self.set_pixel_selection(None, cx);
@@ -465,6 +469,16 @@ impl Draw {
         if let Some(Gesture::Move { from, lifted: true, .. }) = self.px.sg.take() {
             self.move_floating(from.0, from.1);
         }
+    }
+
+    /// Picks the pixels you can see at the pointer on the active pixel layer: all of them, or just the piece touching the one clicked.
+    pub(in crate::app::draw) fn pick_pixels_here(&mut self, e: &ToolPointer, op: SelectOp, whole: bool, cx: &mut Cx) {
+        let Some((layer, w, h)) = grid_of(cx) else { return };
+        let cell = cell_of((e.x, e.y), f_or(&layer, "pixelSize", 1.0).max(1.0));
+        let (px, _) = grid_pixels(cx, w, h);
+        let m = if whole { seen_mask(&px, w, h) } else { piece_mask(&px, w, h, cell.0, cell.1) };
+        self.selection_stays_here(&[(e.x, e.y)], cx);
+        self.apply_mask(m, op, cx);
     }
 
     fn apply_mask(&mut self, m: Mask, op: SelectOp, cx: &mut Cx) {

@@ -100,11 +100,13 @@ pub struct LayersPanel {
     swipe_mark: Option<fl_doc::store::GroupMark>,
     /// A button drag that began this frame: its column, the state it sets, the row.
     swipe_start: Option<(Col, bool, String)>,
+    /// The layer you draw on as the list last showed it: when it changes (a click on the canvas picked another layer), the list scrolls to it.
+    shown_active: Option<String>,
 }
 
 impl LayersPanel {
     pub fn new(hub: Rc<Hub>) -> LayersPanel {
-        LayersPanel { closed: HashSet::new(), editing: None, drag: None, menu: None, menu_pair: false, menu_fx: false, hub, height: 300.0, foot_need: FOOT_H, swipe: None, swipe_mark: None, swipe_start: None }
+        LayersPanel { closed: HashSet::new(), editing: None, drag: None, menu: None, menu_pair: false, menu_fx: false, hub, height: 300.0, foot_need: FOOT_H, swipe: None, swipe_mark: None, swipe_start: None, shown_active: None }
     }
 }
 
@@ -287,6 +289,13 @@ impl LayersPanel {
                 Row::Layer(l) if l.half.is_some() => self.pair_row(ui, cx, s, r, l, active, acts),
                 Row::Layer(l) => self.layer_row(ui, cx, s, r, l, active == Some(l.id.as_str()), acts),
                 Row::Folder { .. } => self.folder_row(ui, cx, s, r, row, acts),
+            }
+        }
+        // The layer you draw on changed from somewhere else: bring its row into view (no scroll when it already shows).
+        if active.map(str::to_string) != self.shown_active {
+            self.shown_active = active.map(str::to_string);
+            if let Some(i) = active.and_then(|a| row_of(doc_rows, a)) {
+                ui.scroll_to_rect(Rect::from_min_size(area.min + vec2(0.0, i as f32 * ROW_H), vec2(w, ROW_H)), None);
             }
         }
         if let Some((col, on, id)) = self.swipe_start.take() {
@@ -983,4 +992,9 @@ fn mix(a: Color32, b: Color32, pa: f32) -> Color32 {
 /// Do the add buttons fit with their words (each is the word's width plus 39 for the icon and padding, 6 apart) in `room`?
 fn add_buttons_fit(word_widths: &[f32], room: f32) -> bool {
     word_widths.iter().map(|w| w + 39.0).sum::<f32>() + 6.0 * (word_widths.len().saturating_sub(1)) as f32 <= room
+}
+
+/// The row a layer is shown in (a pair's row stands for both halves).
+fn row_of(rows: &[Row], id: &str) -> Option<usize> {
+    rows.iter().position(|r| matches!(r, Row::Layer(l) if l.id == id || l.half.as_deref().is_some_and(|h| h.id == id)))
 }

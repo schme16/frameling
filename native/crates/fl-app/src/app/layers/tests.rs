@@ -238,3 +238,16 @@ fn double_clicking_the_row_opens_the_layer_window_and_double_clicking_the_name_r
     assert!(p.editing.is_some(), "the name box opens");
     assert!(h.take_layer_windows().is_empty());
 }
+
+#[test]
+fn the_list_finds_the_row_of_the_layer_you_draw_on() {
+    let d = doc();
+    let r = rows::rows(&d, &HashSet::new());
+    let ids: Vec<String> = r.iter().filter_map(|x| if let Row::Layer(l) = x { Some(l.id.clone()) } else { None }).collect();
+    assert!(!ids.is_empty());
+    for id in &ids {
+        let i = row_of(&r, id).expect("a row");
+        assert!(matches!(&r[i], Row::Layer(l) if &l.id == id));
+    }
+    assert_eq!(row_of(&r, "nope"), None);
+}

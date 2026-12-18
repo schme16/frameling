@@ -997,3 +997,93 @@ fn a_right_drag_with_the_pencil_rubs_out_and_a_right_click_asks_for_the_menu() {
     let ui = run.store.ui();
     assert_eq!((ui.color.as_str(), ui.fill_color.as_deref()), ("#ff0000", Some("#0000ff")), "A and B are as they were");
 }
+
+/// Two pixel layers: a line painted on the lower one (l1) at y = 10, one on the upper one (l2) at y = 30, and a second line on l1 at y = 20.
+fn two_painted_layers() -> Run {
+    let mut doc = blank_pixel_doc();
+    doc["layers"].as_array_mut().unwrap().push(json!({"id": "l2", "name": "Top", "kind": "pixel", "pixelSize": 1, "visible": true, "locked": false, "opacity": 1, "cels": []}));
+    let mut run = Run::new(&doc);
+    for (layer, y) in [("l1", 10.5), ("l2", 30.5), ("l1", 20.5)] {
+        run.store.set_ui(fl_doc::store::UiPatch { active_layer_id: Some(Some(layer.into())), ..Default::default() });
+        run.stroke("pencil", &[at(5.5, y, 0.0), at(15.5, y, 8.0), at(15.5, y, 12.0)], false);
+    }
+    run
+}
+
+fn seen_on(run: &Run, layer: &str) -> usize {
+    let doc = run.store.doc();
+    let l = doc["layers"].as_array().unwrap().iter().find(|l| l["id"] == layer).unwrap();
+    let d = &doc["drawings"][l["cels"][0]["drawingId"].as_str().unwrap()];
+    block_placed(d, &run.store.blobs).pixels.chunks(4).filter(|p| p[3] != 0).count()
+}
+
+fn picked(run: &Run) -> usize {
+    run.draw.px.selection().map_or(0, |m| fl_pixel::mask::mask_count(&m))
+}
+
+#[test]
+fn a_click_with_select_picks_the_pixels_you_can_see_and_the_layer_list_follows() {
+    let mut run = two_painted_layers();
+    assert_eq!(run.store.ui().active_layer_id.as_deref(), Some("l1"));
+    // On the lower layer's line while the upper one is active: everything on the lower layer is picked.
+    run.store.set_ui(fl_doc::store::UiPatch { active_layer_id: Some(Some("l2".into())), ..Default::default() });
+    run.stroke("pixel-select", &[at(10.5, 10.5, 0.0), at(10.5, 10.5, 12.0)], false);
+    assert_eq!(run.store.ui().active_layer_id.as_deref(), Some("l1"));
+    assert!(seen_on(&run, "l1") > 0);
+    assert_eq!(picked(&run), seen_on(&run, "l1"));
+    // Back up on the upper layer's line.
+    run.stroke("pixel-select", &[at(10.5, 30.5, 0.0), at(10.5, 30.5, 12.0)], false);
+    assert_eq!(run.store.ui().active_layer_id.as_deref(), Some("l2"));
+    assert_eq!(picked(&run), seen_on(&run, "l2"));
+    // Empty page lets go, as it always did, and leaves the layer alone.
+    run.stroke("pixel-select", &[at(35.5, 35.5, 0.0), at(35.5, 35.5, 12.0)], false);
+    assert_eq!(picked(&run), 0);
+    assert_eq!(run.store.ui().active_layer_id.as_deref(), Some("l2"));
+}
+
+#[test]
+fn a_click_picks_just_the_piece_when_asked_and_a_drag_still_draws_a_box() {
+    let mut run = two_painted_layers();
+    run.choices.set_choice(crate::app::draw::sel_xf::PIXEL_PICK_CHOICE, Some("piece"));
+    run.stroke("pixel-select", &[at(10.5, 20.5, 0.0), at(10.5, 20.5, 12.0)], false);
+    let piece = picked(&run);
+    assert!(piece > 0 && piece < seen_on(&run, "l1"), "only the line at y = 20: {piece} of {}", seen_on(&run, "l1"));
+    // A drag over the pixels is a box, not a pick.
+    run.stroke("pixel-select", &[at(2.5, 2.5, 0.0), at(6.5, 6.5, 8.0), at(6.5, 6.5, 12.0)], false);
+    assert_eq!(picked(&run), 25);
+}
+
+#[test]
+fn with_picking_from_any_layer_off_a_click_just_lets_go() {
+    let mut run = two_painted_layers();
+    run.choices.set_choice(crate::app::draw::sel_xf::AUTO_LAYER_CHOICE, Some("off"));
+    run.store.set_ui(fl_doc::store::UiPatch { active_layer_id: Some(Some("l2".into())), ..Default::default() });
+    run.stroke("pixel-select", &[at(10.5, 10.5, 0.0), at(10.5, 10.5, 12.0)], false);
+    assert_eq!(run.store.ui().active_layer_id.as_deref(), Some("l2"));
+    assert_eq!(picked(&run), 0);
+}
+
+#[test]
+fn a_click_on_a_tile_goes_to_its_tile_map_and_the_tile_select() {
+    // A 64 x 32 stage of 16-pixel tiles under a pixel layer with a line at y = 4.
+    let doc = json!({"format": "frameling", "version": 5, "id": "d", "name": "T", "width": 64, "height": 32, "fps": 12, "length": 4, "background": "#ffffff",
+        "tileset": {"tileWidth": 16, "tileHeight": 16, "tiles": []},
+        "layers": [
+            {"id": "map", "name": "Floor", "kind": "tilemap", "pixelSize": 1, "visible": true, "locked": false, "opacity": 1, "cels": [{"id": "cm", "start": 0, "length": 4, "drawingId": "dm"}]},
+            {"id": "l1", "name": "Pixels", "kind": "pixel", "pixelSize": 1, "visible": true, "locked": false, "opacity": 1, "cels": []}
+        ],
+        "drawings": {"dm": {"id": "dm", "kind": "tilemap", "columns": 4, "rows": 2, "cells": [1, 0, 0, 0, 0, 0, 0, 0]}},
+        "clips": [], "markers": [], "swatches": []});
+    let mut run = Run::new(&doc);
+    run.store.set_ui(fl_doc::store::UiPatch { active_layer_id: Some(Some("l1".into())), ..Default::default() });
+    run.stroke("pencil", &[at(2.5, 4.5, 0.0), at(12.5, 4.5, 8.0), at(12.5, 4.5, 12.0)], false);
+    // The line is in front of the tile, so it wins where it is.
+    run.stroke("pixel-select", &[at(6.5, 4.5, 0.0), at(6.5, 4.5, 12.0)], false);
+    assert_eq!(run.store.ui().active_layer_id.as_deref(), Some("l1"));
+    assert!(picked(&run) > 0);
+    // Below the line, the tile shows: the layer list and the tool go to the tile map.
+    run.stroke("pixel-select", &[at(6.5, 12.5, 0.0), at(6.5, 12.5, 12.0)], false);
+    assert_eq!(run.store.ui().active_layer_id.as_deref(), Some("map"));
+    assert_eq!(run.store.ui().tool, "tile-select");
+    assert_eq!(picked(&run), 0, "the pixels let go");
+}
