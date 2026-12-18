@@ -3706,6 +3706,23 @@
   "order": 2
  },
  {
+  "id": "timeline-pick-drawings",
+  "title": "Pick several drawings",
+  "summary": "Shift+click drawings on the timeline to add or take away a frame from each of them at once.",
+  "section": "Animating",
+  "keywords": [
+   "pick several",
+   "select frames",
+   "multiple frames",
+   "shift click",
+   "add frame to all",
+   "insert frame",
+   "hold longer"
+  ],
+  "media": "timeline-pick-drawings.png",
+  "order": 2
+ },
+ {
   "id": "timeline-shared",
   "title": "A drawing shown in more than one place",
   "summary": "A pale edge and a link on a block mean the drawing is shown in other places too. Change it and they all change, unless you make this one its own.",

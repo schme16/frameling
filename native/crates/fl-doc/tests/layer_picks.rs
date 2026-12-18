@@ -101,3 +101,66 @@ fn dragging_lands_them_together_in_their_order() {
     // Dropping on one of themselves does nothing.
     assert!(!Ops::new(&mut s, Behave::default()).move_layers(&ids(&["d", "b"]), &Node::Layer("d".into()), Drop::Above));
 }
+
+mod frames {
+    use fl_doc::store::Store;
+    use fl_doc::tl::ops::{Behave, Ops};
+    use serde_json::{json, Value};
+
+    fn cel(id: &str, start: f64, length: f64) -> Value {
+        json!({"id": id, "start": start, "length": length, "drawingId": format!("d{id}")})
+    }
+
+    fn doc() -> Value {
+        json!({
+            "version": 1, "fps": 12, "length": 12, "width": 100, "height": 100,
+            "layers": [
+                {"id": "a", "name": "A", "kind": "vector", "visible": true, "cels": [cel("a1", 0.0, 2.0), cel("a2", 2.0, 2.0), cel("a3", 4.0, 1.0)]},
+                {"id": "b", "name": "B", "kind": "vector", "visible": true, "cels": [cel("b1", 0.0, 3.0), cel("b2", 3.0, 1.0)]},
+                {"id": "c", "name": "C", "kind": "vector", "visible": true, "locked": true, "cels": [cel("c1", 0.0, 1.0)]}
+            ],
+            "drawings": {
+                "da1": {"id": "da1", "kind": "vector", "shapes": []}, "da2": {"id": "da2", "kind": "vector", "shapes": []},
+                "da3": {"id": "da3", "kind": "vector", "shapes": []}, "db1": {"id": "db1", "kind": "vector", "shapes": []},
+                "db2": {"id": "db2", "kind": "vector", "shapes": []}, "dc1": {"id": "dc1", "kind": "vector", "shapes": []}
+            }
+        })
+    }
+
+    fn spans(store: &Store, layer: usize) -> Vec<(f64, f64)> {
+        store.doc()["layers"][layer]["cels"].as_array().unwrap().iter().map(|c| (c["start"].as_f64().unwrap(), c["length"].as_f64().unwrap())).collect()
+    }
+
+    fn refs(r: &[&str]) -> Vec<String> {
+        r.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn add_a_frame_holds_each_picked_drawing_one_longer_in_one_undo_step() {
+        let mut store = Store::new(doc());
+        let o = Ops::new(&mut store, Behave::default()).insert_frame_picked(&refs(&["c:a:a1", "c:a:a2", "c:b:b2", "c:c:c1", "e:a:fx:0"]));
+        assert!(o.ok);
+        // a1 and a2 each one longer, and a3 moved along by both.
+        assert_eq!(spans(&store, 0), vec![(0.0, 3.0), (3.0, 3.0), (6.0, 1.0)]);
+        assert_eq!(spans(&store, 1), vec![(0.0, 3.0), (3.0, 2.0)]);
+        // The locked layer is left alone.
+        assert_eq!(spans(&store, 2), vec![(0.0, 1.0)]);
+        assert_eq!(store.undo_label(), Some("Add a frame to 3 drawings"));
+        store.undo();
+        assert_eq!(spans(&store, 0), vec![(0.0, 2.0), (2.0, 2.0), (4.0, 1.0)]);
+    }
+
+    #[test]
+    fn remove_a_frame_shortens_each_picked_drawing() {
+        let mut store = Store::new(doc());
+        assert!(Ops::new(&mut store, Behave::default()).remove_frame_picked(&refs(&["c:a:a1", "c:b:b1"])).ok);
+        assert_eq!(spans(&store, 0), vec![(0.0, 1.0), (1.0, 2.0), (3.0, 1.0)]);
+        assert_eq!(spans(&store, 1), vec![(0.0, 2.0), (2.0, 1.0)]);
+    }
+
+    #[test]
+    fn nothing_picked_does_nothing() {
+        let mut store = Store::new(doc());
+        assert!(!Ops::new(&mut store, Behave::default()).insert_frame_picked(&refs(&["c:c:c1", "c:a:gone"])).ok);
+    }
+}

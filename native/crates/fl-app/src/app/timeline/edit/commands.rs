@@ -94,9 +94,15 @@ pub fn register(table: &mut CommandTable, store: &Sto, panel: &Pan, hubp: &Rc<Hu
         add("timeline.emptyFrame", Handler::new(move || rs(Box::new(|o| o.delete_key(None, None)))));
     }
     for (id, insert, other) in [("timeline.insertFrame", true, false), ("timeline.insertFrameOther", true, true), ("timeline.removeFrame", false, false), ("timeline.removeFrameOther", false, true)] {
-        let (st, hub) = (store.clone(), hubp.clone());
+        let (st, hub, pan) = (store.clone(), hubp.clone(), panel.clone());
         add(id, Handler::new(move || {
             let Ok(mut s) = st.try_borrow_mut() else { return };
+            // Two or more drawings picked on the timeline: a frame goes on (or comes off) each of them, nothing asked.
+            let picked: Vec<String> = pan.try_borrow().map(|p| p.tl.keys.iter().filter(|r| r.starts_with("c:")).cloned().collect()).unwrap_or_default();
+            if picked.len() > 1 {
+                hub.run_say(&mut s, |ops| if insert { ops.insert_frame_picked(&picked) } else { ops.remove_frame_picked(&picked) });
+                return;
+            }
             // With one layer both answers do the same. Adding a frame is undone in a click, so it just happens and says so;
             // taking one off every layer can remove drawings from the others, so that one still stops and asks.
             let matters = frame_scope_matters(s.doc());

@@ -334,3 +334,27 @@ fn a_drag_takes_the_offer_away_and_playing_does_too() {
     rig.frame(vec![]);
     assert!(rig.panel.ge.shown.is_none());
 }
+
+#[test]
+fn shift_clicks_on_held_frames_pick_several_drawings_and_add_a_frame_goes_on_each() {
+    let mut rig = Rig::new();
+    let shift = Modifiers { shift: true, ..Default::default() };
+    let click = |rig: &mut Rig, p: egui::Pos2, m: Modifiers| {
+        rig.frame(vec![Event::ModifiersChanged(m), Event::PointerMoved(p)]);
+        rig.frame(vec![Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: true, modifiers: m }]);
+        rig.frame(vec![Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: false, modifiers: m }]);
+        rig.frame(vec![Event::ModifiersChanged(Modifiers::NONE)]);
+    };
+    // A plain click on the front layer's second drawing, then Shift on a held frame of the back layer's drawing.
+    click(&mut rig, pos2(fx(4.5), row_y(0)), Modifiers::NONE);
+    click(&mut rig, pos2(fx(2.5), row_y(1)), shift);
+    click(&mut rig, pos2(fx(4.5), row_y(0)), shift);
+    click(&mut rig, pos2(fx(4.5), row_y(0)), shift);
+    let picked: Vec<String> = rig.panel.tl.keys.iter().cloned().collect();
+    assert_eq!(picked, vec!["c:A:a1".to_string(), "c:B:b2".to_string()], "Shift picks a drawing, and again lets it go");
+    assert_eq!(rig.cels("B"), vec![(0.0, 3.0), (3.0, 3.0)], "clicks move nothing");
+    let o = fl_doc::tl::ops::Ops::new(&mut rig.store, Default::default()).insert_frame_picked(&picked);
+    assert!(o.ok);
+    assert_eq!(rig.cels("A"), vec![(0.0, 7.0)]);
+    assert_eq!(rig.cels("B"), vec![(0.0, 3.0), (3.0, 4.0)]);
+}

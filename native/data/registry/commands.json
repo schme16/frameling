@@ -8433,7 +8433,7 @@
   "keys": [
    "="
   ],
-  "description": "Show this drawing for one more frame. Everything after it moves along. Every layer or just this one, as you chose; hold Alt for the other.",
+  "description": "Show this drawing for one more frame. Everything after it moves along. With several drawings picked, each one gets a frame. Otherwise every layer or just this one, as you chose; hold Alt for the other.",
   "help": "timeline-frames",
   "keywords": [
    "insert",
@@ -8464,7 +8464,7 @@
   "keys": [
    "-"
   ],
-  "description": "Take one frame out. Everything after it moves back. Every layer or just this one, as you chose; hold Alt for the other.",
+  "description": "Take one frame out. Everything after it moves back. With several drawings picked, each one loses a frame. Otherwise every layer or just this one, as you chose; hold Alt for the other.",
   "help": "timeline-frames",
   "keywords": [
    "delete frame",

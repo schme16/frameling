@@ -7,6 +7,7 @@ ENTRIES = [
     C("timeline-holds", [("wait", 0.5), ("key", "period"), ("wait", 0.5), ("key", "period"), ("wait", 0.5), ("key", "period"), ("wait", 1)], doc=W, ws="animate", crop="timeline"),
     P("timeline-shared", doc=W, run=["timeline.makeOwnDrawing"], ws="animate", crop="timeline"),
     P("timeline-fit", doc=W, run=["timeline.zoomFit"], ws="animate", crop="timeline"),
+    P("timeline-pick-drawings", doc=W, ws="animate", crop="timeline", still=True, settle=3, clip=[("wait", 1.0), ("abs", (447, 608)), ("wait", 0.4), ("keydown", "shift"), ("abs", (535, 608)), ("abs", (623, 608)), ("keyup", "shift"), ("move_abs", (400, 300), 0.3), ("wait", 0.8)]),
     P("timeline-move-drawing", doc=W, run=["timeline.offsetLeft"], ws="animate"),
     C("timeline-copy-keys", [("wait", 3.0)], doc=W, run=["timeline.copyKeys"], ws="animate", crop="timeline"),
     C("timeline-tidy-end", [("wait", 3.0)], doc=W, run=["timeline.tidyEnd"], ws="animate", crop="timeline"),

@@ -28,7 +28,7 @@ In the top bar these buttons show their words while there's room, and shrink to 
 
 ## Adding and removing time
 
-- **Add a frame (=)** holds the drawing one frame longer, and everything after it moves later. A message says what it did, with a **Change** button.
+- **Add a frame (=)** holds the drawing one frame longer, and everything after it moves later. A message says what it did, with a **Change** button. For several at once, [pick them](help:timeline-pick-drawings) first.
 - **Remove a frame (-)** does the opposite. With several layers it asks first whether to take the frame off every layer or just this one, since that can take drawings with it.
 - Drag the **right edge of a block** to hold it for longer or shorter, or drag the block to move it. If it lands on another drawing, that drawing is nudged out of the way (hold **Alt** while you let go to cover it instead).
 

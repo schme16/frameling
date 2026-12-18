@@ -478,6 +478,10 @@ fn paint_detail_row(env: &mut Env, p: &Painter, c: &GridCtx, layer: &Value, fx_t
         let key_ref = cel_ref(lid, s_or_empty(cel, "id"));
         let on = c.picked.contains(&key_ref);
         p.rect_filled(kr, 3.0, fade(mix(lc, pal.panel_2, 0.78)));
+        if on && w > kw + 1.0 {
+            // The whole of a picked drawing is ringed, not just its key, so a pick of several reads at a glance.
+            p.rect_stroke(body, 3.0, Stroke::new(1.5, soft(pal.chosen_bg, 0.8)), StrokeKind::Inside);
+        }
         if on {
             p.rect_stroke(kr, 3.0, Stroke::new(2.0, pal.chosen_bg), StrokeKind::Inside);
         }

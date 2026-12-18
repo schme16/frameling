@@ -443,6 +443,56 @@ impl<'a> Ops<'a> {
         if !any || self.store.doc_version == version { Outcome::no(Reason::NothingHere) } else { Outcome::ok(None) }
     }
 
+    /// Adds a frame to each picked drawing (`c:` key refs; the rest are ignored): each is held one frame longer and what follows it
+    /// on its layer moves along. Locked layers are left alone. One undo step.
+    pub fn insert_frame_picked(&mut self, refs: &[KeyRef]) -> Outcome {
+        self.frame_picked(refs, true)
+    }
+
+    /// Takes a frame off each picked drawing: each is held one frame shorter (a one-frame drawing goes away) and what follows closes
+    /// up. One undo step.
+    pub fn remove_frame_picked(&mut self, refs: &[KeyRef]) -> Outcome {
+        self.frame_picked(refs, false)
+    }
+
+    fn frame_picked(&mut self, refs: &[KeyRef], add: bool) -> Outcome {
+        let doc = self.store.doc();
+        // Per layer, latest first, so moving a later drawing never moves the start of one still to do.
+        let mut at: Vec<(String, f64)> = Vec::new();
+        for r in refs {
+            let Some(super::refs::ParsedRef::Cel { layer_id, cel_id }) = super::refs::parse_ref(r) else { continue };
+            let Some(l) = find_layer(doc, Some(&layer_id)).filter(|l| !has(l, "locked")) else { continue };
+            if let Some(c) = list(l, "cels").iter().find(|c| s(c, "id") == Some(cel_id.as_str())) {
+                at.push((layer_id, f(c, "start")));
+            }
+        }
+        if at.is_empty() {
+            return Outcome::no(Reason::NothingHere);
+        }
+        at.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
+        at.dedup();
+        let n = at.len();
+        let one = crate::doc::layers(doc).len() == 1;
+        let label = match (add, n) {
+            (true, 1) => "Add a frame".to_string(),
+            (true, _) => format!("Add a frame to {n} drawings"),
+            (false, 1) => "Remove a frame".to_string(),
+            (false, _) => format!("Remove a frame from {n} drawings"),
+        };
+        let any = self.plain(&label, None, |d, _| {
+            let mut any = false;
+            for (id, start) in &at {
+                let done = if add { edit::insert_frame(d, id, *start) } else { edit::remove_frame(d, id, *start) };
+                if done && one {
+                    tidy::shift_in_out(d, *start, if add { 1.0 } else { -1.0 });
+                }
+                any |= done;
+            }
+            any
+        });
+        if any { Outcome::ok(None) } else { Outcome::no(Reason::NothingHere) }
+    }
+
     /// `setExposure`: holds the drawing at the frame for `frames` frames (1 = on ones, 2 = on twos...).
     pub fn set_exposure(&mut self, frames: f64, layer_id: Option<&str>, frame: Option<f64>, clash: Clash) -> Outcome {
         let Some((id, fr)) = self.target(layer_id, frame) else { return Outcome::no(Reason::NoLayer) };
