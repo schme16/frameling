@@ -192,6 +192,9 @@ pub struct Files {
     pub tabs_list: Option<egui::Rect>,
     /// Where the row was last drawn, so the list can open under it when a command asks for it.
     tabs_button: egui::Rect,
+    /// A tab's right-click menu, while it is open (and whether it opened this frame), and what its items asked for.
+    tab_menu: Option<(crate::app::timeline::edit::menu::Menu, bool)>,
+    tab_menu_acts: Rc<RefCell<Vec<tabs_impl::TabOp>>>,
     /// The quit sheet, while it asks which of several unsaved drawings to save.
     pub quit_sheet: Option<dialogs::QuitSheet>,
     /// A quit going through the unsaved drawings one at a time: each tab and whether to save it.
@@ -294,6 +297,8 @@ impl Files {
             sending: None,
             tabs_list: None,
             tabs_button: egui::Rect::NOTHING,
+            tab_menu: None,
+            tab_menu_acts: Default::default(),
             quit_sheet: None,
             quit_run: None,
             reopen: Default::default(),

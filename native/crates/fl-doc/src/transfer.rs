@@ -30,6 +30,11 @@ pub struct Bundle {
     pub blobs: Vec<(String, Vec<u8>)>,
     /// The name of the drawing it came from, for the words.
     pub from: String,
+    /// A folder that travels with its layers, and the folders inside it, outermost first (the outermost has no parent).
+    pub folders: Vec<Value>,
+    /// The tiles its tile maps use, from the drawing's tile set, and how big a tile is there.
+    pub tiles: Vec<Value>,
+    pub tile_size: (f64, f64),
 }
 
 /// What to do when the layers that come in run past the end of the animation they land in.
@@ -52,10 +57,30 @@ pub fn take_layers(doc: &Value, blobs: &fl_format::load::Blobs, ids: &[String]) 
     if going.is_empty() {
         return Err("Pick a layer first.".into());
     }
-    if let Some(t) = going.iter().find(|l| s(l, "kind") == Some("tilemap")) {
-        return Err(format!("{} is a tile map, and its tiles belong to this drawing's tile set, so it can't go to another drawing yet.", s_or_empty(t, "name")));
-    }
     Ok(bundle(doc, blobs, Kind::Layers, going))
+}
+
+/// The folder `id` and everything in it, nested as it is: it arrives as a folder.
+pub fn take_folder(doc: &Value, blobs: &fl_format::load::Blobs, id: &str) -> Result<Bundle, String> {
+    if has(doc, "sharedLayers") {
+        return Err("This drawing's artboards share one set of layers, so a folder can't be taken out on its own yet.".into());
+    }
+    let folders = doc.get("folders");
+    let inside = |fid: Option<&str>| crate::folders::folder_chain(folders, fid).iter().any(|fo| s_or_empty(fo, "id") == id);
+    let Some(top) = folders.and_then(|m| m.get(id)).filter(|f| f.is_object()) else { return Err("Pick a folder first.".into()) };
+    let going: Vec<Value> = layers(doc).iter().filter(|l| inside(s(l, "folder"))).cloned().collect();
+    if going.is_empty() {
+        return Err(format!("The folder {} is empty, so there's nothing to copy.", s_or_empty(top, "name")));
+    }
+    // The folder, then the ones in it, outermost first.
+    let mut kept: Vec<Value> = folders.and_then(Value::as_object).map(|m| m.values().filter(|fo| fo.is_object() && inside(s(fo, "id"))).cloned().collect()).unwrap_or_default();
+    kept.sort_by_key(|fo| crate::folders::folder_level(doc, s_or_empty(fo, "id")));
+    if let Some(o) = kept.first_mut().and_then(Value::as_object_mut) {
+        o.shift_remove("parent");
+    }
+    let mut b = bundle(doc, blobs, Kind::Layers, going);
+    b.folders = kept;
+    Ok(b)
 }
 
 /// Shapes (copies of the picked ones), with the symbols and pictures they use.
@@ -77,9 +102,6 @@ pub fn take_board(doc: &Value, blobs: &fl_format::load::Blobs, id: &str) -> Resu
         return Err("A variation shares its drawings with the artboard it came from. Detach it first, then it can go.".into());
     }
     let content = b.get("content").filter(|c| c.is_object()).cloned().unwrap_or_else(|| crate::boards::take_content(doc));
-    if let Some(t) = list(&content, "layers").iter().find(|l| s(l, "kind") == Some("tilemap")) {
-        return Err(format!("{} on this artboard is a tile map, and its tiles belong to this drawing's tile set, so the artboard can't go to another drawing yet.", s_or_empty(t, "name")));
-    }
     let mut board = json!({"id": id, "name": s_or_empty(b, "name"), "content": content});
     if let Some(fps) = b.get("content").and_then(|c| c.get("fps")).cloned().or_else(|| doc.get("fps").cloned()) {
         board["content"]["fps"] = fps;
@@ -94,13 +116,25 @@ fn bundle(doc: &Value, blobs: &fl_format::load::Blobs, kind: Kind, items: Vec<Va
     for it in &items {
         walk(it, &mut drawing_ids, &mut symbol_ids, &mut blob_keys);
     }
-    // Drawings use symbols, symbols use drawings: follow both until nothing new turns up.
-    let (mut drawings, mut symbols) = (Vec::new(), Vec::new());
+    // Drawings use symbols, symbols use drawings, tile maps use tiles and tiles have drawings: follow them all until nothing new turns up.
+    let (mut drawings, mut symbols, mut tiles): (Vec<Value>, Vec<Value>, Vec<Value>) = (Vec::new(), Vec::new(), Vec::new());
+    let mut tile_keys: BTreeSet<u32> = BTreeSet::new();
     let (mut di, mut si) = (0, 0);
     while di < drawing_ids.len() || si < symbol_ids.len() {
         while di < drawing_ids.len() {
             if let Some(d) = fl_format::packed::drawing_cloned(doc, &drawing_ids[di]) {
                 walk(&d, &mut drawing_ids, &mut symbol_ids, &mut blob_keys);
+                if s(&d, "kind") == Some("tilemap") {
+                    for c in crate::tiles::model::cells_of(&d) {
+                        let k = crate::tiles::cells::cell_key(c);
+                        if k > 0 && tile_keys.insert(k) {
+                            if let Some(t) = crate::tiles::model::find_tile(doc, k) {
+                                walk(t, &mut drawing_ids, &mut symbol_ids, &mut blob_keys);
+                                tiles.push(t.clone());
+                            }
+                        }
+                    }
+                }
                 drawings.push(d);
             }
             di += 1;
@@ -113,8 +147,11 @@ fn bundle(doc: &Value, blobs: &fl_format::load::Blobs, kind: Kind, items: Vec<Va
             si += 1;
         }
     }
+    // In the tile set's own order.
+    tiles.sort_by_key(|t| crate::tiles::model::tile_index(doc, f(t, "key") as u32));
     let blobs = blob_keys.into_iter().filter_map(|k| blobs.get(&k).map(|b| (k, b.clone()))).collect();
-    Bundle { kind, items, drawings, symbols, blobs, from: s_or_empty(doc, "name").to_string() }
+    let tile_size = crate::tiles::model::tile_size(doc);
+    Bundle { kind, items, drawings, symbols, blobs, from: s_or_empty(doc, "name").to_string(), folders: Vec::new(), tiles, tile_size }
 }
 
 /// Every drawing, symbol and blob a piece of the document points at.
@@ -142,6 +179,9 @@ struct Names {
     drawings: HashMap<String, String>,
     symbols: HashMap<String, String>,
     blobs: HashMap<String, String>,
+    folders: HashMap<String, String>,
+    /// Layers that arrive loose (not in a folder that travels) go into this folder, so they sit with the layer they land beside.
+    into_folder: Option<String>,
 }
 
 impl Names {
@@ -160,7 +200,12 @@ impl Names {
         for (k, _) in &b.blobs {
             blobs.entry(k.clone()).or_insert_with(|| format!("blob:{}", uid("b")));
         }
-        Names { drawings, symbols, blobs }
+        let folders = b.folders.iter().map(|fo| (s_or_empty(fo, "id").to_string(), uid("f"))).collect();
+        Names { drawings, symbols, blobs, folders, into_folder: None }
+    }
+
+    fn none() -> Names {
+        Names { drawings: HashMap::new(), symbols: HashMap::new(), blobs: HashMap::new(), folders: HashMap::new(), into_folder: None }
     }
 
     fn rewrite(&self, v: &mut Value) {
@@ -213,8 +258,14 @@ fn fresh_layers(going: &[Value], names: &Names) -> Vec<Value> {
             names.rewrite(&mut c);
             if let Some(o) = c.as_object_mut() {
                 o.insert("id".into(), Value::String(ids[s_or_empty(l, "id")].clone()));
-                for k in ["folder", "bind"] {
-                    o.shift_remove(k);
+                o.shift_remove("bind");
+                match s(l, "folder").and_then(|fo| names.folders.get(fo)).cloned().or_else(|| names.into_folder.clone()) {
+                    Some(fo) => {
+                        o.insert("folder".into(), Value::String(fo));
+                    }
+                    None => {
+                        o.shift_remove("folder");
+                    }
                 }
                 match s(l, "pair").and_then(|p| ids.get(p)) {
                     Some(np) => {
@@ -256,7 +307,42 @@ pub fn why_not(b: &Bundle, doc: &Value) -> Option<String> {
     if has(doc, "sharedLayers") && b.kind != Kind::Shapes {
         return Some("That drawing's artboards share one set of layers, so layers can't be added to it this way yet.".into());
     }
+    if !b.tiles.is_empty() && doc.get("tileset").is_some_and(Value::is_object) {
+        let here = crate::tiles::model::tile_size(doc);
+        if here != b.tile_size {
+            return Some(format!(
+                "Its tiles are {} by {} and that drawing's are {} by {}, so they can't share a tile set. Make them match with the tile size button in the Tileset panel, then try again.",
+                b.tile_size.0, b.tile_size.1, here.0, here.1
+            ));
+        }
+    }
     None
+}
+
+/// The pixels of each frame of a tile, read through its drawings.
+fn tile_pixels<'a>(t: &Value, drawing: impl Fn(&str) -> Option<&'a Value>, blobs: impl Fn(&str) -> Option<&'a Vec<u8>>) -> Vec<Option<&'a Vec<u8>>> {
+    list(t, "frames").iter().map(|fr| s(fr, "drawingId").and_then(&drawing).and_then(|d| d.get("pixels")).and_then(crate::doc::blob_key).and_then(&blobs)).collect()
+}
+
+/// Which tiles coming in are already in the drawing (the same name and the same pixels in every frame): those are used as they are,
+/// so copying a second map from one tile set doesn't fill the other with doubles. Old key to the key there.
+fn tiles_already_there(b: &Bundle, doc: &Value, blobs: &fl_format::load::Blobs) -> HashMap<u32, u32> {
+    let theirs: HashMap<&str, &Value> = b.drawings.iter().map(|d| (s_or_empty(d, "id"), d)).collect();
+    let mine_bytes: HashMap<&str, &Vec<u8>> = b.blobs.iter().map(|(k, v)| (k.as_str(), v)).collect();
+    let mut out = HashMap::new();
+    for t in &b.tiles {
+        let coming = tile_pixels(t, |id| theirs.get(id).copied(), |k| mine_bytes.get(k).copied());
+        let same = crate::tiles::model::tiles_of(doc).iter().find(|h| {
+            s(h, "name") == s(t, "name") && {
+                let here = tile_pixels(h, |id| fl_format::packed::drawing_plain(doc, id), |k| blobs.get(k));
+                here.len() == coming.len() && here.iter().zip(&coming).all(|(a, c)| a.is_some() && a == c)
+            }
+        });
+        if let Some(h) = same {
+            out.insert(f(t, "key") as u32, f(h, "key") as u32);
+        }
+    }
+    out
 }
 
 fn cut_to(cels: &mut Vec<Value>, length: f64) {
@@ -278,17 +364,49 @@ pub fn put(store: &mut Store, b: &Bundle, fit: Fit) -> Result<String, String> {
     if let Some(why) = why_not(b, store.doc()) {
         return Err(why);
     }
-    let names = Names::of(b);
+    let mut names = Names::of(b);
+    // Tiles: the ones already there are used as they are, the rest join the tile set with keys of their own there.
+    let reused = tiles_already_there(b, store.doc(), &store.blobs);
+    let skip: BTreeSet<String> = b.tiles.iter().filter(|t| reused.contains_key(&(f(t, "key") as u32))).flat_map(|t| list(t, "frames").iter().filter_map(|fr| s(fr, "drawingId").map(str::to_string)).collect::<Vec<_>>()).collect();
+    let skip_blobs: BTreeSet<String> = b.drawings.iter().filter(|d| skip.contains(s_or_empty(d, "id"))).filter_map(|d| d.get("pixels").and_then(crate::doc::blob_key).map(str::to_string)).collect();
+    let mut keys: HashMap<u32, u32> = reused.clone();
+    let mut new_tiles: Vec<Value> = Vec::new();
+    {
+        let doc = store.doc();
+        let top = crate::tiles::model::tiles_of(doc).iter().map(|t| f(t, "key")).fold(0.0, f64::max);
+        let mut next = doc.get("tileset").map_or(1.0, |t| crate::jv::f_or(t, "nextKey", 1.0)).max(1.0 + top) as u32;
+        for t in b.tiles.iter().filter(|t| !reused.contains_key(&(f(t, "key") as u32))) {
+            keys.insert(f(t, "key") as u32, next);
+            let mut c = t.clone();
+            names.rewrite(&mut c);
+            c["key"] = json!(next);
+            new_tiles.push(c);
+            next += 1;
+        }
+    }
     for (k, bytes) in &b.blobs {
-        store.blobs.insert(names.blobs[k].clone(), bytes.clone());
+        if !skip_blobs.contains(k) {
+            store.blobs.insert(names.blobs[k].clone(), bytes.clone());
+        }
     }
     let mut drawings: Vec<Value> = b
         .drawings
         .iter()
+        .filter(|d| !skip.contains(s_or_empty(d, "id")))
         .map(|d| {
             let mut d = d.clone();
             names.rewrite(&mut d);
             d["id"] = Value::String(names.drawings[s_or_empty(&d, "id")].clone());
+            if s(&d, "kind") == Some("tilemap") {
+                let cells: Vec<Value> = crate::tiles::model::cells_of(&d)
+                    .into_iter()
+                    .map(|c| {
+                        let k = crate::tiles::cells::cell_key(c);
+                        json!(if k == 0 { 0 } else { crate::tiles::cells::make_cell(keys.get(&k).copied().unwrap_or(0), crate::tiles::cells::cell_flags(c)) })
+                    })
+                    .collect();
+                d["cells"] = Value::Array(cells);
+            }
             d
         })
         .collect();
@@ -300,7 +418,7 @@ pub fn put(store: &mut Store, b: &Bundle, fit: Fit) -> Result<String, String> {
             names.rewrite(&mut c);
             c["id"] = Value::String(names.symbols[s_or_empty(x, "id")].clone());
             if let Some(Value::Array(ls)) = c.get_mut("layers") {
-                let fresh = fresh_layers(ls, &Names { drawings: HashMap::new(), symbols: HashMap::new(), blobs: HashMap::new() });
+                let fresh = fresh_layers(ls, &Names::none());
                 *ls = fresh;
             }
             c
@@ -310,6 +428,39 @@ pub fn put(store: &mut Store, b: &Bundle, fit: Fit) -> Result<String, String> {
     let doc = store.doc();
     let frame = ui.frame;
     let here = ui.active_layer_id.clone().filter(|a| layers(doc).iter().any(|l| s_or_empty(l, "id") == a));
+    // Layers land beside the one you're on, in its folder: a folder coming in nests there, unless that would go too deep, and then it
+    // goes just above the whole of the outermost folder around it.
+    let here_folder = here.as_deref().and_then(|a| layers(doc).iter().find(|l| s_or_empty(l, "id") == a)).and_then(|l| s(l, "folder")).map(str::to_string);
+    let coming_depth = {
+        let m = json!({"folders": b.folders.iter().map(|fo| (s_or_empty(fo, "id").to_string(), fo.clone())).collect::<serde_json::Map<String, Value>>()});
+        b.folders.iter().map(|fo| crate::folders::folder_level(&m, s_or_empty(fo, "id"))).max().unwrap_or(0)
+    };
+    let fits = here_folder.as_deref().is_some_and(|fo| crate::folders::folder_level(doc, fo) + coming_depth <= crate::folders::MAX_FOLDER_DEPTH);
+    names.into_folder = here_folder.clone().filter(|_| fits);
+    let above_run: Option<usize> = match (&here_folder, fits) {
+        (Some(fo), false) => {
+            let outer = crate::folders::folder_chain(doc.get("folders"), Some(fo)).first().map(|o| s_or_empty(o, "id").to_string()).unwrap_or_default();
+            layers(doc).iter().rposition(|l| crate::folders::folder_chain(doc.get("folders"), s(l, "folder")).iter().any(|o| s_or_empty(o, "id") == outer)).map(|i| i + 1)
+        }
+        _ => None,
+    };
+    let new_folders: Vec<Value> = b
+        .folders
+        .iter()
+        .map(|fo| {
+            let mut c = fo.clone();
+            c["id"] = json!(names.folders[s_or_empty(fo, "id")]);
+            match s(fo, "parent").and_then(|p| names.folders.get(p)).cloned().or_else(|| names.into_folder.clone()) {
+                Some(p) => c["parent"] = json!(p),
+                None => {
+                    if let Some(o) = c.as_object_mut() {
+                        o.shift_remove("parent");
+                    }
+                }
+            }
+            c
+        })
+        .collect();
     let length = f(doc, "length").max(1.0);
     let n = b.items.len();
     let from = if b.from.is_empty() { String::new() } else { format!(" from {}", b.from) };
@@ -335,13 +486,18 @@ pub fn put(store: &mut Store, b: &Bundle, fit: Fit) -> Result<String, String> {
                 }
                 _ => None,
             };
-            let what = if n == 1 { format!("the layer {}", s_or_empty(&b.items[0], "name")) } else { format!("{n} layers") };
+            let what = match b.folders.first() {
+                Some(fo) => format!("the folder {}", s_or_empty(fo, "name")),
+                None if n == 1 => format!("the layer {}", s_or_empty(&b.items[0], "name")),
+                None => format!("{n} layers"),
+            };
             let tail = match (longer, fit) {
                 (true, Fit::Longer) => format!(" The animation is now {} frames long, to fit.", reach(b).ceil()),
                 (true, Fit::Cut) => " It was cut to fit this animation.".to_string(),
                 _ => String::new(),
             };
-            (Plan::Layers(std::mem::take(&mut ls), grow), if n == 1 { "Bring in a layer".to_string() } else { format!("Bring in {n} layers") }, format!("Brought in {what}{from}.{tail}"))
+            let label = if !b.folders.is_empty() { "Bring in a folder".to_string() } else if n == 1 { "Bring in a layer".to_string() } else { format!("Bring in {n} layers") };
+            (Plan::Layers(std::mem::take(&mut ls), grow), label, format!("Brought in {what}{from}.{tail}"))
         }
         Kind::Shapes => {
             let mut shapes = b.items.clone();
@@ -362,6 +518,9 @@ pub fn put(store: &mut Store, b: &Bundle, fit: Fit) -> Result<String, String> {
                     let dr = json!({"id": uid("d"), "kind": "vector", "shapes": shapes});
                     let mut layer = crate::doc::new_vector_layer(&if b.from.is_empty() { "Brought in".to_string() } else { format!("From {}", b.from) });
                     layer["cels"] = json!([{"id": uid("c"), "start": frame, "length": (length - frame).max(1.0), "drawingId": s_or_empty(&dr, "id")}]);
+                    if let Some(fo) = &names.into_folder {
+                        layer["folder"] = json!(fo);
+                    }
                     (Plan::NewLayer(layer, dr), format!("Bring in {what}"), format!("Brought in {what}{from}, on a layer of their own."))
                 }
             }
@@ -369,7 +528,10 @@ pub fn put(store: &mut Store, b: &Bundle, fit: Fit) -> Result<String, String> {
         Kind::Board => {
             let src = &b.items[0];
             let mut content = src.get("content").cloned().unwrap_or(Value::Null);
+            // An artboard keeps its own stack: its layers stay out of the folders where it lands.
+            let into = names.into_folder.take();
             let ls = fresh_layers(list(&content, "layers"), &names);
+            names.into_folder = into;
             content["layers"] = Value::Array(ls);
             names.rewrite(&mut content);
             let name = crate::boards::fresh_name(doc, s_or_empty(src, "name"));
@@ -392,10 +554,33 @@ pub fn put(store: &mut Store, b: &Bundle, fit: Fit) -> Result<String, String> {
             for dr in drawings.drain(..) {
                 crate::tl::add_drawing(d, dr);
             }
+            if !new_tiles.is_empty() {
+                let root = d.root();
+                crate::tiles::model::ensure_tileset(root, Some(b.tile_size.0), Some(b.tile_size.1));
+                let mut last = 0u32;
+                for t in &new_tiles {
+                    let mut t = t.clone();
+                    t["name"] = json!(crate::tiles::model::unique_tile_name(root, s_or_empty(&t, "name")));
+                    last = last.max(f(&t, "key") as u32);
+                    if let Some(arr) = root["tileset"].get_mut("tiles").and_then(Value::as_array_mut) {
+                        arr.push(t);
+                    }
+                }
+                let next = crate::jv::f_or(&root["tileset"], "nextKey", 1.0).max(last as f64 + 1.0);
+                root["tileset"]["nextKey"] = json!(next);
+            }
+            if !new_folders.is_empty() {
+                if !d.doc().get("folders").is_some_and(Value::is_object) {
+                    d.root()["folders"] = json!({});
+                }
+                for fo in &new_folders {
+                    d.put_key(&crate::path!["folders"], s_or_empty(fo, "id"), Some(fo.clone()));
+                }
+            }
             match &plan {
                 Plan::Layers(ls, grow) => {
                     let root = d.root();
-                    let at = here.as_deref().and_then(|a| layers(root).iter().position(|l| s_or_empty(l, "id") == a)).map_or(layers(root).len(), |i| i + 1);
+                    let at = above_run.unwrap_or_else(|| here.as_deref().and_then(|a| layers(root).iter().position(|l| s_or_empty(l, "id") == a)).map_or(layers(root).len(), |i| i + 1));
                     if let Some(arr) = root.get_mut("layers").and_then(Value::as_array_mut) {
                         for (k, l) in ls.iter().enumerate() {
                             arr.insert(at + k, l.clone());
@@ -417,7 +602,7 @@ pub fn put(store: &mut Store, b: &Bundle, fit: Fit) -> Result<String, String> {
                 Plan::NewLayer(layer, dr) => {
                     crate::tl::add_drawing(d, dr.clone());
                     let root = d.root();
-                    let at = here.as_deref().and_then(|a| layers(root).iter().position(|l| s_or_empty(l, "id") == a)).map_or(layers(root).len(), |i| i + 1);
+                    let at = above_run.unwrap_or_else(|| here.as_deref().and_then(|a| layers(root).iter().position(|l| s_or_empty(l, "id") == a)).map_or(layers(root).len(), |i| i + 1));
                     if let Some(arr) = root.get_mut("layers").and_then(Value::as_array_mut) {
                         arr.insert(at, layer.clone());
                     }

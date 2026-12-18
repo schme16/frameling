@@ -319,3 +319,15 @@ fn bless_keys() {
     }
     bless_write("sequences.json.gz", &q);
 }
+
+#[test]
+fn on_a_mac_control_tab_goes_to_the_next_drawing_because_cmd_tab_is_the_systems() {
+    let ev = |ctrl: bool, meta: bool, shift: bool| KeyEvent { key: "Tab".into(), code: "Tab".into(), ctrl, meta, alt: false, shift };
+    assert!(match_event(&ev(true, false, false), "Mod+Tab", true), "Control+Tab on a Mac");
+    assert!(match_event(&ev(true, false, true), "Mod+Shift+Tab", true), "Control+Shift+Tab on a Mac");
+    assert!(match_event(&ev(true, false, false), "Mod+Tab", false), "Ctrl+Tab elsewhere");
+    assert_eq!(combo_label("Mod+Tab", true), "⌃⇥");
+    assert_eq!(combo_parts("Mod+Tab", true)[0], "⌃");
+    assert_eq!(combo_parts("Mod+S", true)[0], "⌘", "other keys still use Cmd");
+    assert!(!match_event(&KeyEvent { key: "s".into(), code: "KeyS".into(), ctrl: true, meta: false, alt: false, shift: false }, "Mod+S", true), "Control+S is not Cmd+S");
+}

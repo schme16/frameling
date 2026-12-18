@@ -19,6 +19,8 @@ pub enum Pick {
     Shapes,
     /// This artboard (empty: the open one).
     Board(String),
+    /// This folder and all that is in it.
+    Folder(String),
 }
 
 pub(super) struct Sending {
@@ -92,6 +94,7 @@ impl Files {
                     let ids = if ids.is_empty() { fl_doc::layer_picks::picked(doc, ui) } else { ids.clone() };
                     transfer::take_layers(doc, &s.blobs, &ids)
                 }
+                Pick::Folder(id) => transfer::take_folder(doc, &s.blobs, id),
                 Pick::Shapes => transfer::take_shapes(doc, &s.blobs, crate::app::draw::clip::selected_shapes(&s)),
                 Pick::Board(id) => {
                     let id = if id.is_empty() { fl_doc::boards::active_id(doc) } else { id.clone() };
@@ -111,6 +114,7 @@ impl Files {
         let target = Rc::new(RefCell::new(None));
         if to.is_none() {
             let what = match bundle.kind {
+                transfer::Kind::Layers if !bundle.folders.is_empty() => format!("the folder \"{}\"", fl_doc::jv::s_or_empty(&bundle.folders[0], "name")),
                 transfer::Kind::Layers if bundle.items.len() == 1 => format!("the layer \"{}\"", fl_doc::jv::s_or_empty(&bundle.items[0], "name")),
                 transfer::Kind::Layers => format!("{} layers", bundle.items.len()),
                 transfer::Kind::Shapes => "what you selected".to_string(),

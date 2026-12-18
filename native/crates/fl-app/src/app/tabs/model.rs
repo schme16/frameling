@@ -26,12 +26,15 @@ pub struct Tab<P> {
     pub id: u64,
     pub info: TabInfo,
     pub parked: Option<P>,
+    /// When it was last in front (bigger is more recent), so the undo budget favours the drawings in use.
+    pub used: u64,
 }
 
 pub struct TabList<P> {
     pub tabs: Vec<Tab<P>>,
     pub active: usize,
     next_id: u64,
+    clock: u64,
 }
 
 impl<P> Default for TabList<P> {
@@ -46,7 +49,7 @@ pub const MANY: usize = 10;
 impl<P> TabList<P> {
     /// One tab, in front, with nothing parked.
     pub fn new() -> Self {
-        TabList { tabs: vec![Tab { id: 1, info: TabInfo::default(), parked: None }], active: 0, next_id: 2 }
+        TabList { tabs: vec![Tab { id: 1, info: TabInfo::default(), parked: None, used: 1 }], active: 0, next_id: 2, clock: 1 }
     }
 
     pub fn len(&self) -> usize {
@@ -69,7 +72,8 @@ impl<P> TabList<P> {
     pub fn push(&mut self, info: TabInfo, parked: Option<P>) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
-        self.tabs.push(Tab { id, info, parked });
+        self.clock += 1;
+        self.tabs.push(Tab { id, info, parked, used: self.clock });
         id
     }
 
@@ -77,6 +81,8 @@ impl<P> TabList<P> {
     pub fn activate(&mut self, i: usize) {
         if i < self.tabs.len() {
             self.active = i;
+            self.clock += 1;
+            self.tabs[i].used = self.clock;
         }
     }
 
@@ -152,6 +158,25 @@ impl<P> TabList<P> {
             })
             .collect()
     }
+}
+
+/// How much undo history all the open drawings may hold together: twice what one drawing may.
+pub const SHARED_HISTORY_BYTES: usize = 2 * fl_format::history::HISTORY_BYTES;
+
+/// How much undo history each drawing behind the front one may keep, from `total` shared by all: the front drawing's own `front` comes
+/// off first, then the drawings behind keep theirs in the order they were last used, the most recent first, until it runs out. `parked`
+/// is (when last used, its history's weight); the answer is in the same order.
+pub fn parked_budgets(total: usize, front: usize, parked: &[(u64, usize)]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..parked.len()).collect();
+    order.sort_by(|a, b| parked[*b].0.cmp(&parked[*a].0));
+    let mut left = total.saturating_sub(front);
+    let mut out = vec![0; parked.len()];
+    for i in order {
+        let keep = parked[i].1.min(left);
+        out[i] = keep;
+        left -= keep;
+    }
+    out
 }
 
 /// Is a drawing untouched and blank, so a file that is opened can take its place (a browser's empty tab)? Never saved, nothing done to
@@ -266,6 +291,25 @@ mod tests {
         l.move_tab(3, 0);
         assert_eq!(l.front().info.name, "t1");
         assert_eq!(l.tabs.iter().map(|t| t.info.name.as_str()).collect::<Vec<_>>(), vec!["t3", "t0", "t1", "t2"]);
+    }
+
+    #[test]
+    fn the_undo_budget_keeps_the_front_drawing_whole_and_favours_the_drawings_used_last() {
+        // 100 in all; the front holds 40, so 60 is left for three behind it.
+        let parked = [(1, 30), (5, 25), (3, 20)];
+        assert_eq!(parked_budgets(100, 40, &parked), vec![15, 25, 20], "the one used longest ago gives up what is over");
+        assert_eq!(parked_budgets(1000, 40, &parked), vec![30, 25, 20], "room for all: nothing changes");
+        assert_eq!(parked_budgets(30, 40, &parked), vec![0, 0, 0], "the front alone is over: the rest keep only their last few steps");
+        assert!(parked_budgets(100, 0, &[]).is_empty());
+    }
+
+    #[test]
+    fn coming_to_the_front_marks_a_tab_as_the_most_recently_used() {
+        let mut l = list(3);
+        l.activate(1);
+        l.activate(2);
+        l.activate(0);
+        assert!(l.tabs[0].used > l.tabs[2].used && l.tabs[2].used > l.tabs[1].used);
     }
 
     #[test]

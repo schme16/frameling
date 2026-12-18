@@ -51,7 +51,7 @@ pub fn tile_index(doc: &Value, key: u32) -> Option<usize> {
     tiles_of(doc).iter().position(|t| f(t, "key") == key as f64)
 }
 
-fn unique_tile_name(doc: &Value, base: &str) -> String {
+pub fn unique_tile_name(doc: &Value, base: &str) -> String {
     let names: Vec<&str> = tiles_of(doc).iter().filter_map(|t| s(t, "name")).collect();
     if !names.contains(&base) {
         return base.to_string();

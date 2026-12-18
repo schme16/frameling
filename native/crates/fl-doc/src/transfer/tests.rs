@@ -94,11 +94,138 @@ fn a_longer_layer_makes_the_animation_longer_or_is_cut_to_fit() {
     assert_eq!(spans, vec![(0.0, 3.0), (3.0, 1.0)]);
 }
 
+/// A drawing with a 2 x 1 tile map using tiles 3 and 5 (5 flipped), from a tile set of three 2 x 2 tiles.
+fn tiled(tw: u32) -> (Value, Blobs) {
+    let tile = |key: u32, name: &str, d: &str| json!({"key": key, "name": name, "frames": [{"drawingId": d, "duration": 1}]});
+    let px = |id: &str| json!({"id": id, "kind": "pixel", "width": tw, "height": tw, "pixels": {"$blob": format!("drawing:{id}")}});
+    let doc = json!({
+        "format": "frameling", "version": 5, "id": "tsrc", "name": "Village", "width": 64, "height": 48, "fps": 12, "length": 1, "background": "#ffffff",
+        "layers": [{"id": "t", "name": "Ground", "kind": "tilemap", "pixelSize": 1, "visible": true, "locked": false, "opacity": 1, "cels": [{"id": "c", "start": 0, "length": 1, "drawingId": "tm"}]}],
+        "drawings": {"tm": {"id": "tm", "kind": "tilemap", "columns": 2, "rows": 1, "cells": [3, crate::tiles::cells::FLIP_X | 5]}, "p1": px("p1"), "p3": px("p3"), "p5": px("p5")},
+        "tileset": {"tileWidth": tw, "tileHeight": tw, "nextKey": 6, "tiles": [tile(1, "Water", "p1"), tile(3, "Grass", "p3"), tile(5, "Path", "p5")]},
+        "clips": [], "markers": [], "swatches": []
+    });
+    let mut blobs = Blobs::new();
+    for (k, v) in [("p1", 1u8), ("p3", 3), ("p5", 5)] {
+        blobs.insert(format!("drawing:{k}"), vec![v; (tw * tw * 4) as usize]);
+    }
+    (doc, blobs)
+}
+
+fn tile_names(store: &Store) -> Vec<String> {
+    crate::tiles::model::tiles_of(store.doc()).iter().map(|t| s_or_empty(t, "name").to_string()).collect()
+}
+
 #[test]
-fn a_tile_map_says_why_it_stays() {
+fn a_tile_map_brings_the_tiles_it_uses_with_new_keys() {
+    let (doc, blobs) = tiled(2);
+    let b = take_layers(&doc, &blobs, &["t".into()]).unwrap();
+    assert_eq!(b.tiles.len(), 2, "only the tiles the map uses, not Water");
+    let mut store = target(1);
+    put(&mut store, &b, Fit::Longer).unwrap();
+    assert_eq!(tile_names(&store), vec!["Grass", "Path"], "a tile set made to hold them");
+    assert_eq!(crate::tiles::model::tile_size(store.doc()), (2.0, 2.0));
+    let ground = layers(store.doc()).iter().find(|l| s_or_empty(l, "name") == "Ground").unwrap().clone();
+    let map = fl_format::packed::drawing_cloned(store.doc(), s_or_empty(&ground["cels"][0], "drawingId")).unwrap();
+    let cells = crate::tiles::model::cells_of(&map);
+    let key = |name: &str| crate::tiles::model::tiles_of(store.doc()).iter().find(|t| s_or_empty(t, "name") == name).map(|t| f(t, "key") as u32).unwrap();
+    assert_eq!(cells, vec![key("Grass"), crate::tiles::cells::FLIP_X | key("Path")], "the cells point at the new keys, flips kept");
+    // Each tile's picture came along with its pixels.
+    let grass = crate::tiles::model::find_tile(store.doc(), key("Grass")).unwrap();
+    let pic = s_or_empty(&grass["frames"][0], "drawingId");
+    assert_eq!(store.blobs.get(&format!("drawing:{pic}")).unwrap()[0], 3);
+    assert!(store.undo_label().is_some_and(|l| l == "Bring in a layer"));
+}
+
+#[test]
+fn a_second_map_from_the_same_tile_set_reuses_the_tiles_already_there() {
+    let (doc, blobs) = tiled(2);
+    let b = take_layers(&doc, &blobs, &["t".into()]).unwrap();
+    let mut store = target(1);
+    put(&mut store, &b, Fit::Longer).unwrap();
+    let drawings_once = store.doc()["drawings"].as_object().unwrap().len();
+    put(&mut store, &b, Fit::Longer).unwrap();
+    assert_eq!(tile_names(&store), vec!["Grass", "Path"], "no doubles");
+    assert_eq!(store.doc()["drawings"].as_object().unwrap().len(), drawings_once + 1, "only the second map's own drawing");
+}
+
+#[test]
+fn tiles_of_another_size_say_why_they_cant_come_in() {
+    let (doc, blobs) = tiled(2);
+    let b = take_layers(&doc, &blobs, &["t".into()]).unwrap();
+    let (other, _) = tiled(4);
+    let mut store = Store::new(other);
+    let why = put(&mut store, &b, Fit::Longer).unwrap_err();
+    assert!(why.starts_with("Its tiles are 2 by 2 and that drawing's are 4 by 4"), "{why}");
+}
+
+#[test]
+fn a_tile_with_the_same_name_but_other_pixels_comes_in_as_its_own_tile() {
+    let (doc, blobs) = tiled(2);
+    let b = take_layers(&doc, &blobs, &["t".into()]).unwrap();
+    let (mine, mut my_blobs) = tiled(2);
+    my_blobs.insert("drawing:p3".into(), vec![9; 16]);
+    let mut store = Store::new(mine);
+    store.blobs = my_blobs;
+    put(&mut store, &b, Fit::Longer).unwrap();
+    assert_eq!(tile_names(&store), vec!["Water", "Grass", "Path", "Grass 2"], "Path is the same and reused; this Grass is not");
+}
+
+fn foldered() -> Value {
+    let (mut doc, _) = source();
+    // Body sits in "Inner", which sits in "Outer"; Sky is in "Outer" directly.
+    doc["folders"] = json!({"f": {"id": "f", "name": "Inner", "parent": "o", "visible": true}, "o": {"id": "o", "name": "Outer", "visible": true}});
+    doc["layers"][0]["folder"] = json!("o");
+    doc
+}
+
+#[test]
+fn a_folder_arrives_as_a_folder_with_its_folders_and_layers() {
+    let doc = foldered();
+    let (_, blobs) = source();
+    let b = take_folder(&doc, &blobs, "o").unwrap();
+    assert_eq!(b.items.len(), 2);
+    assert_eq!(b.folders.len(), 2);
+    let mut store = target(6);
+    store.set_ui(UiPatch { active_layer_id: Some(Some("a".into())), ..Default::default() });
+    let words = put(&mut store, &b, Fit::Longer).unwrap();
+    assert_eq!(words, "Brought in the folder Outer from Bird.");
+    let d = store.doc();
+    assert_eq!(names(&store), vec!["Back", "Sky", "Body", "Front"]);
+    let sky = &layers(d)[1];
+    let body = &layers(d)[2];
+    let outer = s_or_empty(sky, "folder");
+    assert!(!outer.is_empty() && outer != "o", "a new folder");
+    assert_eq!(s_or_empty(&d["folders"][outer], "name"), "Outer");
+    assert!(d["folders"][outer].get("parent").is_none(), "on the stage there");
+    let inner = s_or_empty(body, "folder");
+    assert_eq!(s_or_empty(&d["folders"][inner], "name"), "Inner");
+    assert_eq!(s_or_empty(&d["folders"][inner], "parent"), outer);
+    assert!(store.undo_label().is_some_and(|l| l == "Bring in a folder"));
+}
+
+#[test]
+fn what_comes_in_beside_a_layer_in_a_folder_joins_that_folder() {
     let (doc, blobs) = source();
-    let why = take_layers(&doc, &blobs, &["t".into()]).unwrap_err();
-    assert!(why.starts_with("Ground is a tile map"), "{why}");
+    let b = take_layers(&doc, &blobs, &["px".into()]).unwrap();
+    let mut store = target(6);
+    store.update("Folder", |d| {
+        d.root()["folders"] = json!({"g": {"id": "g", "name": "Trees", "visible": true}});
+        d.root()["layers"][0]["folder"] = json!("g");
+    }, Default::default());
+    store.set_ui(UiPatch { active_layer_id: Some(Some("a".into())), ..Default::default() });
+    put(&mut store, &b, Fit::Longer).unwrap();
+    assert_eq!(names(&store), vec!["Back", "Sky", "Front"]);
+    assert_eq!(s_or_empty(&layers(store.doc())[1], "folder"), "g", "it sits with Back in Trees");
+}
+
+#[test]
+fn an_empty_or_missing_folder_says_so() {
+    let mut doc = foldered();
+    let (_, blobs) = source();
+    assert_eq!(take_folder(&doc, &blobs, "nope").unwrap_err(), "Pick a folder first.");
+    doc["folders"]["e"] = json!({"id": "e", "name": "Empty", "visible": true});
+    assert!(take_folder(&doc, &blobs, "e").unwrap_err().starts_with("The folder Empty is empty"));
 }
 
 #[test]
@@ -127,7 +254,7 @@ fn shapes_land_on_the_drawing_you_are_on_or_on_a_layer_of_their_own() {
 fn an_artboard_comes_in_beside_the_others_with_its_own_drawings() {
     let (doc, blobs) = source();
     let mut doc = doc;
-    // Leave the tile map out: it can't travel.
+    // Leave the empty tile map out.
     doc["layers"].as_array_mut().unwrap().pop();
     let b = take_board(&doc, &blobs, &crate::boards::active_id(&doc)).unwrap();
     let mut store = target(6);

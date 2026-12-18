@@ -1403,7 +1403,13 @@ impl eframe::App for App {
             if crate::app::sound::Sound::is_sound_file(&first) {
                 self.sound.import_path(&first, 0.0);
             } else if !self.brush_import.drop_files(&dropped) && !self.imports.drop_files(&dropped) {
-                self.open(first, &ctx);
+                // Several drawings dropped together: one tab each.
+                let docs = drawings_among(&dropped);
+                if docs.len() > 1 {
+                    self.files.open_several(docs);
+                } else {
+                    self.open(first, &ctx);
+                }
             }
         }
         // The shell first: it reads the keys, runs what they and the palette asked for, and lays its theme on egui.
@@ -2861,4 +2867,13 @@ fn reason_cx(store: &fl_doc::store::Store) -> crate::app::shell::reasons::Reason
     let active = store.ui().active_layer_id.as_deref();
     let layer = active.and_then(|id| doc.get("layers")?.as_array()?.iter().find(|l| l.get("id").and_then(serde_json::Value::as_str) == Some(id))).map(|l| LayerFacts { kind: l.get("kind").and_then(serde_json::Value::as_str).unwrap_or("vector").to_string(), is_mask: l.get("mask").is_some_and(|m| !m.is_null()) });
     ReasonCx { in_symbol: doc.get("editing").and_then(serde_json::Value::as_array).is_some_and(|a| !a.is_empty()), shared_layers: doc.get("sharedLayers").is_some_and(|v| v.as_bool().unwrap_or(!v.is_null())), selection: store.ui().selection.len(), layer, points_in_progress: false }
+}
+
+/// The dropped files that open as drawings (not sounds, brushes or pictures to bring in), in the order they came.
+fn drawings_among(dropped: &[PathBuf]) -> Vec<String> {
+    dropped
+        .iter()
+        .filter(|p| !crate::app::sound::Sound::is_sound_file(p) && !crate::app::imports::Imports::handles(p) && !crate::app::brush_import::handles(p))
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect()
 }

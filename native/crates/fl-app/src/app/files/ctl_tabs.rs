@@ -16,6 +16,29 @@ pub enum TabOp {
     Step(i32),
     /// Close this tab: it comes to the front first, so the question about its unsaved work is about the drawing in view.
     Close(u64),
+    /// Save this tab's drawing: it comes to the front first, so a Save as box is about the drawing in view.
+    Save(u64),
+    /// Move this tab to this place in the row.
+    Move(u64, usize),
+    /// Show where this tab's file is, in the system's file browser.
+    Reveal(u64),
+    /// Copy where this tab's file is saved.
+    CopyPath(u64),
+}
+
+impl std::fmt::Debug for TabOp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            TabOp::Open(_) => write!(f, "Open"),
+            TabOp::Switch(id) => write!(f, "Switch({id})"),
+            TabOp::Step(by) => write!(f, "Step({by})"),
+            TabOp::Close(id) => write!(f, "Close({id})"),
+            TabOp::Save(id) => write!(f, "Save({id})"),
+            TabOp::Move(id, to) => write!(f, "Move({id}, {to})"),
+            TabOp::Reveal(id) => write!(f, "Reveal({id})"),
+            TabOp::CopyPath(id) => write!(f, "CopyPath({id})"),
+        }
+    }
 }
 
 /// What a tab shows for a drawing that is put away.
@@ -134,6 +157,30 @@ impl Files {
                     self.switch_with_copy(id, acts);
                 }
             }
+            TabOp::Save(id) => {
+                if id == self.tabs.front().id {
+                    self.push(Cmd::Save);
+                } else if self.tabs.index_of(id).is_some() {
+                    self.tab_ops.insert(0, TabOp::Save(id));
+                    self.tab_ops.insert(0, TabOp::Switch(id));
+                }
+            }
+            TabOp::Move(id, to) => {
+                if let Some(from) = self.tabs.index_of(id) {
+                    self.tabs.move_tab(from, to.min(self.tabs.len() - 1));
+                }
+            }
+            TabOp::Reveal(id) => {
+                if let Some(p) = self.tabs.index_of(id).and_then(|i| self.tabs.tabs[i].info.path.clone()) {
+                    crate::app::files::saver::show_in_folder(std::path::Path::new(&p));
+                }
+            }
+            TabOp::CopyPath(id) => {
+                if let Some(p) = self.tabs.index_of(id).and_then(|i| self.tabs.tabs[i].info.path.clone()) {
+                    self.ctx.copy_text(p);
+                    acts.push(HostAction::Hint("Copied where it's saved.".into()));
+                }
+            }
             TabOp::Close(id) => {
                 if id == self.tabs.front().id {
                     self.guard(After::CloseDrawing, shell, acts);
@@ -219,7 +266,23 @@ impl Files {
         self.tabs.tabs[from].parked = Some(old);
         self.tabs.activate(i);
         self.sync_front_tab();
+        self.share_undo_budget();
         true
+    }
+
+    /// Keeps the undo history of every open drawing within one budget: the drawing in front keeps its own, the ones behind share what is
+    /// left, the most recently used first. A drawing behind that is over lets go of its oldest steps.
+    pub(super) fn share_undo_budget(&mut self) {
+        let front = self.store.borrow().history_weight();
+        let parked: Vec<(usize, u64, usize)> = self.tabs.tabs.iter().enumerate().filter_map(|(i, t)| t.parked.as_ref().map(|p| (i, t.used, p.history_weight()))).collect();
+        let budgets = model::parked_budgets(model::SHARED_HISTORY_BYTES, front, &parked.iter().map(|&(_, u, w)| (u, w)).collect::<Vec<_>>());
+        for (&(i, _, w), b) in parked.iter().zip(budgets) {
+            if b < w {
+                if let Some(p) = self.tabs.tabs[i].parked.as_mut() {
+                    p.trim_history_to(b);
+                }
+            }
+        }
     }
 
     /// Before a drawing is put in: the one in front goes behind, in a tab of its own (an untouched blank page is simply replaced).
@@ -233,6 +296,7 @@ impl Files {
         self.tabs.tabs[from].parked = Some(old);
         self.tabs.push(TabInfo::default(), None);
         self.tabs.activate(self.tabs.len() - 1);
+        self.share_undo_budget();
         if self.tabs.len() == MANY {
             acts.push(HostAction::Hint("Lots of drawings open. Frameling may slow down. Close some if it does.".into()));
         }
@@ -365,14 +429,56 @@ impl Files {
         if let Some(at) = out.list {
             self.tabs_list = if self.tabs_list.is_some() { None } else { Some(at) };
         }
+        // A drag along the row moves the tab at once (nothing about the drawings changes, so it needn't wait its turn).
+        if let Some((id, to)) = out.reorder {
+            if let Some(from) = self.tabs.index_of(id) {
+                self.tabs.move_tab(from, to);
+            }
+        }
+        if let Some((id, at)) = out.menu {
+            if let Some(i) = self.tabs.index_of(id) {
+                let entries = tab_menu(&self.tabs, i, &self.tab_menu_acts);
+                self.tab_menu = Some((crate::app::timeline::edit::menu::Menu { at, entries }, true));
+            }
+        }
         if !self.tab_ops.is_empty() {
             self.ctx.request_repaint();
         }
         self.tabs_button = ui.min_rect();
     }
 
-    /// The list of every open drawing, while it is open.
+    /// The list of every open drawing, while it is open, and a tab's right-click menu.
     pub fn tabs_list_show(&mut self, ctx: &egui::Context, shell: &mut Shell) {
+        self.tab_menu_show(ctx, shell);
+        self.tabs_list_popup(ctx, shell);
+    }
+
+    fn tab_menu_show(&mut self, ctx: &egui::Context, shell: &mut Shell) {
+        use crate::app::timeline::edit::menu;
+        let Some((m, fresh)) = self.tab_menu.as_mut() else { return };
+        let was_fresh = std::mem::replace(fresh, false);
+        match menu::show(ctx, shell.palette(), shell.look(), m) {
+            menu::Outcome::Open | menu::Outcome::Live(_) => {}
+            menu::Outcome::Close => {
+                if !was_fresh {
+                    self.tab_menu = None;
+                }
+            }
+            menu::Outcome::Picked(run) => {
+                self.tab_menu = None;
+                if let Some(run) = run {
+                    // The items only leave what they ask for in `tab_menu_acts`; the store and the hub go unused.
+                    let hub = crate::app::timeline::edit::Hub::new(self.choices.clone(), crate::app::ask::Queue::new(false));
+                    run(&mut self.store.borrow_mut(), &hub);
+                }
+                let asked: Vec<TabOp> = self.tab_menu_acts.borrow_mut().drain(..).collect();
+                self.tab_ops.extend(asked);
+                ctx.request_repaint();
+            }
+        }
+    }
+
+    fn tabs_list_popup(&mut self, ctx: &egui::Context, shell: &mut Shell) {
         let Some(mut at) = self.tabs_list else { return };
         if at == egui::Rect::NOTHING {
             at = egui::Rect::from_min_size(egui::pos2(self.tabs_button.right() - 30.0, self.tabs_button.top() + 4.0), egui::vec2(28.0, 26.0));
@@ -430,6 +536,17 @@ impl Files {
         self.reopen = Reopen { paths, front, asked: Some(answer), waiting: None };
     }
 
+    /// Several drawings dropped on the window at once: each opens in a tab of its own, one after another, and the last one is left in front.
+    pub fn open_several(&mut self, paths: Vec<String>) {
+        if paths.is_empty() {
+            return;
+        }
+        let mut queued = std::mem::take(&mut self.reopen.paths);
+        queued.extend(paths);
+        self.reopen.paths = queued;
+        self.ctx.request_repaint();
+    }
+
     /// Brings the last run's tabs back one at a time (the window reads a file on a worker, one at a time), then the one that was in front.
     pub(super) fn reopen_frame(&mut self, acts: &mut Vec<HostAction>) {
         if !self.reopen.active() {
@@ -467,6 +584,68 @@ impl Files {
     }
 }
 
+/// What a right-click on tab `i` offers. Each item leaves what it asks for in `acts`.
+fn tab_menu<P>(tabs: &model::TabList<P>, i: usize, acts: &Rc<RefCell<Vec<TabOp>>>) -> Vec<crate::app::timeline::edit::menu::Entry> {
+    use crate::app::timeline::edit::menu::{Entry, Item};
+    let n = tabs.len();
+    let id = tabs.tabs[i].id;
+    let path = tabs.tabs[i].info.path.is_some();
+    let others: Vec<u64> = tabs.tabs.iter().filter(|t| t.id != id).map(|t| t.id).collect();
+    let right: Vec<u64> = tabs.tabs[i + 1..].iter().map(|t| t.id).collect();
+    let item = |label: &str, ops: Vec<TabOp>| {
+        let acts = acts.clone();
+        let ops = Rc::new(RefCell::new(Some(ops)));
+        Item::new(label, move |_, _| {
+            if let Some(o) = ops.borrow_mut().take() {
+                acts.borrow_mut().extend(o);
+            }
+        })
+    };
+    let no_file = "Not saved yet, so it has no file";
+    // The keys work on the drawing in front, so only its menu shows them.
+    let front = i == tabs.active;
+    let hint = |it: Item, keys: &str| match crate::app::timeline::grid_menus::key_hint(keys) {
+        Some(h) if front => it.hint(h),
+        _ => it,
+    };
+    let save = hint(item(if path { "Save" } else { "Save as..." }, vec![TabOp::Save(id)]), "Mod+S");
+    let mut reveal = item("Show in folder", vec![TabOp::Reveal(id)]);
+    let mut copy = item("Copy where it's saved (path)", vec![TabOp::CopyPath(id)]);
+    if !path {
+        reveal = reveal.disabled(no_file);
+        copy = copy.disabled(no_file);
+    }
+    let mut start = item("Move to the start", vec![TabOp::Move(id, 0)]);
+    let mut end = item("Move to the end", vec![TabOp::Move(id, n.saturating_sub(1))]);
+    if i == 0 {
+        start = start.disabled("It is first already");
+    }
+    if i + 1 >= n {
+        end = end.disabled("It is last already");
+    }
+    let mut close_others = item("Close the others", others.into_iter().map(TabOp::Close).collect());
+    let mut close_right = item("Close the ones to the right", right.into_iter().map(TabOp::Close).collect());
+    if n < 2 {
+        close_others = close_others.disabled("It is the only drawing open");
+    }
+    if i + 1 >= n {
+        close_right = close_right.disabled("There are none to its right");
+    }
+    vec![
+        Entry::Heading(tabs.labels()[i].clone()),
+        Entry::Item(save),
+        Entry::Item(reveal),
+        Entry::Item(copy),
+        Entry::Sep,
+        Entry::Item(start),
+        Entry::Item(end),
+        Entry::Sep,
+        Entry::Item(hint(item("Close", vec![TabOp::Close(id)]), "Mod+W")),
+        Entry::Item(close_others),
+        Entry::Item(close_right),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -477,6 +656,35 @@ mod tests {
         let v: Value = serde_json::from_str(&session_json(&list, Some("/a/dog.frameling"))).unwrap();
         assert_eq!(v["tabs"].as_array().unwrap().len(), 2);
         assert_eq!(v["active"], "/a/dog.frameling");
+    }
+
+    fn picked(entries: &[crate::app::timeline::edit::menu::Entry], label: &str, acts: &Rc<RefCell<Vec<TabOp>>>) -> Vec<String> {
+        use crate::app::timeline::edit::menu::Entry;
+        let it = entries.iter().find_map(|e| match e { Entry::Item(i) if i.label == label => Some(i), _ => None }).expect(label);
+        assert!(it.enabled, "{label} is greyed: {:?}", it.why);
+        let hub = crate::app::timeline::edit::Hub::new(fl_doc::choices::Choices::new(fl_doc::owners::Owners::new(), None), crate::app::ask::Queue::new(false));
+        let mut store = Store::new(serde_json::json!({}));
+        (it.run.as_ref().unwrap())(&mut store, &hub);
+        acts.borrow_mut().drain(..).map(|o| format!("{o:?}")).collect()
+    }
+
+    #[test]
+    fn a_tabs_menu_closes_the_others_or_the_ones_to_its_right_and_moves_it() {
+        let mut l: model::TabList<u8> = model::TabList::new();
+        for n in ["b", "c", "d"] {
+            l.push(TabInfo { name: n.into(), ..Default::default() }, Some(0));
+        }
+        let acts = Rc::new(RefCell::new(Vec::new()));
+        let m = tab_menu(&l, 1, &acts);
+        assert_eq!(picked(&m, "Close the others", &acts), vec!["Close(1)", "Close(3)", "Close(4)"]);
+        assert_eq!(picked(&m, "Close the ones to the right", &acts), vec!["Close(3)", "Close(4)"]);
+        assert_eq!(picked(&m, "Move to the start", &acts), vec!["Move(2, 0)"]);
+        assert_eq!(picked(&m, "Move to the end", &acts), vec!["Move(2, 3)"]);
+        assert_eq!(picked(&m, "Save as...", &acts), vec!["Save(2)"], "never saved: Save as");
+        let last = tab_menu(&l, 3, &acts);
+        use crate::app::timeline::edit::menu::Entry;
+        let greyed = |label: &str| last.iter().any(|e| matches!(e, Entry::Item(i) if i.label == label && !i.enabled));
+        assert!(greyed("Close the ones to the right") && greyed("Move to the end") && greyed("Show in folder"));
     }
 
     #[test]

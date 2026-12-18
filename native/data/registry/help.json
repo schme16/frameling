@@ -4642,7 +4642,11 @@
    "windows",
    "close tab",
    "side by side",
-   "copy between drawings"
+   "copy between drawings",
+   "reorder tabs",
+   "drag tab",
+   "close others",
+   "control tab mac"
   ],
   "media": "tabs.png",
   "order": 1.5
@@ -5554,7 +5558,10 @@
    "copy shapes",
    "between drawings",
    "transfer",
-   "move to file"
+   "move to file",
+   "copy folder",
+   "tile map",
+   "tiles"
   ],
   "media": "send-to-drawing.png",
   "order": 2

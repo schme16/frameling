@@ -21,6 +21,8 @@ pub enum SideAct {
     RenameLayer(String),
     RenameFolder(String),
     ToggleFolder(String),
+    /// Copy this folder, and all in it, to another open drawing.
+    SendFolder(String),
 }
 
 /// Where menu items leave a [`SideAct`] for the panel.
@@ -331,7 +333,8 @@ pub fn pair_menu(doc: &Value, layer_id: &str, acts: &Acts) -> Vec<Entry> {
 pub fn folder_menu(folder: &Value, n: usize, collapsed: bool, first_layer: Option<&str>, acts: &Acts) -> Vec<Entry> {
     let id = s_or_empty(folder, "id").to_string();
     let (a, b) = (id.clone(), id.clone());
-    let (acts1, acts2) = (acts.clone(), acts.clone());
+    let (acts1, acts2, acts3) = (acts.clone(), acts.clone(), acts.clone());
+    let sf = id.clone();
     let has_parent = !s_or_empty(folder, "parent").is_empty();
     let first = first_layer.map(str::to_string);
     let (c, d, e) = (id.clone(), id.clone(), id.clone());
@@ -359,6 +362,7 @@ pub fn folder_menu(folder: &Value, n: usize, collapsed: bool, first_layer: Optio
         Entry::Sep,
         Entry::Item(nest),
         Entry::Item(out_item),
+        Entry::Item(Item::new("Copy the folder to another drawing...", move |_, _| acts3.borrow_mut().push(SideAct::SendFolder(sf.clone())))),
         Entry::Sep,
         Entry::Item(Item::new("Take the layers out (remove folder)", move |store: &mut Store, hub: &Rc<Hub>| {
             hub.run(store, |ops| ops.ungroup_folder(&e));

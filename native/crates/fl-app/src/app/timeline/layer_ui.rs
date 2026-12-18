@@ -333,13 +333,14 @@ impl TimelinePanel {
     }
 
     /// Does what menu items asked of the panel.
-    pub fn take_side_acts(&mut self) {
+    pub fn take_side_acts(&mut self, ctx: &Context) {
         let acts: Vec<SideAct> = std::mem::take(&mut *self.side.acts.borrow_mut());
         for a in acts {
             match a {
                 SideAct::RenameLayer(id) => self.begin_rename(&Node::Layer(id)),
                 SideAct::RenameFolder(id) => self.begin_rename(&Node::Folder(id)),
                 SideAct::ToggleFolder(id) => self.tl.toggle_folder(&id, None),
+                SideAct::SendFolder(id) => crate::app::files::ctl::send_impl::send_asking(ctx, crate::app::files::ctl::send_impl::Pick::Folder(id)),
             }
         }
     }
@@ -438,7 +439,7 @@ impl TimelinePanel {
 
     /// What the pointer and keys do this frame in the column, before it paints.
     pub(super) fn side_pre(&mut self, ctx: &Context, store: &mut Store, geo: Geo, hover: Option<Pos2>) {
-        self.take_side_acts();
+        self.take_side_acts(ctx);
         if !self.side_geo_ok() {
             return;
         }
@@ -485,7 +486,12 @@ impl TimelinePanel {
                 let over = self.cache.as_ref().and_then(|c| drop_target(store.doc(), &c.layout, geo, pt, &node));
                 // Off the list and over a row of the Artboards panel: that artboard lights up to take it.
                 let board = if over.is_none() { crate::app::boards::layer_drop::row_at(ctx, pt).filter(|r| r.takes && matches!(node, Node::Layer(_))) } else { None };
+                let on_board = board.is_some();
                 crate::app::boards::layer_drop::set_over(ctx, board.map(|r| (r.board, true)));
+                // Over another drawing's tab: that tab lights up to take a copy.
+                if over.is_none() && !on_board {
+                    crate::app::files::ctl::send_impl::over_tab(ctx, Some(pt));
+                }
                 if let Some(d) = self.side.drag.as_mut() {
                     d.over = over;
                 }
@@ -504,8 +510,20 @@ impl TimelinePanel {
             if let Some(d) = self.side.drag.take() {
                 crate::app::boards::layer_drop::set_over(ctx, None);
                 let alt = ctx.input(|i| i.modifiers.alt);
+                let tab = if d.over.is_none() { crate::app::files::ctl::send_impl::over_tab(ctx, pos) } else { None };
                 if let (Some((target, wh)), Some(hub)) = (d.over.clone(), self.hub.clone()) {
                     hub.run(store, |ops| ops.move_node(&d.node, &target, wh));
+                } else if let Some(tab) = tab {
+                    // Let go over another drawing's tab: a copy goes there (the picked layers, when it is one of them).
+                    use crate::app::files::ctl::send_impl::{drop_on_tab, Pick};
+                    let pick = match &d.node {
+                        Node::Layer(id) => {
+                            let picks = &store.ui().layer_picks;
+                            Pick::Layers(if picks.contains(id) { picks.clone() } else { vec![id.clone()] })
+                        }
+                        Node::Folder(id) => Pick::Folder(id.clone()),
+                    };
+                    drop_on_tab(ctx, tab, pick);
                 } else if let (Node::Layer(layer), Some(hub), Some(pt)) = (&d.node, self.hub.clone(), pos) {
                     // Dropped on an artboard in the Artboards panel: it moves there, or with Alt a copy goes.
                     if let Some(row) = crate::app::boards::layer_drop::row_at(ctx, pt).filter(|r| r.takes) {
@@ -777,7 +795,7 @@ impl TimelinePanel {
                         run(store, &hub);
                         hub.run_pending(store);
                     }
-                    self.take_side_acts();
+                    self.take_side_acts(&ctx);
                 }
             }
         }

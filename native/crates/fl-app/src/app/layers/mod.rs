@@ -271,12 +271,19 @@ impl LayersPanel {
         let mut drop_mark: Option<(usize, Drop)> = None;
         // A layer dragged onto another drawing's tab goes into that drawing (the picked ones, when it is one of them).
         let over_tab = match &self.drag {
-            Some(Node::Layer(_)) => crate::app::files::ctl::send_impl::over_tab(ui.ctx(), pointer),
+            Some(Node::Layer(_) | Node::Folder(_)) => crate::app::files::ctl::send_impl::over_tab(ui.ctx(), pointer),
             _ => None,
         };
-        if let (Some(tab), Some(Node::Layer(id)), true) = (over_tab, &self.drag, released) {
-            let ids = if self.acts_on_picked(id) { self.picked.clone() } else { vec![id.clone()] };
-            crate::app::files::ctl::send_impl::drop_on_tab(ui.ctx(), tab, crate::app::files::ctl::send_impl::Pick::Layers(ids));
+        if let (Some(tab), Some(node), true) = (over_tab, &self.drag, released) {
+            use crate::app::files::ctl::send_impl::{drop_on_tab, Pick};
+            match node {
+                Node::Layer(id) => {
+                    let ids = if self.acts_on_picked(id) { self.picked.clone() } else { vec![id.clone()] };
+                    drop_on_tab(ui.ctx(), tab, Pick::Layers(ids));
+                }
+                Node::Folder(id) => drop_on_tab(ui.ctx(), tab, Pick::Folder(id.clone())),
+                _ => {}
+            }
         }
         // While a row is being dragged: where it would land, if it can.
         if let (Some(dragged), Some(pt), None) = (self.drag.clone(), pointer, over_tab) {

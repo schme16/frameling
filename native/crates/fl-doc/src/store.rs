@@ -325,6 +325,21 @@ impl Parked {
     pub fn history_weight(&self) -> usize {
         self.undo_stack.iter().chain(self.redo_stack.iter()).map(|e| e.weight).sum()
     }
+    /// Lets go of its oldest undo steps, then its farthest redo steps, until its history holds at most `bytes` (the last few steps
+    /// of each always stay). Returns how many steps went. Used to share one memory budget among the drawings open in tabs.
+    pub fn trim_history_to(&mut self, bytes: usize) -> usize {
+        let mut weight = self.history_weight();
+        let mut gone = 0;
+        while weight > bytes && self.undo_stack.len() > ALWAYS_KEEP {
+            weight -= self.undo_stack.remove(0).weight;
+            gone += 1;
+        }
+        while weight > bytes && self.redo_stack.len() > ALWAYS_KEEP {
+            weight -= self.redo_stack.remove(0).weight;
+            gone += 1;
+        }
+        gone
+    }
     /// Says the drawing was saved to `path` (a save that finished while another drawing was in front).
     pub fn mark_saved(&mut self, path: &str) {
         self.ui.file_path = Some(path.to_string());

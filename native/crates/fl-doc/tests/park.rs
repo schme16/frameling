@@ -223,3 +223,24 @@ fn switching_moves_the_drawing_it_does_not_copy_it() {
     let _ = s.unpark(away).unwrap();
     assert_eq!(s.undo_label(), Some("Rename"));
 }
+
+#[test]
+fn a_drawing_behind_others_can_let_go_of_its_oldest_steps_to_share_the_memory() {
+    let mut s = Store::new(page("d_a", "A"));
+    for i in 0..30 {
+        rename(&mut s, &format!("A{i}"));
+    }
+    let mut a = open_beside(&mut s, "d_b", "B");
+    let all = a.history_weight();
+    assert_eq!(a.trim_history_to(all), 0, "within the budget: nothing goes");
+    let gone = a.trim_history_to(0);
+    assert_eq!(gone, 20, "only the last ten steps stay");
+    assert!(a.history_weight() < all);
+    s.unpark(a).unwrap();
+    assert_eq!(s.doc()["name"], "A29");
+    for _ in 0..10 {
+        s.undo();
+    }
+    assert_eq!(s.doc()["name"], "A19", "the steps kept still undo");
+    assert!(!s.can_undo(), "the older ones are gone");
+}

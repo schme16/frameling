@@ -34,6 +34,25 @@ pub struct RowOut {
     pub new_tab: bool,
     /// The list button, with where it is (so the list opens under it).
     pub list: Option<Rect>,
+    /// A tab dragged along the row: move it to this place.
+    pub reorder: Option<(u64, usize)>,
+    /// A right-click on a tab: its menu, opening here.
+    pub menu: Option<(u64, egui::Pos2)>,
+}
+
+/// Where a tab dragged along the row belongs: the place whose tab is under the pointer (`rects` are the shown tabs left to right, with
+/// their place in the whole list). None while it is still over its own place, or off the row.
+pub fn drag_target(rects: &[(usize, Rect)], from: usize, x: f32) -> Option<usize> {
+    let first = rects.first()?;
+    let last = rects.last()?;
+    let to = if x < first.1.left() {
+        first.0
+    } else if x > last.1.right() {
+        last.0
+    } else {
+        rects.iter().find(|(_, r)| x >= r.left() && x <= r.right() + GAP).map(|(i, _)| *i)?
+    };
+    (to != from).then_some(to)
 }
 
 /// How many tabs there is room for, and how wide each is.
@@ -68,11 +87,23 @@ pub fn show(ui: &mut Ui, tabs: &[RowTab], active: usize, pal: &Palette, look: Lo
     // A layer or an artboard dragged over a tab: that tab lights up, ready to take it.
     let drop_over = crate::app::files::ctl::send_impl::hovered_tab(ui.ctx());
     let mut rects = Vec::new();
+    let mut placed: Vec<(usize, Rect)> = Vec::new();
+    let mut dragging: Option<(usize, u64, f32)> = None;
     for i in places {
         let t = &tabs[i];
         let on = i == active;
         let r = Rect::from_min_size(pos2(x, area.top() + 4.0), vec2(w, ROW_H - 4.0));
-        let resp = ui.interact(r, egui::Id::unique(("tab-row-tab", t.id)), Sense::click());
+        let resp = ui.interact(r, egui::Id::unique(("tab-row-tab", t.id)), Sense::click_and_drag());
+        placed.push((i, r));
+        if resp.dragged() {
+            if let Some(p) = resp.interact_pointer_pos() {
+                dragging = Some((i, t.id, p.x));
+            }
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        }
+        if resp.secondary_clicked() {
+            out.menu = Some((t.id, resp.interact_pointer_pos().unwrap_or(r.left_bottom())));
+        }
         crate::app::shell::pointer::hand(&resp);
         let hot = resp.hovered();
         if !on {
@@ -80,6 +111,13 @@ pub fn show(ui: &mut Ui, tabs: &[RowTab], active: usize, pal: &Palette, look: Lo
         }
         if on {
             ui.painter().rect_filled(r, top_round, pal.chosen_bg);
+            if resp.dragged() {
+                ui.painter().rect_stroke(r.shrink(1.0), top_round, egui::Stroke::new(2.0, pal.chosen_fg.gamma_multiply(0.5)), egui::StrokeKind::Inside);
+            }
+        } else if resp.dragged() {
+            // Picked up: it stands out from the row while it moves.
+            ui.painter().rect_filled(r, top_round, pal.hover_bg);
+            ui.painter().rect_stroke(r.shrink(1.0), top_round, egui::Stroke::new(2.0, pal.chosen_bg), egui::StrokeKind::Inside);
         } else if drop_over == Some(t.id) {
             ui.painter().rect_filled(r, top_round, pal.chosen_bg.gamma_multiply(0.35));
             ui.painter().rect_stroke(r.shrink(1.0), top_round, egui::Stroke::new(2.0, pal.chosen_bg), egui::StrokeKind::Inside);
@@ -119,10 +157,19 @@ pub fn show(ui: &mut Ui, tabs: &[RowTab], active: usize, pal: &Palette, look: Lo
         } else if resp.clicked() && out.close.is_none() && !on {
             out.switch = Some(t.id);
         }
-        resp.on_hover_text(&t.tip);
+        if !resp.dragged() {
+            resp.on_hover_text(&t.tip);
+        }
         x += w + GAP;
     }
     crate::app::files::ctl::send_impl::publish_tabs(ui.ctx(), rects);
+    // A tab follows the pointer along the row, trading places as it goes, like a browser's.
+    if let Some((from, id, x)) = dragging {
+        if let Some(to) = drag_target(&placed, from, x) {
+            out.reorder = Some((id, to));
+            ui.ctx().request_repaint();
+        }
+    }
     // The plus, right after the last tab.
     let plus = Rect::from_center_size(pos2(x + 16.0, area.top() + ROW_H / 2.0 + 2.0), vec2(28.0, 26.0));
     let pr = ui.interact(plus, egui::Id::unique("tab-row-new"), Sense::click());
@@ -209,6 +256,19 @@ mod tests {
         assert!(shown < 30, "the rest wait in the list");
         assert!(w >= MIN_W);
         assert_eq!(fit(1000.0, 0).0, 0);
+    }
+
+    #[test]
+    fn a_dragged_tab_takes_the_place_of_the_tab_under_the_pointer() {
+        let r = |x: f32| Rect::from_min_size(pos2(x, 0.0), vec2(100.0, 30.0));
+        // Places 0, 1 and 4 are in the row (2 and 3 wait in the list).
+        let rects = vec![(0, r(0.0)), (1, r(102.0)), (4, r(204.0))];
+        assert_eq!(drag_target(&rects, 0, 50.0), None, "still over its own place");
+        assert_eq!(drag_target(&rects, 0, 150.0), Some(1));
+        assert_eq!(drag_target(&rects, 0, 250.0), Some(4));
+        assert_eq!(drag_target(&rects, 4, -20.0), Some(0), "past the left end: the first place");
+        assert_eq!(drag_target(&rects, 0, 900.0), Some(4), "past the right end: the last place");
+        assert_eq!(drag_target(&[], 0, 10.0), None);
     }
 
     #[test]
