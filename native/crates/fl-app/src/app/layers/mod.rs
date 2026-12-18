@@ -6,6 +6,7 @@
 //! Left to the timeline's own edits (and the effects work): pairs of vector and pixel layers as one row, new folders and masks (a mask shows
 //! as a mark on its row), and the property rows under a layer. Both lists read the one document, so a change in one shows in the other.
 
+pub mod merge;
 mod rows;
 pub mod swipe;
 #[cfg(test)]
@@ -39,6 +40,8 @@ const SECTION_MAX: f32 = 460.0;
 
 enum Act {
     Pick(String),
+    /// A click with Ctrl or Shift on a row (the ids it stands for): adds it to the layers picked together, or picks a run.
+    Click(Vec<String>, bool, bool),
     Rename(Node, String),
     /// Both halves of a pair: a new name, shown or hidden, locked or not, split apart, which is on top.
     RenamePair(String, String),
@@ -80,6 +83,9 @@ struct Edit {
 struct Menu {
     id: String,
     at: egui::Pos2,
+    /// The pass it opened in: a press that opened it can't also be the press that clicks away from it (a quick click brings the press and
+    /// the let go in one pass).
+    born: u64,
 }
 
 pub struct LayersPanel {
@@ -102,11 +108,24 @@ pub struct LayersPanel {
     swipe_start: Option<(Col, bool, String)>,
     /// The layer you draw on as the list last showed it: when it changes (a click on the canvas picked another layer), the list scrolls to it.
     shown_active: Option<String>,
+    /// The layers picked together this frame (two or more, else empty), and every layer id as the list shows them, top first.
+    picked: Vec<String>,
+    order: Vec<String>,
 }
 
 impl LayersPanel {
+    /// Is this layer one of several picked together?
+    fn is_picked(&self, id: &str) -> bool {
+        self.picked.iter().any(|p| p == id)
+    }
+
+    /// Does an action on this row (or on no row in particular, the empty id of the buttons at the top) act on every layer picked together?
+    fn acts_on_picked(&self, id: &str) -> bool {
+        !self.picked.is_empty() && (id.is_empty() || self.is_picked(id))
+    }
+
     pub fn new(hub: Rc<Hub>) -> LayersPanel {
-        LayersPanel { closed: HashSet::new(), editing: None, drag: None, menu: None, menu_pair: false, menu_fx: false, hub, height: 300.0, foot_need: FOOT_H, swipe: None, swipe_mark: None, swipe_start: None, shown_active: None }
+        LayersPanel { closed: HashSet::new(), editing: None, drag: None, menu: None, menu_pair: false, menu_fx: false, hub, height: 300.0, foot_need: FOOT_H, swipe: None, swipe_mark: None, swipe_start: None, shown_active: None, picked: Vec::new(), order: Vec::new() }
     }
 }
 
@@ -131,6 +150,9 @@ impl Panel for LayersPanel {
             let doc = st.doc();
             let rows = make_rows(doc, &self.closed);
             let n = doc.get("layers").and_then(Value::as_array).map_or(0, Vec::len);
+            let picked = fl_doc::layer_picks::picked(doc, st.ui());
+            self.picked = if picked.len() > 1 { picked } else { Vec::new() };
+            self.order = rows.iter().flat_map(row_ids).collect();
             let active = fl_doc::doc::find_layer(doc, st.ui().active_layer_id.as_deref()).or_else(|| doc.get("layers").and_then(Value::as_array).and_then(|l| l.last())).and_then(|l| l.get("id")).and_then(Value::as_str).map(str::to_string);
             (rows, active, n)
         };
@@ -341,10 +363,13 @@ impl LayersPanel {
         let p = ui.painter().clone();
         let id = Id::unique(("layer-row", l.id.as_str()));
         let resp = ui.interact(r, id, Sense::click_and_drag());
-        let fill = if active || resp.hovered() { s.pal.hover_bg } else { s.pal.panel };
+        let with = self.is_picked(&l.id);
+        let fill = if active || with || resp.hovered() { s.pal.hover_bg } else { s.pal.panel };
         let mut x = self.paint_ground(&p, s, r, fill, l.depth);
         if active {
             p.rect_filled(Rect::from_min_size(r.min, vec2(3.0, r.height())), 0.0, s.pal.chosen_bg);
+        } else if with {
+            p.rect_filled(Rect::from_min_size(r.min, vec2(3.0, r.height())), 0.0, s.pal.chosen_bg.gamma_multiply(0.45));
         }
         let cy = r.center().y;
         let dim = if l.visible { 1.0 } else { 0.5 };
@@ -460,11 +485,14 @@ impl LayersPanel {
                 }
                 acts.push(Act::Pick(l.id.clone()));
             } else if resp.clicked() {
-                acts.push(Act::Pick(l.id.clone()));
+                acts.push(click_act(ui, vec![l.id.clone()]));
             }
             if resp.drag_started() {
                 self.drag = Some(Node::Layer(l.id.clone()));
-                acts.push(Act::Pick(l.id.clone()));
+                // Dragging one of the layers picked together carries them all, so they stay picked.
+                if !self.is_picked(&l.id) {
+                    acts.push(Act::Pick(l.id.clone()));
+                }
             }
             if resp.secondary_clicked() {
                 menu_open = true;
@@ -472,7 +500,9 @@ impl LayersPanel {
         }
         if menu_open {
             self.menu_pair = false;
-            self.menu = Some(Menu { id: l.id.clone(), at: ui.input(|i| i.pointer.interact_pos()).unwrap_or(r.right_bottom()) });
+            self.menu = Some(Menu { id: l.id.clone(), at: ui.input(|i| i.pointer.interact_pos()).unwrap_or(r.right_bottom()), born: ui.ctx().cumulative_pass_nr() });
+            // The menu is drawn next frame: ask for it now, so it shows without waiting for the pointer to move.
+            ui.ctx().request_repaint();
         }
     }
 
@@ -482,7 +512,8 @@ impl LayersPanel {
     fn pair_row(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, r: Rect, l: &LayerRow, active_id: Option<&str>, acts: &mut Vec<Act>) {
         let Some(other) = l.half.as_deref() else { return };
         let p = ui.painter().clone();
-        let active = active_id == Some(l.id.as_str()) || active_id == Some(other.id.as_str());
+        let drawing_on = active_id == Some(l.id.as_str()) || active_id == Some(other.id.as_str());
+        let active = drawing_on || self.is_picked(&l.id) || self.is_picked(&other.id);
         let resp = ui.interact(r, Id::unique(("pair-row", l.id.as_str())), Sense::click_and_drag());
         let fill = if active || resp.hovered() { s.pal.hover_bg } else { s.pal.panel };
         let mut x = self.paint_ground(&p, s, r, fill, l.depth);
@@ -589,7 +620,8 @@ impl LayersPanel {
             }
             if rs.secondary_clicked() {
                 self.menu_pair = false;
-                self.menu = Some(Menu { id: h.id.clone(), at: ui.input(|i| i.pointer.interact_pos()).unwrap_or(c.right_bottom()) });
+                self.menu = Some(Menu { id: h.id.clone(), at: ui.input(|i| i.pointer.interact_pos()).unwrap_or(c.right_bottom()), born: ui.ctx().cumulative_pass_nr() });
+                ui.ctx().request_repaint();
             }
         }
         // The name, or the box it is being renamed in.
@@ -614,14 +646,20 @@ impl LayersPanel {
                 }
                 acts.push(Act::Pick(l.id.clone()));
             } else if resp.clicked() {
-                // Stay on the half you are on, else go to the top one.
-                if !active {
-                    acts.push(Act::Pick(l.id.clone()));
+                let mut both = vec![l.id.clone()];
+                both.extend(l.half.as_deref().map(|h| h.id.clone()));
+                if modifiers_held(ui) {
+                    acts.push(click_act(ui, both));
+                } else if !drawing_on || !self.picked.is_empty() {
+                    // Stay on the half you are on, else go to the top one.
+                    acts.push(Act::Pick(if drawing_on { active_id.unwrap_or(&l.id).to_string() } else { l.id.clone() }));
                 }
             }
             if resp.drag_started() {
                 self.drag = Some(Node::Layer(l.id.clone()));
-                acts.push(Act::Pick(l.id.clone()));
+                if !self.is_picked(&l.id) {
+                    acts.push(Act::Pick(l.id.clone()));
+                }
             }
             if resp.secondary_clicked() {
                 menu_open = true;
@@ -629,7 +667,8 @@ impl LayersPanel {
         }
         if menu_open {
             self.menu_pair = true;
-            self.menu = Some(Menu { id: l.id.clone(), at: ui.input(|i| i.pointer.interact_pos()).unwrap_or(r.right_bottom()) });
+            self.menu = Some(Menu { id: l.id.clone(), at: ui.input(|i| i.pointer.interact_pos()).unwrap_or(r.right_bottom()), born: ui.ctx().cumulative_pass_nr() });
+            ui.ctx().request_repaint();
         }
     }
 
@@ -750,7 +789,7 @@ impl LayersPanel {
     /// The menu a right-click or the dots open.
     fn menu_ui(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, acts: &mut Vec<Act>) {
         let Some(m) = &self.menu else { return };
-        let (id, at) = (m.id.clone(), m.at);
+        let (id, at, born) = (m.id.clone(), m.at, m.born);
         let pair_menu = self.menu_pair;
         // A pair row's menu acts on both halves; its numbers come from the two layers.
         let (pair_hidden, pair_locked, pair_low) = {
@@ -781,7 +820,32 @@ impl LayersPanel {
         };
         let fx_rows = crate::app::effects::menu::rows(&fx_layer);
         let fx_head = crate::app::effects::menu::heading(&fx_layer);
-        let mut items: Vec<(&str, String, bool, bool)> = if pair_menu {
+        // A right-click on one of several picked layers: the menu acts on them all.
+        let several = self.picked.len() > 1 && self.is_picked(&id);
+        let n = self.picked.len();
+        // Its heading says what it acts on.
+        let name = if several { format!("{n} layers picked") } else { name };
+        let mut items: Vec<(&str, String, bool, bool)> = if several {
+            let (any_shown, all_locked) = {
+                let st = cx.store.borrow();
+                let doc = st.doc();
+                let on = |k: &str| self.picked.iter().filter_map(|p| fl_doc::doc::find_layer(doc, Some(p))).map(|l| l.get(k).and_then(Value::as_bool).unwrap_or(false)).collect::<Vec<_>>();
+                (on("visible").iter().any(|v| *v), on("locked").iter().all(|v| *v))
+            };
+            vec![
+                ("merge", format!("Merge {n} layers"), true, false),
+                ("duplicate", format!("Duplicate {n} layers"), true, false),
+                ("delete", format!("Delete {n} layers"), total > n, true),
+                ("-", String::new(), true, false),
+                ("up", format!("Bring {n} layers forward (move up)"), true, false),
+                ("down", format!("Send {n} layers backward (move down)"), true, false),
+                ("folder", format!("Put {n} layers in a new folder"), true, false),
+                ("-", String::new(), true, false),
+                ("visible", if any_shown { format!("Hide {n} layers") } else { format!("Show {n} layers") }, true, false),
+                ("locked", if all_locked { format!("Unlock {n} layers") } else { format!("Lock {n} layers") }, true, false),
+                ("onion", if onion { format!("Leave {n} layers out of the onion skin") } else { format!("Show {n} layers in the onion skin") }, true, false),
+            ]
+        } else if pair_menu {
             vec![
                 ("rename", "Rename the pair".into(), true, false),
                 ("duplicate", "Duplicate the pair".into(), true, false),
@@ -800,6 +864,7 @@ impl LayersPanel {
             ("rename", "Rename".into(), true, false),
             ("duplicate", "Duplicate".into(), true, false),
             ("delete", "Delete".into(), total >= 2, true),
+            ("merge-down", "Merge down".into(), index > 0, false),
             ("-", String::new(), true, false),
             ("up", "Bring forward (move up)".into(), index + 1 < total, false),
             ("down", "Send backward (move down)".into(), index > 0, false),
@@ -894,8 +959,16 @@ impl LayersPanel {
                 "delete" => acts.push(Act::Delete(id.clone())),
                 "up" => acts.push(Act::Step(id.clone(), true)),
                 "down" => acts.push(Act::Step(id.clone(), false)),
+                "visible" if several => acts.push(Act::Visible(id.clone(), items_label_says_show(&items, "visible"))),
+                "locked" if several => acts.push(Act::Locked(id.clone(), !items_label_says_unlock(&items))),
                 "visible" => acts.push(Act::Visible(id.clone(), !visible)),
                 "locked" => acts.push(Act::Locked(id.clone(), !locked)),
+                "merge" => acts.push(Act::Command("layers.merge")),
+                "folder" => acts.push(Act::Command("layers.newFolder")),
+                "merge-down" => {
+                    acts.push(Act::Pick(id.clone()));
+                    acts.push(Act::Command("layers.mergeDown"));
+                }
                 "onion" => acts.push(Act::Onion(id.clone(), !onion)),
                 "solo" => acts.push(Act::Solo(id.clone())),
                 "delete-pair" => acts.push(Act::DeletePair(id.clone())),
@@ -914,7 +987,7 @@ impl LayersPanel {
             self.menu = None;
         } else {
             let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
-            let away = ui.input(|i| i.pointer.any_pressed()) && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| !area.response.rect.contains(p));
+            let away = ui.ctx().cumulative_pass_nr() != born && ui.input(|i| i.pointer.any_pressed()) && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| !area.response.rect.contains(p));
             if esc || away {
                 self.menu = None;
             }
@@ -933,8 +1006,15 @@ impl LayersPanel {
             let store = cx.store.clone();
             let mut st = store.borrow_mut();
             let named = |id: String| if id.is_empty() { None } else { Some(id) };
+            let picked = self.picked.clone();
             match a {
-                Act::Pick(id) => st.set_ui(fl_doc::store::UiPatch { active_layer_id: Some(Some(id)), ..Default::default() }),
+                Act::Pick(id) => st.set_ui(fl_doc::store::UiPatch { active_layer_id: Some(Some(id)), layer_picks: Some(Vec::new()), ..Default::default() }),
+                Act::Click(row, ctrl, shift) => {
+                    let now = fl_doc::layer_picks::picked(st.doc(), st.ui());
+                    let active = st.ui().active_layer_id.clone();
+                    let (picks, draw_on) = fl_doc::layer_picks::click(&self.order, &row, if now.len() > 1 { &now } else { &[] }, active.as_deref(), ctrl, shift);
+                    st.set_ui(fl_doc::store::UiPatch { active_layer_id: Some(draw_on), layer_picks: Some(picks), ..Default::default() });
+                }
                 Act::Rename(Node::Layer(id), name) => drop(hub.run_say(&mut st, |o| o.rename_layer(&id, &name))),
                 Act::Rename(Node::Folder(id), name) => drop(hub.run(&mut st, |o| o.rename_folder(&id, &name))),
                 Act::RenamePair(id, name) => drop(hub.run_say(&mut st, |o| o.rename_pair(&id, &name))),
@@ -943,6 +1023,13 @@ impl LayersPanel {
                 Act::SwapHalves(id) => drop(hub.run_say(&mut st, |o| o.swap_pair_order(&id))),
                 Act::Split(id) => drop(hub.run_say(&mut st, |o| o.unpair_layers(Some(&id)))),
                 Act::DeletePair(id) => drop(hub.run_say(&mut st, |o| o.delete_pair(Some(&id)))),
+                Act::Visible(id, on) if self.acts_on_picked(&id) => drop(hub.run_say(&mut st, |o| o.set_layers_visible(&picked, on))),
+                Act::Locked(id, on) if self.acts_on_picked(&id) => drop(hub.run_say(&mut st, |o| o.set_layers_locked(&picked, on))),
+                Act::Onion(id, on) if self.acts_on_picked(&id) => drop(hub.run_say(&mut st, |o| o.set_layers_onion(&picked, on))),
+                Act::Duplicate(id) if self.acts_on_picked(&id) => drop(hub.run_say(&mut st, |o| o.duplicate_layers(&picked))),
+                Act::Delete(id) if self.acts_on_picked(&id) => drop(hub.run_say(&mut st, |o| o.delete_layers(&picked))),
+                Act::Step(id, up) if self.acts_on_picked(&id) => drop(hub.run_say(&mut st, |o| o.step_layers(&picked, up))),
+                Act::Move(Node::Layer(id), t, at) if self.acts_on_picked(&id) => drop(hub.run(&mut st, |o| o.move_layers(&picked, &t, at))),
                 Act::Visible(id, on) => drop(hub.run_say(&mut st, |o| o.set_layer_visible(&id, on))),
                 Act::Locked(id, on) => drop(hub.run_say(&mut st, |o| o.set_layer_locked(&id, on))),
                 Act::Onion(id, on) => drop(hub.run_say(&mut st, |o| o.set_layer_onion(&id, on))),
@@ -997,4 +1084,33 @@ fn add_buttons_fit(word_widths: &[f32], room: f32) -> bool {
 /// The row a layer is shown in (a pair's row stands for both halves).
 fn row_of(rows: &[Row], id: &str) -> Option<usize> {
     rows.iter().position(|r| matches!(r, Row::Layer(l) if l.id == id || l.half.as_deref().is_some_and(|h| h.id == id)))
+}
+
+/// The layer ids a row stands for: one, both halves of a pair, none for a folder.
+fn row_ids(r: &Row) -> Vec<String> {
+    match r {
+        Row::Layer(l) => std::iter::once(l.id.clone()).chain(l.half.as_deref().map(|h| h.id.clone())).collect(),
+        Row::Folder { .. } => Vec::new(),
+    }
+}
+
+/// Ctrl (Cmd on a Mac) or Shift held.
+fn modifiers_held(ui: &Ui) -> bool {
+    ui.input(|i| i.modifiers.command || i.modifiers.shift)
+}
+
+/// A click on a row: with Ctrl or Shift held it picks along with what is picked, else it picks just that row.
+fn click_act(ui: &Ui, row: Vec<String>) -> Act {
+    let (ctrl, shift) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
+    if ctrl || shift { Act::Click(row, ctrl, shift) } else { Act::Pick(row[0].clone()) }
+}
+
+/// Does the several-layers menu's show-or-hide row say Show (so choosing it shows them all)?
+fn items_label_says_show(items: &[(&str, String, bool, bool)], key: &str) -> bool {
+    items.iter().any(|i| i.0 == key && i.1.starts_with("Show"))
+}
+
+/// Does the several-layers menu's lock row say Unlock?
+fn items_label_says_unlock(items: &[(&str, String, bool, bool)]) -> bool {
+    items.iter().any(|i| i.0 == "locked" && i.1.starts_with("Unlock"))
 }

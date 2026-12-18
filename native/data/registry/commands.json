@@ -8647,6 +8647,60 @@
   "hasChecked": false
  },
  {
+  "id": "layers.mergeDown",
+  "label": "Merge down",
+  "category": "Layers",
+  "description": "Merge the layer you're drawing on into the one below it, frame by frame. With several layers picked, it merges those instead.",
+  "help": "layers-merge",
+  "keys": [
+   "Mod+Alt+M"
+  ],
+  "keywords": [
+   "merge",
+   "flatten",
+   "combine",
+   "join layers"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "layers.merge",
+  "label": "Merge picked layers",
+  "category": "Layers",
+  "description": "Merge every layer you've picked (Ctrl or Shift and a click in the layer list) into one, frame by frame.",
+  "help": "layers-merge",
+  "keywords": [
+   "merge",
+   "merge layers",
+   "flatten",
+   "combine"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "layers.pickAll",
+  "label": "Pick every layer",
+  "category": "Layers",
+  "description": "Pick all the layers at once, so hiding, locking, moving, duplicating, deleting or merging does them all.",
+  "help": "layers-pick-several",
+  "keys": [
+   "Mod+Alt+Shift+A"
+  ],
+  "keywords": [
+   "select all layers",
+   "pick layers",
+   "several layers",
+   "multiple layers"
+  ],
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
   "id": "layers.duplicate",
   "label": "Duplicate layer",
   "category": "Layers",

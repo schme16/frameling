@@ -52,6 +52,8 @@ ENTRIES = [
     P("blend-modes", run=["view.panel.effects", "effects.blend.multiply"], ws="animate", crop="right"),
     P("masks", doc=W, run=["layers.addMask"], ws="animate", crop="right", panel="layers", choices={"effects.maskStart": "hide"}),
     P("layer-folders", doc=W, run=["layers.newFolder"], ws="animate", crop="right", panel="layers"),
+    P("layers-pick-several", doc="explosion-fx", ws="animate", crop="right", panel="layers", after=[("abs", (1032, 204)), ("wait", 0.4), ("keydown", "ctrl"), ("abs", (1032, 276)), ("keyup", "ctrl"), ("wait", 0.6)]),
+    P("layers-merge", doc="explosion-fx", ws="animate", crop=[700, 44, 580, 600], panel="layers", after=[("abs", (1032, 204)), ("wait", 0.4), ("keydown", "ctrl"), ("abs", (1032, 276)), ("keyup", "ctrl"), ("wait", 1.0), ("move_abs", (1040, 278), 0.5), ("rclick", (1040, 278)), ("wait", 4.0)]),
     C("particles", [("wait", 3.5)], doc="blank-vector", run=["view.panel.particles", "particles.add.sparkle", "timeline.play"], ws="animate"),
     C("timelapse", [("wait", 3.0)], run=["timelapse.record"], ws="animate"),
 ]

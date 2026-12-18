@@ -5493,6 +5493,36 @@
   "media": "layer-folders.png"
  },
  {
+  "id": "layers-pick-several",
+  "title": "Picking several layers",
+  "summary": "Ctrl+click or Shift+click layers to pick several, then hide, lock, move, drag, duplicate, delete, merge or folder them all in one step.",
+  "section": "Animating",
+  "keywords": [
+   "select several layers",
+   "multiple layers",
+   "multi select",
+   "pick layers",
+   "ctrl click",
+   "shift click",
+   "select all layers"
+  ],
+  "media": "layers-pick-several.png"
+ },
+ {
+  "id": "layers-merge",
+  "title": "Merging layers",
+  "summary": "Merge down puts a layer into the one below; Merge picked layers joins several. Vectors stay shapes, anything else becomes pixels that look the same.",
+  "section": "Animating",
+  "keywords": [
+   "merge",
+   "merge down",
+   "flatten",
+   "combine layers",
+   "join layers"
+  ],
+  "media": "layers-merge.png"
+ },
+ {
   "id": "quest-card",
   "title": "The quest card",
   "summary": "It sits beside what a step points at, never over it. Drag it anywhere, or tuck it away for a moment.",

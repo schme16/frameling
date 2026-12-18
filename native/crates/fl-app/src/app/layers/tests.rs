@@ -31,6 +31,7 @@ struct Rig {
     store: Rc<RefCell<Store>>,
     time: f64,
     pointer: egui::Pos2,
+    mods: Modifiers,
 }
 
 use crate::app::shell::Shell;
@@ -41,11 +42,12 @@ impl Rig {
     fn new() -> Rig {
         let ctx = egui::Context::default();
         let shell = Shell::with_prefs(&ctx, crate::app::shell::prefs::Prefs::default(), false);
-        Rig { ctx, shell, store: Rc::new(RefCell::new(Store::new(doc()))), time: 0.0, pointer: pos2(5.0, 5.0) }
+        Rig { ctx, shell, store: Rc::new(RefCell::new(Store::new(doc()))), time: 0.0, pointer: pos2(5.0, 5.0), mods: Modifiers::NONE }
     }
 
     fn frame(&mut self, panel: &mut dyn Panel, mut events: Vec<Event>) -> std::time::Duration {
         events.insert(0, Event::PointerMoved(self.pointer));
+        events.insert(0, Event::ModifiersChanged(self.mods));
         self.time += 1.0 / 60.0;
         let raw = RawInput { screen_rect: Some(Rect::from_min_max(pos2(0.0, 0.0), pos2(800.0, 700.0))), events, time: Some(self.time), ..Default::default() };
         let t = std::time::Instant::now();
@@ -71,11 +73,17 @@ impl Rig {
     }
 
     fn click(&mut self, panel: &mut dyn Panel, at: egui::Pos2) {
+        self.press(panel, at, PointerButton::Primary, Modifiers::NONE);
+    }
+
+    fn press(&mut self, panel: &mut dyn Panel, at: egui::Pos2, button: PointerButton, mods: Modifiers) {
         self.pointer = at;
+        self.mods = mods;
         self.frame(panel, vec![]);
-        self.frame(panel, vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
-        self.frame(panel, vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+        self.frame(panel, vec![Event::PointerButton { pos: at, button, pressed: true, modifiers: mods }]);
+        self.frame(panel, vec![Event::PointerButton { pos: at, button, pressed: false, modifiers: mods }]);
         self.frame(panel, vec![]);
+        self.mods = Modifiers::NONE;
     }
 }
 
@@ -250,4 +258,75 @@ fn the_list_finds_the_row_of_the_layer_you_draw_on() {
         assert!(matches!(&r[i], Row::Layer(l) if &l.id == id));
     }
     assert_eq!(row_of(&r, "nope"), None);
+}
+
+
+/// The middle of the name in row `i`.
+fn row_at(i: usize) -> egui::Pos2 {
+    pos2(120.0, AREA.top() + TOOLS_H + i as f32 * ROW_H + ROW_H / 2.0)
+}
+
+#[test]
+fn ctrl_and_shift_clicks_pick_several_and_a_plain_click_goes_back_to_one() {
+    let mut r = Rig::new();
+    let mut p = LayersPanel::new(hub());
+    r.settle(&mut p);
+    // Rows: Top (c), Folder, Inside (b), Under (a).
+    r.click(&mut p, row_at(0));
+    r.press(&mut p, row_at(3), PointerButton::Primary, Modifiers::COMMAND);
+    r.settle(&mut p);
+    {
+        let st = r.store.borrow();
+        assert_eq!(fl_doc::layer_picks::picked(st.doc(), st.ui()), vec!["a".to_string(), "c".to_string()]);
+        assert_eq!(st.ui().active_layer_id.as_deref(), Some("a"));
+    }
+    r.press(&mut p, row_at(0), PointerButton::Primary, Modifiers::SHIFT);
+    r.settle(&mut p);
+    {
+        let st = r.store.borrow();
+        assert_eq!(fl_doc::layer_picks::picked(st.doc(), st.ui()).len(), 3, "the run from Under up to Top");
+    }
+    // The eye on a picked row hides them all, as one step.
+    r.click(&mut p, button_at(3, 3));
+    {
+        let st = r.store.borrow();
+        for i in 0..3 {
+            assert_eq!(st.doc()["layers"][i]["visible"], json!(false), "layer {i}");
+        }
+        assert_eq!(st.history_list().0.last().map(|e| e.label.as_str()), Some("Hide 3 layers"));
+    }
+    r.click(&mut p, row_at(3));
+    r.settle(&mut p);
+    let st = r.store.borrow();
+    assert_eq!(fl_doc::layer_picks::picked(st.doc(), st.ui()), vec!["a".to_string()]);
+}
+
+#[test]
+fn a_right_click_or_the_dots_open_the_menu() {
+    let mut r = Rig::new();
+    let mut p = LayersPanel::new(hub());
+    r.settle(&mut p);
+    r.press(&mut p, row_at(0), PointerButton::Secondary, Modifiers::NONE);
+    r.settle(&mut p);
+    assert!(p.menu.is_some(), "a right-click on a row opens its menu");
+    p.menu = None;
+    r.click(&mut p, button_at(0, 0));
+    r.settle(&mut p);
+    assert!(p.menu.is_some(), "the dots open it too");
+}
+
+#[test]
+fn a_quick_right_click_with_press_and_let_go_in_one_frame_keeps_the_menu_open() {
+    let mut r = Rig::new();
+    let mut p = LayersPanel::new(hub());
+    r.settle(&mut p);
+    let at = row_at(0);
+    r.pointer = at;
+    r.frame(&mut p, vec![]);
+    r.frame(&mut p, vec![
+        Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed: true, modifiers: Modifiers::NONE },
+        Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed: false, modifiers: Modifiers::NONE },
+    ]);
+    r.settle(&mut p);
+    assert!(p.menu.is_some());
 }

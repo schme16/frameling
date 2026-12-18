@@ -1,0 +1,103 @@
+//! Several layers picked together (18 Dec): hiding, locking, onion skin, deleting, duplicating, stepping and dragging them all at once, each
+//! as one undo step.
+
+use fl_doc::store::{Store, UiPatch};
+use fl_doc::tl::effects_edit::{Drop, Node};
+use fl_doc::tl::ops::{Behave, Ops};
+use serde_json::{json, Value};
+
+/// Five vector layers, bottom first: e, d, c, b, a.
+fn doc() -> Value {
+    let layer = |id: &str| json!({"id": id, "name": id, "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": [{"id": format!("c{id}"), "drawingId": format!("d{id}"), "start": 0, "length": 4}]});
+    let drawing = |id: &str| json!({"id": format!("d{id}"), "kind": "vector", "shapes": []});
+    let layers: Vec<Value> = ["e", "d", "c", "b", "a"].iter().map(|x| layer(x)).collect();
+    json!({"format": "frameling", "version": 5, "id": "t", "name": "t", "width": 100, "height": 100, "fps": 12, "length": 4, "background": "#ffffff",
+        "layers": layers,
+        "drawings": {"de": drawing("e"), "dd": drawing("d"), "dc": drawing("c"), "db": drawing("b"), "da": drawing("a")},
+        "clips": [], "markers": [], "swatches": []})
+}
+
+fn ids(v: &[&str]) -> Vec<String> {
+    v.iter().map(|x| x.to_string()).collect()
+}
+
+fn order(store: &Store) -> Vec<String> {
+    store.doc()["layers"].as_array().unwrap().iter().map(|l| l["id"].as_str().unwrap().to_string()).collect()
+}
+
+fn store() -> Store {
+    let mut s = Store::new(doc());
+    s.set_ui(UiPatch { active_layer_id: Some(Some("b".into())), layer_picks: Some(ids(&["b", "d"])), ..Default::default() });
+    s
+}
+
+fn flag(store: &Store, id: &str, key: &str) -> bool {
+    store.doc()["layers"].as_array().unwrap().iter().find(|l| l["id"] == id).unwrap()[key].as_bool().unwrap_or(false)
+}
+
+#[test]
+fn hide_lock_and_onion_change_every_picked_layer_in_one_step() {
+    let mut s = store();
+    assert!(Ops::new(&mut s, Behave::default()).set_layers_visible(&ids(&["b", "d"]), false).ok);
+    assert!(!flag(&s, "b", "visible") && !flag(&s, "d", "visible") && flag(&s, "c", "visible"));
+    assert_eq!(s.undo_label(), Some("Hide 2 layers"));
+    s.undo();
+    assert!(flag(&s, "b", "visible") && flag(&s, "d", "visible"));
+    assert!(Ops::new(&mut s, Behave::default()).set_layers_locked(&ids(&["b", "d"]), true).ok);
+    assert!(flag(&s, "b", "locked") && flag(&s, "d", "locked") && !flag(&s, "c", "locked"));
+    assert!(Ops::new(&mut s, Behave::default()).set_layers_onion(&ids(&["b", "d"]), false).ok);
+    assert_eq!(s.undo_label(), Some("Leave 2 layers out of onion skin"));
+}
+
+#[test]
+fn deleting_takes_them_all_and_undo_brings_them_back() {
+    let mut s = store();
+    assert!(Ops::new(&mut s, Behave::default()).delete_layers(&ids(&["d", "b"])).ok);
+    assert_eq!(order(&s), ids(&["e", "c", "a"]));
+    assert_eq!(s.ui().active_layer_id.as_deref(), Some("a"), "the one above, as deleting one layer does");
+    assert!(s.ui().layer_picks.is_empty());
+    assert_eq!(s.undo_label(), Some("Delete 2 layers"));
+    s.undo();
+    assert_eq!(order(&s), ids(&["e", "d", "c", "b", "a"]));
+    // Every layer picked: the last one stays.
+    assert!(Ops::new(&mut s, Behave::default()).delete_layers(&ids(&["e", "d", "c", "b", "a"])).ok);
+    assert_eq!(order(&s).len(), 1);
+}
+
+#[test]
+fn duplicating_copies_each_above_its_original_and_picks_the_copies() {
+    let mut s = store();
+    assert!(Ops::new(&mut s, Behave::default()).duplicate_layers(&ids(&["d", "b"])).ok);
+    let o = order(&s);
+    assert_eq!(o.len(), 7);
+    assert_eq!(s.undo_label(), Some("Duplicate 2 layers"));
+    let picks = s.ui().layer_picks.clone();
+    assert_eq!(picks.len(), 2);
+    let at = |id: &str| o.iter().position(|x| x == id).unwrap();
+    // Each copy sits just above its original, and the one drawn on is the copy of the one that was.
+    assert!(picks.iter().any(|p| at(p) == at("d") + 1));
+    assert!(picks.iter().any(|p| at(p) == at("b") + 1));
+    assert_eq!(at(s.ui().active_layer_id.as_deref().unwrap()), at("b") + 1);
+}
+
+#[test]
+fn stepping_moves_them_together_and_stops_at_the_top() {
+    let mut s = store();
+    assert!(Ops::new(&mut s, Behave::default()).step_layers(&ids(&["d", "b"]), true).ok);
+    assert_eq!(order(&s), ids(&["e", "c", "d", "a", "b"]));
+    assert_eq!(s.undo_label(), Some("Move 2 layers up"));
+    // b is at the top now, so neither moves.
+    assert!(!Ops::new(&mut s, Behave::default()).step_layers(&ids(&["d", "b"]), true).ok);
+    assert_eq!(order(&s), ids(&["e", "c", "d", "a", "b"]));
+}
+
+#[test]
+fn dragging_lands_them_together_in_their_order() {
+    let mut s = store();
+    assert!(Ops::new(&mut s, Behave::default()).move_layers(&ids(&["d", "b"]), &Node::Layer("e".into()), Drop::Below));
+    assert_eq!(order(&s), ids(&["d", "b", "e", "c", "a"]));
+    s.undo();
+    assert_eq!(order(&s), ids(&["e", "d", "c", "b", "a"]));
+    // Dropping on one of themselves does nothing.
+    assert!(!Ops::new(&mut s, Behave::default()).move_layers(&ids(&["d", "b"]), &Node::Layer("d".into()), Drop::Above));
+}

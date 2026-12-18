@@ -400,22 +400,22 @@ pub fn register(table: &mut CommandTable, store: &Sto, panel: &Pan, hubp: &Rc<Hu
     }
     {
         let rs = run_say.clone();
-        add("layers.delete", Handler::new(move || rs(Box::new(|o| o.delete_layer(None)))).enabled(on(store, |s| fl_doc::doc::layers(s.doc()).len() > 1)));
+        add("layers.delete", Handler::new(move || rs(Box::new(|o| o.delete_picked()))).enabled(on(store, |s| fl_doc::doc::layers(s.doc()).len() > 1)));
         let rs = run_say.clone();
-        add("layers.duplicate", Handler::new(move || rs(Box::new(|o| o.duplicate_layer(None)))));
+        add("layers.duplicate", Handler::new(move || rs(Box::new(|o| o.duplicate_picked()))));
         for (id, moving) in [("layers.copyToArtboard", false), ("layers.moveToArtboard", true)] {
             let (st, hub, st2) = (store.clone(), hubp.clone(), store.clone());
             add(id, Handler::new(move || super::to_board::send(&st, &hub, moving))
                 .enabled(move || st2.try_borrow().map(|s| super::to_board::can(s.doc(), s.ui().active_layer_id.as_deref())).unwrap_or(true)));
         }
         let rs = run_say.clone();
-        add("layers.up", Handler::new(move || rs(Box::new(|o| o.step_layer(true, None)))));
+        add("layers.up", Handler::new(move || rs(Box::new(|o| o.step_picked(true)))));
         let rs = run_say.clone();
-        add("layers.down", Handler::new(move || rs(Box::new(|o| o.step_layer(false, None)))));
+        add("layers.down", Handler::new(move || rs(Box::new(|o| o.step_picked(false)))));
         let rs = run_say.clone();
-        add("layers.toggleVisible", Handler::new(move || rs(Box::new(|o| o.toggle_layer_visible(None)))).checked(on(store, |s| active(s).is_some_and(|l| has(l, "visible")))));
+        add("layers.toggleVisible", Handler::new(move || rs(Box::new(|o| o.toggle_picked_visible()))).checked(on(store, |s| active(s).is_some_and(|l| has(l, "visible")))));
         let rs = run_say.clone();
-        add("layers.toggleLocked", Handler::new(move || rs(Box::new(|o| o.toggle_layer_locked(None)))).checked(on(store, |s| active(s).is_some_and(|l| has(l, "locked")))));
+        add("layers.toggleLocked", Handler::new(move || rs(Box::new(|o| o.toggle_picked_locked()))).checked(on(store, |s| active(s).is_some_and(|l| has(l, "locked")))));
         let rs = run_say.clone();
         add("layers.toggleReference", Handler::new(move || rs(Box::new(|o| o.toggle_layer_reference(None)))).checked(on(store, |s| active(s).is_some_and(|l| has(l, "reference")))));
         let rs = run_say.clone();
@@ -559,11 +559,56 @@ pub fn register(table: &mut CommandTable, store: &Sto, panel: &Pan, hubp: &Rc<Hu
         let (st, hub) = (store.clone(), hubp.clone());
         add("layers.newFolder", Handler::new(move || {
             let Ok(mut s) = st.try_borrow_mut() else { return };
-            if let Some(id) = active(&s).map(|l| id_of(l).to_string()) {
-                hub.run(&mut s, |ops| ops.make_folder(&[id]));
+            let picked = fl_doc::layer_picks::picked(s.doc(), s.ui());
+            if !picked.is_empty() {
+                hub.run(&mut s, |ops| ops.make_folder(&picked));
             }
         })
         .enabled(on(store, |s| active(s).is_some())));
+        // Merging: Merge down takes the layer you draw on into the one below (or merges the picked layers, when several are), and Merge picked
+        // layers merges the picked ones. Each says what it did, or why it can't.
+        for (id, down) in [("layers.mergeDown", true), ("layers.merge", false)] {
+            let (st, hub) = (store.clone(), hubp.clone());
+            add(id, Handler::new(move || {
+                let Ok(mut s) = st.try_borrow_mut() else { return };
+                let picked = fl_doc::layer_picks::picked(s.doc(), s.ui());
+                let (ids, down) = if picked.len() > 1 {
+                    (picked, false)
+                } else {
+                    let Some(top) = active(&s).map(|l| id_of(l).to_string()) else { return };
+                    match crate::app::layers::merge::below(s.doc(), &top) {
+                        Some(under) if down => (vec![under, top], true),
+                        _ => {
+                            hub.say(if down { "There is no layer below this one to merge into." } else { "Pick two or more layers first: Ctrl or Shift and a click in the layer list." });
+                            return;
+                        }
+                    }
+                };
+                match crate::app::layers::merge::plan(s.doc(), &ids, down) {
+                    Ok(p) => {
+                        let label = if down { "Merge down".to_string() } else { format!("Merge {} layers", p.layers.len()) };
+                        if crate::app::layers::merge::merge(&mut s, &p, &label).is_some() {
+                            hub.say(&crate::app::layers::merge::done_words(&p));
+                        }
+                    }
+                    Err(why) => hub.say(&why),
+                }
+            })
+            .enabled(on(store, move |s| {
+                if fl_doc::layer_picks::several(s.doc(), s.ui()) {
+                    return true;
+                }
+                down && active(s).is_some_and(|l| crate::app::layers::merge::below(s.doc(), id_of(l)).is_some())
+            })));
+        }
+        let st = store.clone();
+        add("layers.pickAll", Handler::new(move || {
+            let Ok(mut s) = st.try_borrow_mut() else { return };
+            let all: Vec<String> = fl_doc::doc::layers(s.doc()).iter().map(|l| id_of(l).to_string()).collect();
+            if all.len() > 1 {
+                s.set_ui(fl_doc::store::UiPatch { layer_picks: Some(all), ..Default::default() });
+            }
+        }));
         let (st, hub) = (store.clone(), hubp.clone());
         add("layers.ungroupFolder", Handler::new(move || {
             let Ok(mut s) = st.try_borrow_mut() else { return };

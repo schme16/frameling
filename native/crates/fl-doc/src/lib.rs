@@ -41,6 +41,7 @@ pub mod gradient;
 pub mod jv;
 pub mod lost;
 pub mod layer_kinds;
+pub mod layer_picks;
 pub mod motion_path;
 pub mod pose;
 pub mod repeats;

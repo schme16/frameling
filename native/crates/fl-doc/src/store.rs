@@ -96,6 +96,9 @@ pub struct UiState {
     pub pan_y: f64,
     pub file_path: Option<String>,
     pub dirty: bool,
+    /// Layers picked together with the active one (Ctrl or Shift and a click in the layer list). Counts only while it holds the active
+    /// layer, so a layer picked any other way leaves just that one picked (`layer_picks::picked`).
+    pub layer_picks: Vec<String>,
 }
 
 /// `DEFAULT_BRUSH` from `src/core/doc.ts`.
@@ -125,6 +128,7 @@ pub fn initial_ui(doc: &Value) -> UiState {
         pan_y: 0.0,
         file_path: None,
         dirty: false,
+        layer_picks: Vec::new(),
     }
 }
 
@@ -141,6 +145,7 @@ pub struct UiPatch {
     pub pan_y: Option<f64>,
     pub file_path: Option<Option<String>>,
     pub dirty: Option<bool>,
+    pub layer_picks: Option<Vec<String>>,
 }
 
 impl UiPatch {
@@ -155,6 +160,7 @@ impl UiPatch {
         if let Some(v) = self.pan_y { ui.pan_y = v }
         if let Some(v) = &self.file_path { ui.file_path = v.clone() }
         if let Some(v) = self.dirty { ui.dirty = v }
+        if let Some(v) = &self.layer_picks { ui.layer_picks = v.clone() }
     }
 }
 
