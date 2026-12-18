@@ -199,6 +199,14 @@ fn minimal_document_and_manifest() {
 }
 
 #[test]
+fn the_trim_choice_in_saved_export_settings_is_kept_and_older_settings_read_without_it() {
+    let v: serde_json::Value = serde_json::from_str(r#"{"last":{"settings":{"format":"gif","trim":true}},"ways":[{"id":"w","name":"Old","settings":{"format":"png","scale":2}}]}"#).unwrap();
+    let got = crate::load::read::read_exports(Some(&v)).unwrap();
+    assert_eq!(got["last"]["settings"]["trim"], true);
+    assert!(got["ways"][0]["settings"].get("trim").is_none(), "an older way has no trim, which means off");
+}
+
+#[test]
 fn constants() {
     assert_eq!(NEWEST_FORMAT_VERSION, PACKED_POINTS_FORMAT_VERSION);
     assert_eq!(LAYER_LABELS.len(), 8);

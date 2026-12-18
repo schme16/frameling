@@ -416,7 +416,7 @@ impl Export {
                     let made = match many.map(|m| (m.0, m.1)) {
                         Some((Items::Layers, Mode::Joined)) => fl_export::layer_export::layers_together(&layers()),
                         Some((Items::Layers, _)) => fl_export::layer_export::each_layer(&layers()).and_then(in_one),
-                        Some((_, Mode::Atlas)) => fl_export::artboard_atlas::atlas_files(&fl_export::artboard_atlas::AtlasJob { root: &snap.doc, ids: &ids, blobs: &snap.blobs, scale: st2.scale, transparent: st2.transparent, sheet: &st2.sheet, name: fl_export::plan::typed_name(&st2), cancel: &c2, progress: &report, threads })
+                        Some((_, Mode::Atlas)) => fl_export::artboard_atlas::atlas_files(&fl_export::artboard_atlas::AtlasJob { root: &snap.doc, ids: &ids, blobs: &snap.blobs, scale: st2.scale, transparent: st2.transparent, sheet: &st2.sheet, trim: st2.trims(), name: fl_export::plan::typed_name(&st2), cancel: &c2, progress: &report, threads })
                             .map(|(files, main)| Made { output: Output::Files { folder: String::new(), files, main }, notes: vec![] }),
                         Some((_, Mode::Each)) => {
                             let of = |id: &str, _len: usize| frames.get(id).copied().unwrap_or(0);

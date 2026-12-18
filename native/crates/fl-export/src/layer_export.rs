@@ -297,6 +297,19 @@ mod tests {
     }
 
     #[test]
+    fn trimmed_layers_are_each_cut_to_their_own_art() {
+        let (d, blobs, cancel) = (doc(), Blobs::default(), AtomicBool::new(false));
+        let l = ids(&["a", "b"]);
+        let size = |s: &ExportSettings| {
+            let (files, _) = each_layer(&job(&d, &l, &blobs, s, &cancel)).unwrap();
+            files.iter().map(|f| crate::pngio::decode_png(&f.1).map(|i| (i.width, i.height)).unwrap()).collect::<Vec<_>>()
+        };
+        assert_eq!(size(&st("png")), [(20, 20), (20, 20)]);
+        // Each box is 10 wide and 20 tall, at the left for the body and the right for the arm.
+        assert_eq!(size(&ExportSettings { trim: true, ..st("png") }), [(10, 20), (10, 20)]);
+    }
+
+    #[test]
     fn a_sheet_has_a_sprite_for_each_layer_under_its_name() {
         let (d, blobs, cancel) = (doc(), Blobs::default(), AtomicBool::new(false));
         let mut s = st("sheet");

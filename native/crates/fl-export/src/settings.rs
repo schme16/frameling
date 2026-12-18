@@ -242,6 +242,19 @@ pub struct ExportSettings {
     /// The name typed for the export (missing = the drawing's own name).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// "Trim to what's visible": each picture is cut to the smallest box around its visible pixels, and an animation to one box that fits
+    /// every frame (missing = no).
+    #[serde(skip_serializing_if = "is_false")]
+    pub trim: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+/// The formats that write pictures, so can leave their empty edges out.
+pub fn can_trim(format: &str) -> bool {
+    matches!(format, "png" | "jpeg" | "webp" | "pngseq" | "gif" | "apng" | "sheet" | "mp4" | "webm" | "prores")
 }
 
 /// What an export is made of.
@@ -268,6 +281,17 @@ impl ExportSettings {
 
     pub fn pick_ids(&mut self, ids: Option<Vec<String>>) {
         self.item_ids = ids.map(|l| l.join(","));
+    }
+
+    /// Whether this export leaves out the empty edges: the one option, which a sprite sheet's own older "trim" tick also counts as.
+    pub fn trims(&self) -> bool {
+        can_trim(&self.format) && (self.trim || (self.format == "sheet" && self.sheet.trim))
+    }
+
+    /// Turns "Trim to what's visible" on or off, for the sheet's older tick as well, so the two never disagree.
+    pub fn set_trim(&mut self, on: bool) {
+        self.trim = on;
+        self.sheet.trim = on;
     }
 
     /// Back to the drawing's frames, under the drawing's own name.
@@ -324,6 +348,7 @@ impl Default for ExportSettings {
             items_as: None,
             item_ids: None,
             name: None,
+            trim: false,
         }
     }
 }

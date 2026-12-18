@@ -204,6 +204,8 @@ pub fn settings_for(c: &Cmd, doc: &Value) -> Result<ExportSettings, String> {
     if c.packed {
         sheet.layout = fl_export::settings::Layout::Packed;
     }
+    // --trim is "Trim to what's visible" for every format that writes pictures, not only a sheet.
+    s.trim = c.trim;
     Ok(s)
 }
 
