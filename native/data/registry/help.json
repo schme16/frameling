@@ -4933,6 +4933,25 @@
   "order": 2
  },
  {
+  "id": "export-trim",
+  "title": "Trim to what's visible",
+  "summary": "Leave the empty see-through edges out of your pictures, sheets and animations, so they are only as big as the art.",
+  "section": "Exporting",
+  "keywords": [
+   "trim",
+   "crop to content",
+   "crop",
+   "autocrop",
+   "empty edges",
+   "transparent edges",
+   "smaller picture",
+   "tight box",
+   "sprite offset"
+  ],
+  "media": "export-trim.png",
+  "order": 2.5
+ },
+ {
   "id": "export-ways",
   "title": "Saved ways out",
   "summary": "Keep a few named sets of Export choices in the drawing (the sprite sheet, the web video) and send it out the same way again.",

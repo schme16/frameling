@@ -37,4 +37,5 @@ pub mod tileset;
 pub mod timelapse;
 pub mod trim_native;
 pub mod video;
+pub mod visible;
 pub mod ways;

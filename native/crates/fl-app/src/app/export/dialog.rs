@@ -646,9 +646,6 @@ fn sheet_layout(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
         ui::gap(ui, 12.0);
     }
     if !layers && !boards && separate && d.st.sheet.separate_files {
-        if let Some(v) = check(ui, cx, "trim", d.st.sheet.trim, "Trim empty space around each sprite", true, "", w) {
-            d.st.sheet.trim = v;
-        }
         return;
     }
     heading(ui, cx, "Sheet", w);
@@ -681,15 +678,26 @@ fn sheet_layout(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
         d.st.sheet.extrude = v;
     }
     ui::gap(ui, 6.0);
-    if let Some(v) = check(ui, cx, "trim", d.st.sheet.trim, "Trim empty space around each frame", true, "", w) {
-        d.st.sheet.trim = v;
-    }
     pot_check(ui, cx, d, w);
     if !separate {
         if let Some(v) = check(ui, cx, "dedupe", d.st.sheet.dedupe, "Store repeated frames once", true, "", w) {
             d.st.sheet.dedupe = v;
         }
     }
+}
+
+/// "Trim to what's visible": the one place the empty edges are left out, for every format that writes pictures.
+fn trim_option(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
+    heading(ui, cx, "Empty edges", w);
+    if let Some(v) = check(ui, cx, "trim", d.st.trims(), "Trim to what's visible", true, "", w) {
+        d.st.set_trim(v);
+    }
+    let words = match d.st.format.as_str() {
+        "sheet" => "Each sprite is cut down to what's drawn, and the files say where it sat, so it still lines up in your game.",
+        "gif" | "apng" | "webp" | "mp4" | "webm" | "prores" => "Every frame is cut to one box that fits them all, so nothing jumps. The picture can come out smaller than the drawing.",
+        _ => "Each picture is cut down to the smallest box around what's drawn. It can come out smaller than the drawing.",
+    };
+    note(ui, cx, words, w);
 }
 
 fn options(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
@@ -724,6 +732,10 @@ fn options(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
         d.st.transparent = v;
     }
     ui::gap(ui, SECTION_GAP);
+    if fl_export::settings::can_trim(&id) {
+        trim_option(ui, cx, d, w);
+        ui::gap(ui, SECTION_GAP);
+    }
     // A PDF or Illustrator file says what it keeps in a box of its own, so what carries over is then only the warnings.
     let own = super::third::layered_note(ui, cx, d, w);
     let warnings = if own { fl_export::carries::carry_lines(&d.doc, d.features(), &id) } else { Vec::new() };

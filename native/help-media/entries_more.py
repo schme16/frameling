@@ -32,6 +32,8 @@ ENTRIES = [
     P("exporting", run=["file.export"]),
     P("export-ways", run=["file.export"]),
     P("export-items", doc="puppet", run=["file.exportLayers"]),
+    # The window with the option ticked: the MP4 page, scrolled to nothing (everything fits in the tall window).
+    C("export-trim", [("wait", 1.0), ("abs", (686, 973)), ("wait", 0.8), ("move_abs", (1150, 1300), 0.3), ("wait", 0.6)], run=["file.export"], still=True, size=(1280, 1500), crop=[190, 300, 900, 900]),
     P("export-video", run=["file.export"]),
     P("export-sheet", run=["file.export"]),
     P("export-unity", run=["file.export"]),

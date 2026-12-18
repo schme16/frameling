@@ -8,7 +8,7 @@ use crate::plan::{file_safe, sheet_name, MAX_SHEET_SIDE};
 use crate::pngio::encode_png;
 use crate::run::{draw_frames, is_crisp, Progress, RunCtx, Stop};
 use crate::settings::{Content, ExportSettings, RangeKind, SheetSettings};
-use crate::sheet::{build_atlas, build_cells, compose_sheet, layout_cells, layout_packed, playing, Animation, AtlasInput, Cell, GridOpts};
+use crate::sheet::{build_atlas, build_cells_boxed, compose_sheet, layout_cells, layout_packed, playing, Animation, AtlasInput, Cell, GridOpts, Rect};
 use fl_doc::boards::{artboard_doc, export_name_of};
 use fl_doc::jv::{f_or, list, s_or_empty};
 use fl_format::load::Blobs;
@@ -24,6 +24,8 @@ pub struct ArtboardFrames {
     pub clips: Vec<Value>,
     /// How fast this artboard plays (None = `PackOptions::fps`).
     pub fps: Option<f64>,
+    /// The box to cut each frame to when trimming, worked out from the art alone (None = from the frame's own see-through edges).
+    pub boxes: Option<Vec<Rect>>,
 }
 
 pub struct PackOptions {
@@ -82,7 +84,7 @@ pub fn pack_artboard_atlas(sets: &[ArtboardFrames], o: &PackOptions) -> Result<P
     for set in sets {
         let first = cell_of_frame.len();
         let rate = set.fps.unwrap_or(o.fps);
-        let own = build_cells(&set.frames, trim, true, &HashSet::new());
+        let own = build_cells_boxed(&set.frames, set.boxes.as_deref(), trim, true, &HashSet::new());
         let base = cells.len();
         let many = own.cells.len() > 1;
         for (i, c) in own.cells.into_iter().enumerate() {
@@ -141,7 +143,7 @@ pub fn engine_files(sets: &[ArtboardFrames], markers: &[Vec<Value>], o: &EngineO
         let (first, base, n) = (cell_of_frame.len(), cells.len(), set.frames.len());
         let rate = set.fps.unwrap_or(o.fps);
         let cuts: HashSet<i64> = set.clips.iter().flat_map(|c| { let (a, b) = (f_or(c, "start", 0.0), f_or(c, "end", 0.0)); [a.min(b) as i64, a.max(b) as i64 + 1] }).collect();
-        let own = build_cells(&set.frames, trim, sheet.dedupe && !separate, &cuts);
+        let own = build_cells_boxed(&set.frames, set.boxes.as_deref(), trim, sheet.dedupe && !separate, &cuts);
         cell_fps.extend(own.cells.iter().map(|_| rate));
         cells.extend(own.cells);
         cell_of_frame.extend(own.cell_of_frame.iter().map(|c| base + c));
@@ -169,7 +171,7 @@ pub fn engine_files(sets: &[ArtboardFrames], markers: &[Vec<Value>], o: &EngineO
     }
     let doc = json!({"name": o.title, "fps": o.fps});
     let frames = cell_of_frame.len();
-    let job = SheetJob { doc: &doc, sheet: &sheet, frames: Vec::new(), range: (0, frames.saturating_sub(1)), whole: true, clip_id: None, scale: o.scale, name: o.base, typed_name: true, max_side: o.max_side, pixel_art: o.pixel_art, native_bounce: false, slices: &[] };
+    let job = SheetJob { doc: &doc, sheet: &sheet, frames: Vec::new(), range: (0, frames.saturating_sub(1)), whole: true, clip_id: None, scale: o.scale, name: o.base, typed_name: true, max_side: o.max_side, pixel_art: o.pixel_art, native_bounce: false, boxes: None, slices: &[] };
     let out = write_sheet(&job, Ready { cells, cell_of_frame, animations, names, cell_fps: Some(cell_fps), godot_files: separate.then_some(files), too_big: too_big(o.max_side) }).map_err(|e| e.to_string())?;
     Ok((out.files, out.main))
 }
@@ -191,6 +193,8 @@ pub struct AtlasJob<'a> {
     pub scale: f64,
     pub transparent: bool,
     pub sheet: &'a SheetSettings,
+    /// "Trim to what's visible" is on.
+    pub trim: bool,
     /// The name typed for the export, or None for the drawing's own.
     pub name: Option<String>,
     pub cancel: &'a AtomicBool,
@@ -207,6 +211,9 @@ pub fn frames_in(root: &Value, ids: &[String]) -> usize {
 /// show afterwards.
 pub fn atlas_files(job: &AtlasJob) -> Result<(Vec<(String, Vec<u8>)>, String), Stop> {
     let total = frames_in(job.root, job.ids);
+    // Trimming asked for here or by the sheet's own tick: each frame is cut to its art, and the files say where it sat.
+    let boxes = job.trim || job.sheet.trim;
+    let sheet = SheetSettings { trim: boxes, ..job.sheet.clone() };
     let (mut sets, mut markers) = (Vec::new(), Vec::new());
     let mut pixel_art = !job.ids.is_empty();
     let mut done = 0usize;
@@ -214,11 +221,12 @@ pub fn atlas_files(job: &AtlasJob) -> Result<(Vec<(String, Vec<u8>)>, String), S
         let doc = artboard_doc(job.root, id);
         let name = export_name_of(job.root, id);
         // "sheet", so every frame is drawn: a format that makes one picture would only give the first.
-        let st = ExportSettings { format: "sheet".into(), range: RangeKind::All, scale: job.scale, transparent: job.transparent, ..Default::default() };
+        let st = ExportSettings { format: "sheet".into(), range: RangeKind::All, scale: job.scale, transparent: job.transparent, trim: boxes, ..Default::default() };
         let base = done;
         let report = |p: Progress| (job.progress)(Progress { done: base + p.done, total, label: format!("Drawing {name}, frame {} of {}", p.done + 1, p.total) });
         let (_, frames) = draw_frames(&RunCtx { doc: &doc, blobs: job.blobs, settings: &st, current_frame: 0, cancel: job.cancel, progress: &report, threads: job.threads })?;
         done += frames.len();
+        let art: Vec<Rect> = frames.iter().map(|f| f.art.unwrap_or(crate::visible::CORNER)).collect();
         pixel_art &= is_crisp(&doc);
         markers.push(list(&doc, "markers").to_vec());
         sets.push(ArtboardFrames {
@@ -226,16 +234,17 @@ pub fn atlas_files(job: &AtlasJob) -> Result<(Vec<(String, Vec<u8>)>, String), S
             frames: frames.into_iter().map(|f| Image { width: f.width, height: f.height, rgba: f.rgba }).collect(),
             clips: list(&doc, "clips").to_vec(),
             fps: Some(f_or(&doc, "fps", 12.0)),
+            boxes: boxes.then_some(art),
         });
     }
     (job.progress)(Progress { done: total, total, label: "Packing the sheet".into() });
     let title = s_or_empty(job.root, "name");
-    let base = atlas_name(title, job.name.clone(), job.sheet);
-    if job.sheet.engine_id() != "json" {
-        let o = EngineOptions { sheet: job.sheet, base: &base, title, fps: f_or(job.root, "fps", 12.0), scale: job.scale, max_side: MAX_SHEET_SIDE, pixel_art };
+    let base = atlas_name(title, job.name.clone(), &sheet);
+    if sheet.engine_id() != "json" {
+        let o = EngineOptions { sheet: &sheet, base: &base, title, fps: f_or(job.root, "fps", 12.0), scale: job.scale, max_side: MAX_SHEET_SIDE, pixel_art };
         return engine_files(&sets, &markers, &o).map_err(Stop::Problem);
     }
-    let o = PackOptions { fps: f_or(job.root, "fps", 12.0), scale: job.scale, trim: None, padding: None, pot: job.sheet.pot, max_side: MAX_SHEET_SIDE, image: format!("{base}.png") };
+    let o = PackOptions { fps: f_or(job.root, "fps", 12.0), scale: job.scale, trim: None, padding: None, pot: sheet.pot, max_side: MAX_SHEET_SIDE, image: format!("{base}.png") };
     let packed = pack_artboard_atlas(&sets, &o).map_err(Stop::Problem)?;
     let json = serde_json::to_string_pretty(&packed.json).map_err(|e| Stop::Problem(e.to_string()))?;
     Ok((vec![(format!("{base}.png"), encode_png(&packed.image)?), (format!("{base}.json"), json.into_bytes())], format!("{base}.png")))
@@ -249,14 +258,24 @@ mod tests {
         Image { width: w, height: h, rgba: c.repeat((w * h) as usize) }
     }
 
+    #[test]
+    fn packed_artboards_say_where_a_cut_frame_sat_when_the_boxes_are_given() {
+        let set = ArtboardFrames { name: "coin".into(), frames: vec![solid(30, 20, [255, 0, 0, 255])], clips: vec![], fps: Some(12.0), boxes: Some(vec![Rect { x: 7, y: 3, w: 10, h: 12 }]) };
+        let o = PackOptions { fps: 12.0, scale: 1.0, trim: None, padding: None, pot: false, max_side: 4096, image: "a.png".into() };
+        let packed = pack_artboard_atlas(&[set], &o).unwrap();
+        let f = packed.json["frames"].as_object().map(|m| m.values().next().unwrap().clone()).unwrap_or_else(|| packed.json["frames"][0].clone());
+        assert_eq!(f["spriteSourceSize"], json!({"x": 7, "y": 3, "w": 10, "h": 12}), "{}", packed.json);
+        assert_eq!(f["sourceSize"], json!({"w": 30, "h": 20}));
+    }
+
     /// Two still sprites and one with a clip, all different sizes, the last at its own speed.
     fn cast() -> Vec<ArtboardFrames> {
-        let one = |name: &str, w, c| ArtboardFrames { name: name.into(), frames: vec![solid(w, 16, c)], clips: vec![], fps: Some(12.0) };
+        let one = |name: &str, w, c| ArtboardFrames { name: name.into(), frames: vec![solid(w, 16, c)], clips: vec![], fps: Some(12.0), boxes: None };
         let hero = (0..4).map(|i| solid(24, 32, [i * 50, 0, 200, 255])).collect();
         vec![
             one("toast", 16, [200, 0, 0, 255]),
             one("Ham_Bun", 20, [0, 200, 0, 255]),
-            ArtboardFrames { name: "Hero".into(), frames: hero, clips: vec![json!({"id": "r", "name": "run", "start": 1, "end": 2, "loop": true})], fps: Some(8.0) },
+            ArtboardFrames { name: "Hero".into(), frames: hero, clips: vec![json!({"id": "r", "name": "run", "start": 1, "end": 2, "loop": true})], fps: Some(8.0), boxes: None },
         ]
     }
 
@@ -293,7 +312,7 @@ mod tests {
         for engine in ["json", "pixi"] {
             let sheet = SheetSettings { engine: Some(engine.into()), dedupe: false, ..Default::default() };
             let (ids, cancel) = (["a".to_string(), "b".to_string()], AtomicBool::new(false));
-            let job = AtlasJob { root: &root, ids: &ids, blobs: &Blobs::default(), scale: 1.0, transparent: false, sheet: &sheet, name: None, cancel: &cancel, progress: &|_| (), threads: 1 };
+            let job = AtlasJob { root: &root, ids: &ids, blobs: &Blobs::default(), scale: 1.0, transparent: false, sheet: &sheet, trim: false, name: None, cancel: &cancel, progress: &|_| (), threads: 1 };
             let Ok((files, _)) = atlas_files(&job) else { panic!("{engine}: no files") };
             let v: Value = serde_json::from_slice(&files[1].1).unwrap();
             let hero = &v["animations"]["Hero"];

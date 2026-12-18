@@ -180,6 +180,8 @@ pub struct SheetJob<'a> {
     pub native_bounce: bool,
     /// Slices of the sprite, in pixels of the exported picture (`slices::slices_for_export`). They are written next to the frames.
     pub slices: &'a [ExportSlice],
+    /// The box to cut each frame to when the sheet trims, worked out from the art alone (None = from the frame's own see-through edges).
+    pub boxes: Option<Vec<Rect>>,
 }
 
 pub struct SheetFiles {
@@ -215,7 +217,7 @@ pub fn build_sheet_files(job: &SheetJob) -> Result<SheetFiles> {
     }
     // CSS animations show every frame in the same box, so they keep frames whole.
     let trim = sheet.trim && !(engine == "css" && !separate);
-    let Cells { mut cells, cell_of_frame } = build_cells(&job.frames, trim, sheet.dedupe && !separate, &cuts);
+    let Cells { mut cells, cell_of_frame } = build_cells_boxed(&job.frames, job.boxes.as_deref(), trim, sheet.dedupe && !separate, &cuts);
     let slices = job.slices;
     // Slices are measured on whole frames: the first, and each frame where a slice that moves has a key. Those stay whole on the sheet.
     let mut whole_frames: Vec<usize> = if slices.is_empty() { Vec::new() } else { vec![0] };
@@ -487,7 +489,7 @@ mod tests {
         let d = doc();
         let frames = vec![solid(4, 4, [255, 0, 0, 255]), solid(4, 4, [0, 255, 0, 255])];
         let sheet = SheetSettings::default();
-        let out = build_sheet_files(&SheetJob { slices: &[], doc: &d, typed_name: false, sheet: &sheet, frames, range: (0, 1), whole: true, clip_id: None, scale: 1.0, name: "Hero run", max_side: 4096, pixel_art: false, native_bounce: false }).unwrap();
+        let out = build_sheet_files(&SheetJob { slices: &[], doc: &d, typed_name: false, sheet: &sheet, frames, range: (0, 1), whole: true, clip_id: None, scale: 1.0, name: "Hero run", max_side: 4096, pixel_art: false, native_bounce: false, boxes: None }).unwrap();
         assert_eq!(out.files.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["hero-run.png", "hero-run.json"]);
         let atlas: Value = serde_json::from_slice(&out.files[1].1).unwrap();
         assert_eq!(atlas["frames"].as_array().unwrap().len(), 2);

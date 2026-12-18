@@ -115,6 +115,27 @@ fn an_export_runs_on_the_worker_and_leaves_its_file() {
 }
 
 #[test]
+fn trim_to_whats_visible_is_drawn_for_every_format_and_kept_for_next_time() {
+    let mut r = rig("trim");
+    r.open_window();
+    for format in ["png", "jpeg", "webp", "pngseq", "gif", "apng", "mp4", "webm", "prores", "sheet", "svg"] {
+        r.window().st.format = format.into();
+        r.window().st.set_trim(true);
+        r.frame();
+    }
+    r.window().st = ExportSettings { format: "png".into(), range: RangeKind::Frame, transparent: true, ..Default::default() };
+    r.window().st.set_trim(true);
+    let whole = r.window().plan().width;
+    let file = r.dir.join("out").join("kitchen.png");
+    r.export_to(Target::File(file.clone()));
+    r.until("the export to finish", |e| matches!(e.stage, Stage::Idle));
+    let picture = fl_export::pngio::decode_png(&std::fs::read(&file).unwrap()).unwrap();
+    assert!(picture.width <= whole && picture.width >= 1);
+    assert_eq!(r.export.saved.last.as_ref().map(|s| s.trim), Some(true), "kept with the other settings");
+    let _ = std::fs::remove_dir_all(&r.dir);
+}
+
+#[test]
 fn a_sprite_sheet_goes_into_a_folder_with_its_data() {
     let mut r = rig("sheet");
     r.open_window();

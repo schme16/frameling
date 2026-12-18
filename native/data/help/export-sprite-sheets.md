@@ -27,9 +27,9 @@ Pixel art on a sheet for an engine, a web page or JSON always goes out at **real
 ## Sheet options
 
 - **Tidy grid** puts every frame in a slot the same size. **Columns** sets how many per row (Auto makes it roughly square).
-- **Packed tight** fits frames of different sizes together like a jigsaw, for the smallest picture (a *packed atlas*). Best with **Trim** on.
+- **Packed tight** fits frames of different sizes together like a jigsaw, for the smallest picture (a *packed atlas*). Best with trimming on.
 - **Padding** and **Edge bleed** (*extrude*) keep neighbours from bleeding into each other, and seams from showing when sprites are scaled.
-- **Trim empty space:** cuts each frame down to the part you drew. Nothing shifts when it plays.
+- **Trim to what's visible:** cuts each frame down to the part you drew. Nothing shifts when it plays. See [Trim to what's visible](help:export-trim).
 - **Power-of-two size:** rounds the sheet up to 64, 128, 256..., for older engines.
 - **Store repeated frames once:** a frame the same as the one before isn't stored twice.
 

@@ -143,7 +143,7 @@ fn sprite_sheets_have_the_same_files_as_todays() {
         let doc = serde_json::json!({"name": "Kitchen sink", "clips": c["clips"], "markers": c["markers"], "fps": c["fps"]});
         let last = frames.len() - 1;
         let slices: Vec<fl_export::slices::ExportSlice> = c.get("slices").map(|v| serde_json::from_value(v.clone()).unwrap()).unwrap_or_default();
-        let out = build_sheet_files(&SheetJob { slices: &slices, doc: &doc, typed_name: false, sheet: &sheet, frames, range: (0, last), whole: c["whole"].as_bool().unwrap(), clip_id: c["clipId"].as_str(), scale: c["scale"].as_f64().unwrap(), name: "Kitchen sink", max_side: c["maxSide"].as_u64().unwrap() as u32, pixel_art: c["pixelArt"].as_bool().unwrap_or(false), native_bounce: false }).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let out = build_sheet_files(&SheetJob { slices: &slices, doc: &doc, typed_name: false, sheet: &sheet, frames, range: (0, last), whole: c["whole"].as_bool().unwrap(), clip_id: c["clipId"].as_str(), scale: c["scale"].as_f64().unwrap(), name: "Kitchen sink", max_side: c["maxSide"].as_u64().unwrap() as u32, pixel_art: c["pixelArt"].as_bool().unwrap_or(false), native_bounce: false, boxes: None }).unwrap_or_else(|e| panic!("{name}: {e}"));
         let want_names: Vec<&str> = c["files"].as_array().unwrap().iter().map(|f| f.as_str().unwrap()).collect();
         assert_eq!(out.files.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), want_names, "{name}: files");
         assert_eq!(out.main, c["main"].as_str().unwrap(), "{name}: main file");
