@@ -101,6 +101,41 @@ fn the_eye_hides_a_layer_as_one_undo_step_and_the_lock_locks_it() {
 }
 
 #[test]
+fn dragging_down_the_eyes_hides_every_row_passed_as_one_undo_step() {
+    let mut r = Rig::new();
+    let mut p = LayersPanel::new(hub());
+    r.settle(&mut p);
+    // Top, Folder, Inside, Under: press Top's eye, drag down past Under (the folder's eye sits elsewhere, but the row counts), let go.
+    let a = button_at(0, 3);
+    r.pointer = a;
+    r.frame(&mut p, vec![]);
+    r.frame(&mut p, vec![Event::PointerButton { pos: a, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+    for k in 1..=16 {
+        r.pointer = pos2(a.x - 3.0, a.y + k as f32 * 9.0);
+        r.frame(&mut p, vec![]);
+    }
+    let end = r.pointer;
+    r.frame(&mut p, vec![Event::PointerButton { pos: end, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+    r.frame(&mut p, vec![]);
+    {
+        let st = r.store.borrow();
+        let d = st.doc();
+        for i in 0..3 {
+            assert_eq!(d["layers"][i]["visible"], json!(false), "layer {i}");
+        }
+        assert_eq!(d["folders"]["f"]["visible"], json!(false));
+        let (done, _) = st.history_list();
+        assert_eq!(done.last().map(|e| e.label.as_str()), Some("Hide layers"));
+    }
+    r.store.borrow_mut().undo();
+    let st = r.store.borrow();
+    for i in 0..3 {
+        assert_eq!(st.doc()["layers"][i]["visible"], json!(true), "layer {i} after Undo");
+    }
+    assert_eq!(st.doc()["folders"]["f"]["visible"], json!(true));
+}
+
+#[test]
 fn a_row_click_picks_the_layer_and_a_folder_twisty_shuts_the_folder() {
     let mut r = Rig::new();
     let mut p = LayersPanel::new(hub());

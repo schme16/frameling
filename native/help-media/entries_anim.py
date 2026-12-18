@@ -15,6 +15,7 @@ ENTRIES = [
     C("drawings-carry-on", [("wait", 3.0)], doc=W, ws="animate", crop="timeline"),
     P("empty-frame-ghost", doc=W, run=["timeline.emptyFrame", "view.emptyGhost"], ws="animate"),
     P("timeline-layers", doc=W, run=["view.panel.layers"], ws="animate", crop="right"),
+    C("layer-swipe", [("wait", 0.8), ("adrag", (314, 608), (314, 694)), ("wait", 1.0), ("adrag", (314, 692), (314, 606)), ("wait", 1.0), ("adrag", (336, 608), (336, 694)), ("wait", 1.4)], doc=W, run=["layers.addVector", "layers.addVector"], ws="animate", crop="timeline"),
     C("timeline-playing", [("wait", 3.5)], doc=W, run=["timeline.play"], ws="animate", crop="below-menu"),
     P("timeline-play-range", doc=W, run=["timeline.setIn", "timeline.setOut@5"], ws="animate", crop="timeline"),
     P("timeline-clips-markers", doc=W, run=["timeline.addMarker"], ws="animate", crop="timeline"),
