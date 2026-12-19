@@ -156,7 +156,10 @@ impl TimelinePanel {
                 })
             }
             Region::Markers | Region::Clips => return true,
-            Region::Rows => return self.ge_press_rows(store, &doc, g, pt, shift, alt),
+            Region::Rows => {
+                let ctrl = ui.ctx().input(|i| i.modifiers.command);
+                return self.ge_press_rows(store, &doc, g, pt, shift, ctrl, alt);
+            }
         };
         match edit {
             Some(e) => {
@@ -175,7 +178,7 @@ impl TimelinePanel {
         true
     }
 
-    fn ge_press_rows(&mut self, store: &mut Store, doc: &serde_json::Value, g: Geo, pt: Pos2, shift: bool, _alt: bool) -> bool {
+    fn ge_press_rows(&mut self, store: &mut Store, doc: &serde_json::Value, g: Geo, pt: Pos2, shift: bool, ctrl: bool, _alt: bool) -> bool {
         let Some(cache) = self.cache.as_ref() else { return false };
         let y = (pt.y - g.oy) as f64;
         let Some(i) = row_at_y(&cache.layout, y).filter(|_| y >= 0.0 && y <= cache.layout.height) else { return true };
@@ -214,6 +217,26 @@ impl TimelinePanel {
                 self.ge.edit = Some(Edit::Box { x0: pt.x - g.ox, y0: pt.y - g.oy, add: shift });
                 self.ge.ghost = Some(Ghost::Box { x0: pt.x - g.ox, y0: pt.y - g.oy, x1: pt.x - g.ox, y1: pt.y - g.oy });
                 self.drag = Some(Drag::Edit);
+                true
+            }
+            Spot::Cel { cel } if (shift || ctrl) && !is_prop => {
+                // Shift or Ctrl on a drawing picks it too (or lets it go), so a frame can be added to or taken off several at once.
+                // With nothing picked yet, the drawing you were on comes along, as the first of the run.
+                let Some(l) = list(doc, "layers").iter().find(|l| id_of(l) == layer_id) else { return true };
+                let r = super::tracks::cel_ref(&layer_id, id_of(&list(l, "cels")[cel]));
+                if self.tl.keys.is_empty() {
+                    let ui = store.ui();
+                    let here = ui.active_layer_id.as_deref().and_then(|a| list(doc, "layers").iter().find(|l| id_of(l) == a));
+                    if let Some((hl, ci)) = here.and_then(|hl| fl_doc::doc::cel_at(hl, ui.frame).map(|ci| (hl, ci))) {
+                        self.tl.keys.insert(super::tracks::cel_ref(id_of(hl), id_of(&list(hl, "cels")[ci])));
+                    }
+                }
+                if !self.tl.keys.remove(&r) {
+                    self.tl.keys.insert(r);
+                }
+                Self::pick_layer(store, &layer_id, Some(f_at));
+                self.ge.click = None;
+                self.drag = Some(Drag::Scrub);
                 true
             }
             other => {

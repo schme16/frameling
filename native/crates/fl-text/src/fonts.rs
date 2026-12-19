@@ -112,15 +112,6 @@ pub(crate) fn with_ctx<R>(f: impl FnOnce(&mut Ctx) -> R) -> R {
     })
 }
 
-/// The fonts the picker offers from this computer: the common ones that are installed, in the order `COMMON` lists them.
-const COMMON: &[&str] = &[
-    "Arial", "Arial Black", "Helvetica", "Verdana", "Tahoma", "Trebuchet MS", "Segoe UI", "Calibri", "Candara", "Corbel", "Franklin Gothic Medium",
-    "Gill Sans", "Futura", "Avenir", "Avenir Next", "Optima", "Century Gothic", "Lucida Grande", "Ubuntu", "Cantarell", "DejaVu Sans", "Noto Sans",
-    "Liberation Sans", "Open Sans", "Roboto", "Lato", "Montserrat", "Poppins", "Times New Roman", "Georgia", "Garamond", "Palatino Linotype",
-    "Book Antiqua", "Baskerville", "Didot", "Cambria", "Constantia", "DejaVu Serif", "Noto Serif", "Liberation Serif", "Courier New", "Consolas",
-    "Menlo", "Monaco", "DejaVu Sans Mono", "Liberation Mono", "Comic Sans MS", "Impact", "Brush Script MT", "Papyrus", "Chalkboard", "Marker Felt",
-];
-
 const GENERIC: [&str; 6] = ["sans-serif", "serif", "monospace", "cursive", "fantasy", "system-ui"];
 
 /// Whether a family of this name is installed here (not counting the files Frameling ships).
@@ -129,7 +120,11 @@ pub fn installed(family: &str) -> bool {
     if want.is_empty() {
         return false;
     }
-    with_ctx(|c| c.font.collection.family_names().any(|n| n.to_lowercase() == want))
+    with_ctx(|c| {
+        let cl = &mut c.font.collection;
+        // Straight to the family first: going through every name is slow with a few thousand fonts, and the panels ask on every frame.
+        cl.family_by_name(family.trim()).is_some_and(|f| f.name().to_lowercase() == want) || cl.family_names().any(|n| n.to_lowercase() == want)
+    })
 }
 
 /// The PostScript name of the installed font that answers a family, weight and slant, read from its file, or None when no such family is
@@ -160,10 +155,47 @@ pub fn installed_ps_name(family: &str, weight: f64, italic: bool) -> Option<Stri
     })
 }
 
-/// Fonts on this computer, from the list of common ones.
-pub fn system_fonts() -> Vec<String> {
+/// Every font family on this computer, by name, in alphabetical order. Looked up once: a font installed while Frameling is running
+/// shows up the next time it starts.
+///
+/// A family's styles have names of their own too ("Noto Sans Black" is Noto Sans at its heaviest), and the system gives those as well:
+/// thousands of them, each of which would only draw the family's regular style. They are left out, since Weight is what picks those. So are
+/// the old kinds of font file that can't be opened (Type 1), which have a name and nothing behind it.
+pub fn system_fonts() -> &'static [String] {
     static FOUND: OnceLock<Vec<String>> = OnceLock::new();
-    FOUND.get_or_init(|| COMMON.iter().filter(|f| installed(f)).map(|f| f.to_string()).collect()).clone()
+    FOUND.get_or_init(|| {
+        with_ctx(|c| {
+            let names: Vec<String> = c.font.collection.family_names().map(str::to_string).collect();
+            let cl = &mut c.font.collection;
+            // The name a family goes by is looked up first, which is quick; only those that pass have their files asked for.
+            let own: Vec<&str> = names.iter().map(String::as_str).filter(|n| cl.family_id(n).is_some_and(|id| cl.family_name(id) == Some(*n))).collect();
+            offered(own.into_iter().filter(|n| cl.family_by_name(n).is_some()))
+        })
+    })
+}
+
+/// Looks the fonts up on a thread of its own, a moment after the app has started. The system opens every family's files to answer, which
+/// takes most of a second with a few hundred of them: too long to wait for when a font list opens.
+pub fn find_system_fonts_soon() {
+    let _ = std::thread::Builder::new().name("fonts".into()).spawn(|| {
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        system_fonts();
+    });
+}
+
+/// The families worth offering out of all the names the system gives: each once, sorted, without the files Frameling ships (those have
+/// their own place at the top) or the ones a system keeps to itself (".SF NS" on a Mac, "@MS Gothic" for sideways writing on Windows).
+fn offered<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let ours: std::collections::HashSet<String> = FILES.iter().map(|(n, _, _)| n.to_lowercase()).chain(SHIPPED_FONTS.iter().map(|f| f.name.to_lowercase())).collect();
+    let mut seen = std::collections::HashSet::new();
+    let mut out: Vec<(String, String)> = names
+        .map(str::trim)
+        .filter(|n| !n.is_empty() && !n.starts_with(['.', '@']))
+        .map(|n| (n.to_lowercase(), n.to_string()))
+        .filter(|(k, _)| !ours.contains(k) && seen.insert(k.clone()))
+        .collect();
+    out.sort();
+    out.into_iter().map(|(_, n)| n).collect()
 }
 
 /// Is this font here: one Frameling ships, a generic family, or one this computer can draw with?
@@ -172,14 +204,14 @@ pub fn font_is_here(family: &str) -> bool {
     if k.is_empty() || GENERIC.contains(&k.as_str()) || SHIPPED_FONTS.iter().any(|f| f.name.to_lowercase() == k) {
         return true;
     }
-    system_fonts().iter().any(|f| f.to_lowercase() == k) || installed(family)
+    installed(family)
 }
 
 /// The fonts to offer as a replacement: the shipped ones, then those on this computer (plus any in `extra` that are here).
 pub fn replacement_fonts(extra: &[String]) -> (Vec<String>, Vec<String>) {
     let shipped: Vec<String> = SHIPPED_FONTS.iter().map(|f| f.name.to_string()).collect();
-    let mut have: std::collections::HashSet<String> = shipped.iter().cloned().chain(system_fonts()).map(|f| f.to_lowercase()).collect();
-    let mut system = system_fonts();
+    let mut system = system_fonts().to_vec();
+    let mut have: std::collections::HashSet<String> = shipped.iter().chain(&system).map(|f| f.to_lowercase()).collect();
     for f in extra {
         if have.contains(&f.to_lowercase()) || !font_is_here(f) {
             continue;
@@ -212,4 +244,30 @@ pub fn register_font_bytes(bytes: Vec<u8>) {
         c.font.collection.register_fonts(Blob::new(Arc::new(bytes)), None);
     });
     crate::shape::forget_measures();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The report: only a short list of well-known fonts was ever offered, so most of what people had installed was missing.
+    #[test]
+    fn every_font_on_this_computer_is_offered() {
+        // The families themselves, not the names of their styles.
+        let names: Vec<String> = with_ctx(|c| {
+            let all: Vec<String> = c.font.collection.family_names().map(str::to_string).collect();
+            all.into_iter().filter_map(|n| c.font.collection.family_by_name(&n).map(|f| f.name().to_string())).collect()
+        });
+        let (shipped, system) = replacement_fonts(&[]);
+        let have: std::collections::HashSet<String> = shipped.iter().chain(&system).map(|f| f.to_lowercase()).collect();
+        for n in names.iter().filter(|n| !n.starts_with(['.', '@']) && !FILES.iter().any(|(f, _, _)| f == n)) {
+            assert!(have.contains(&n.trim().to_lowercase()), "{n} is installed and not offered");
+        }
+    }
+
+    #[test]
+    fn offered_fonts_are_sorted_once_each_and_leave_the_private_ones_out() {
+        let names = ["Zapf", "arial", "Arial", ".SF NS", "@MS Gothic", " ", "Nunito", "Nunito Variable latin-ext", "Bodoni"];
+        assert_eq!(offered(names.into_iter()), ["arial", "Bodoni", "Zapf"]);
+    }
 }

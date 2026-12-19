@@ -11,7 +11,7 @@ use kurbo::{Affine, BezPath};
 use serde_json::Value;
 
 use crate::anim::{active_animators, glyph_looks, is_animated};
-use crate::layout::{hit_glyphs, layout_text, Rect, TextLayout};
+use crate::layout::{hit_glyphs, layout_text_in, Glyph, Rect, TextLayout};
 use crate::outline::{colour_glyphs_in, text_path};
 use crate::shape::measure;
 use crate::style::TextStyle;
@@ -28,8 +28,9 @@ static CACHE: OnceLock<Mutex<HashMap<String, Arc<Prepared>>>> = OnceLock::new();
 /// The layout of a text shape, kept by everything that changes it (not the shape itself, since posed copies differ).
 pub fn prepared(shape: &Value) -> Arc<Prepared> {
     let on_path = shape.get("onPath").map(|p| p.to_string()).unwrap_or_default();
+    let parts = shape.get("parts").map(|p| p.to_string()).unwrap_or_default();
     let key = format!(
-        "{}\u{0}{}|{}|{}|{}|{}|{}|{}|{}",
+        "{}\u{0}{}|{}|{}|{}|{}|{}|{}|{}|{parts}",
         s(shape, "text").unwrap_or(""),
         s(shape, "font").unwrap_or(""),
         f_or(shape, "size", 48.0),
@@ -45,8 +46,8 @@ pub fn prepared(shape: &Value) -> Arc<Prepared> {
         return p.clone();
     }
     let style = TextStyle::from_value(shape);
-    let spec = style.spec();
-    let layout = layout_text(&style, &|t| measure(t, &spec));
+    let specs = style.specs();
+    let layout = layout_text_in(&style, &|t, st| measure(t, &specs[st]));
     let made = Arc::new(Prepared { style, layout });
     let mut c = cache.lock().unwrap_or_else(|e| e.into_inner());
     if c.len() > 400 {
@@ -96,6 +97,25 @@ struct Run {
     alpha: f64,
     origin: (f64, f64),
     upright: bool,
+    /// The style it is set in (a place in `TextStyle::specs`).
+    style: usize,
+}
+
+/// A straight line's letters as stretches of one style: where each starts, its words and its style. Text without parts is whole lines.
+pub(crate) fn stretches(layout: &TextLayout, plain: bool) -> Vec<(f64, f64, String, usize)> {
+    if plain {
+        return layout.lines.iter().filter(|l| !l.text.is_empty()).map(|l| (l.x, l.y, l.text.clone(), 0)).collect();
+    }
+    let mut out: Vec<(f64, f64, String, usize)> = Vec::new();
+    let mut last: Option<&Glyph> = None;
+    for g in &layout.glyphs {
+        match (last, out.last_mut()) {
+            (Some(l), Some(o)) if l.line == g.line && l.style == g.style => o.2.push_str(&g.ch),
+            _ => out.push((g.x, g.y, g.ch.clone(), g.style)),
+        }
+        last = Some(g);
+    }
+    out
 }
 
 /// The runs of a text shape, in its own space. Animated text needs its frame (`posedFrame`, from the poser).
@@ -112,15 +132,15 @@ fn runs(shape: &Value) -> Vec<Run> {
             // Each letter is turned to follow the curve.
             for g in layout.glyphs.iter().filter(|g| g.letter >= 0) {
                 let m = Affine::translate((g.x, g.y)) * Affine::rotate(g.rot.unwrap_or(0.0));
-                out.push(Run { text: g.ch.clone(), m, alpha: opacity, origin: (g.x, g.y), upright: g.rot.unwrap_or(0.0) == 0.0 });
+                out.push(Run { text: g.ch.clone(), m, alpha: opacity, origin: (g.x, g.y), upright: g.rot.unwrap_or(0.0) == 0.0, style: g.style });
             }
         } else if style.letter_spacing == 0.0 {
-            for l in layout.lines.iter().filter(|l| !l.text.is_empty()) {
-                out.push(Run { text: l.text.clone(), m: Affine::translate((l.x, l.y)), alpha: opacity, origin: (l.x, l.y), upright: true });
+            for (x, y, text, style) in stretches(layout, style.parts.is_empty()) {
+                out.push(Run { text, m: Affine::translate((x, y)), alpha: opacity, origin: (x, y), upright: true, style });
             }
         } else {
             for g in layout.glyphs.iter().filter(|g| g.letter >= 0) {
-                out.push(Run { text: g.ch.clone(), m: Affine::translate((g.x, g.y)), alpha: opacity, origin: (g.x, g.y), upright: true });
+                out.push(Run { text: g.ch.clone(), m: Affine::translate((g.x, g.y)), alpha: opacity, origin: (g.x, g.y), upright: true, style: g.style });
             }
         }
     } else {
@@ -149,7 +169,7 @@ fn runs(shape: &Value) -> Vec<Run> {
                 m *= Affine::translate((-l.cx, -l.cy));
             }
             m *= if turned { Affine::translate((g.x, g.y)) * Affine::rotate(g.rot.unwrap()) } else { Affine::translate((g.x, g.y)) };
-            out.push(Run { text: g.ch.clone(), m, alpha: a.min(1.0), origin: (m.as_coeffs()[4], m.as_coeffs()[5]), upright: look.rotation == 0.0 && !turned });
+            out.push(Run { text: g.ch.clone(), m, alpha: a.min(1.0), origin: (m.as_coeffs()[4], m.as_coeffs()[5]), upright: look.rotation == 0.0 && !turned, style: g.style });
         }
     }
     out
@@ -157,8 +177,8 @@ fn runs(shape: &Value) -> Vec<Run> {
 
 /// `drawText`: the pieces of a text shape in its own space.
 pub fn pieces(shape: &Value) -> Vec<Piece> {
-    let spec = prepared(shape).style.spec();
-    runs(shape).into_iter().map(|r| Piece { path: at(&text_path(&r.text, &spec), r.m), alpha: r.alpha, origin: r.origin, upright: r.upright }).collect()
+    let specs = prepared(shape).style.specs();
+    runs(shape).into_iter().map(|r| Piece { path: at(&text_path(&r.text, &specs[r.style]), r.m), alpha: r.alpha, origin: r.origin, upright: r.upright }).collect()
 }
 
 /// A colour picture of a letter (an emoji) to lay on the text: its pixels, and the matrix that takes them to the text's space.
@@ -173,11 +193,11 @@ pub struct ColourPiece {
 
 /// The colour letters of a text shape (the outlines of `pieces` have none of them: an emoji font holds pictures, not shapes).
 pub fn colour_pieces(shape: &Value) -> Vec<ColourPiece> {
-    let spec = prepared(shape).style.spec();
+    let specs = prepared(shape).style.specs();
     let fg = s(shape, "color").and_then(fl_doc::colour::parse_hex).map(|c| [c[0], c[1], c[2]]).unwrap_or([0, 0, 0]);
     let mut out = Vec::new();
     for r in runs(shape) {
-        for g in colour_glyphs_in(&r.text, &spec, fg).iter() {
+        for g in colour_glyphs_in(&r.text, &specs[r.style], fg).iter() {
             out.push(ColourPiece { rgba: g.rgba.clone(), width: g.width, height: g.height, m: r.m * g.to_run, alpha: r.alpha });
         }
     }
@@ -188,11 +208,22 @@ fn corners(b: &Rect) -> [(f64, f64); 4] {
     [(b.x, b.y), (b.x + b.w, b.y), (b.x, b.y + b.h), (b.x + b.w, b.y + b.h)]
 }
 
+/// The outline round a text's letters, when it has one: how far it reaches outside them (in the text's own units) and its colour.
+pub fn outline_of(shape: &Value) -> Option<(f64, String)> {
+    let w = shape.get("outlineWidth").and_then(Value::as_f64).filter(|w| w.is_finite() && *w > 0.0)?;
+    let c = shape.get("outlineColor").and_then(Value::as_str).unwrap_or("#000000").to_string();
+    Some((w.min(500.0), c))
+}
+
 /// `textBounds`: the text's box on the stage.
 pub fn bounds(shape: &Value) -> Rect {
     let p = prepared(shape);
     let m = text_matrix(shape);
-    let pts = corners(&p.layout.bbox).map(|(x, y)| (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]));
+    let mut b = p.layout.bbox;
+    if let Some((w, _)) = outline_of(shape) {
+        b = Rect { x: b.x - w, y: b.y - w, w: b.w + 2.0 * w, h: b.h + 2.0 * w };
+    }
+    let pts = corners(&b).map(|(x, y)| (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]));
     let x = pts.iter().fold(f64::INFINITY, |a, p| a.min(p.0));
     let y = pts.iter().fold(f64::INFINITY, |a, p| a.min(p.1));
     let x1 = pts.iter().fold(f64::NEG_INFINITY, |a, p| a.max(p.0));
@@ -217,4 +248,22 @@ pub fn hit(shape: &Value, x: f64, y: f64, tol: f64) -> bool {
         return hit_glyphs(&p.layout, lx, ly, t);
     }
     lx >= b.x - t && lx <= b.x + b.w + t && ly >= b.y - t && ly <= b.y + b.h + t
+}
+
+#[cfg(test)]
+mod outline_bounds_tests {
+    use super::*;
+
+    #[test]
+    fn an_outline_widens_the_text_box_by_its_width_each_side() {
+        let plain = serde_json::json!({"type": "text", "text": "Hi", "font": "Nunito", "size": 40, "transform": {"x": 0, "y": 0, "rotation": 0, "scaleX": 1, "scaleY": 1}});
+        let mut lined = plain.clone();
+        lined["outlineWidth"] = serde_json::json!(5);
+        assert_eq!(outline_of(&plain), None);
+        assert_eq!(outline_of(&lined), Some((5.0, "#000000".to_string())));
+        let (a, b) = (bounds(&plain), bounds(&lined));
+        if a.w.is_finite() {
+            assert!((b.w - a.w - 10.0).abs() < 1e-6 && (b.h - a.h - 10.0).abs() < 1e-6 && (a.x - b.x - 5.0).abs() < 1e-6, "{a:?} {b:?}");
+        }
+    }
 }

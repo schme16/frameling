@@ -1,7 +1,7 @@
 When a layer [bends with the bones](help:rig-bend), Frameling guesses how strongly each part follows each bone. Most of the time the guess is fine. When a bend looks wrong (a sleeve that tears at the elbow, a tail that bends too early), paint it right.
 
 1. Pick the bending layer, then **Rigging > Paint how much it bends**.
-2. Pick the **bone** in Tool options, or **Ctrl+click** it on the canvas.
+2. Pick the **bone** in **More** at the end of the tool bar, or **Ctrl+click** it on the canvas.
 3. Paint. The colours show that bone's pull: **red** follows it fully, **blue** doesn't follow it at all, green and yellow are in between.
 
 **The brush:**

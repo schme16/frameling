@@ -11,4 +11,4 @@ In the [Pixel workspace](help:pixel-workspace), a slim bar runs across the top o
 - **Grid** shows the lines between pixels when you zoom in.
 - On a layer [locked to the palette](help:palette-lock), the bar says which palette colour you're painting with: **Colour 5/16** is the fifth of sixteen. A colour that isn't in the palette shows the one it will snap to.
 
-The sliders button at the end opens the Tool options panel, with everything else the tool can do.
+The **More** button at the end of the bar opens everything else the tool can do. When the window is narrow, the options at the end of the bar move into it, so nothing is cut off.

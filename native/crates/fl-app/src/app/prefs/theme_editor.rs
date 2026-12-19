@@ -157,7 +157,7 @@ fn start_dir() -> std::path::PathBuf {
 pub fn import_file(themes: &Themes, p: &mut Prefs) -> Option<(String, bool)> {
     let picked = match automation() {
         Some(d) => std::fs::read_to_string(d.join("import-theme.txt")).ok().map(|s| std::path::PathBuf::from(s.trim())),
-        None => rfd::FileDialog::new().set_title("Import a theme file").set_directory(start_dir()).add_filter("Frameling themes", &["json"]).pick_file(),
+        None => crate::app::files::picker::Picker::new().set_title("Import a theme file").set_directory(start_dir()).add_filter("Frameling themes", &["json"]).pick_file(),
     }?;
     if std::fs::metadata(&picked).map(|m| m.len() as usize > model::MAX_FILE_BYTES * 4).unwrap_or(false) {
         return Some(("That file is too big to be a theme.".into(), false));
@@ -180,7 +180,7 @@ fn export_file(t: &Made) -> Option<(String, bool)> {
     let name = theme_file_name(t);
     let target = match automation() {
         Some(d) => Some(d.join(&name)),
-        None => rfd::FileDialog::new().set_title("Save this theme to share").set_directory(start_dir()).set_file_name(&name).add_filter("Frameling themes", &["json"]).save_file(),
+        None => crate::app::files::picker::Picker::new().set_title("Save this theme to share").set_directory(start_dir()).set_file_name(&name).add_filter("Frameling themes", &["json"]).save_file(),
     }?;
     Some(match std::fs::write(&target, theme_to_file(t)) {
         Ok(()) => (format!("Saved {}. Anyone can add it with Import a theme file.", target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(name)), true),
@@ -533,7 +533,7 @@ impl Editor {
         {
             let mut child = c.ui.new_child(egui::UiBuilder::new().max_rect(sw));
             let skin = Skin::new(&pal, look);
-            let f = ColourField { id: c.salt.with("th-seed"), label: "Colour to start from", value: &self.seed, alpha: false, why: THEME_WHY, size: 36.0, ring: false, square: true, edge: 2.0 };
+            let f = ColourField { id: c.salt.with("th-seed"), label: "Colour to start from", value: &self.seed, alpha: false, why: THEME_WHY, size: 36.0, ring: false, square: true, edge: 2.0, quick: false };
             if let Some(v) = colour_field(&mut child, skin, &f).changed {
                 self.seed = v;
             }
@@ -627,7 +627,7 @@ impl Editor {
             let mut child = c.ui.new_child(egui::UiBuilder::new().max_rect(sw));
             let skin = Skin::new(&pal, look);
             let lab = label.to_string();
-            let f = ColourField { id: c.salt.with(("th-sw", token)), label: &lab, value, alpha: false, why: THEME_WHY, size: 36.0, ring: false, square: true, edge: 2.0 };
+            let f = ColourField { id: c.salt.with(("th-sw", token)), label: &lab, value, alpha: false, why: THEME_WHY, size: 36.0, ring: false, square: true, edge: 2.0, quick: false };
             if let Some(v) = colour_field(&mut child, skin, &f).changed {
                 acts.push(Act::Token(token.to_string(), v));
             }

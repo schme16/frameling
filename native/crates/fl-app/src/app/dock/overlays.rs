@@ -185,7 +185,7 @@ impl Dock {
                 ui.set_width(260.0);
                 ui.label(egui::RichText::new(heading).font(font(skin.look, 800, skin.m.fs)).color(pal.text));
                 let r = ui.add(TextEdit::singleline(&mut self.st.rename_text).hint_text(hint).desired_width(260.0).char_limit(40).font(font(skin.look, 600, skin.m.fs)));
-                r.request_focus();
+                crate::app::controls::focus_when_opened(ui, &r);
                 if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                     done = Some(true);
                 }

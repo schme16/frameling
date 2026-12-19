@@ -1,5 +1,5 @@
 //! The pixel tools' commands (`src/pixel/habits.ts`, `src/pixel/commands.ts`, `src/dab/commands.ts`): picking the pixel tools, a bigger or
-//! smaller brush, the next and previous palette colour, swapping Paint and Back, mirror drawing, and the pixel brush's switches. The registry
+//! smaller brush, the next and previous palette colour, swapping colours A and B, mirror drawing, and the pixel brush's switches. The registry
 //! already lists them with today's words and keys; this says the native app does them.
 
 use crate::app::shell::commands::{CommandTable, Handler};
@@ -48,13 +48,15 @@ pub fn brush_step(now: f64, dir: i32) -> f64 {
 }
 
 /// The new size one step bigger (dir 1) or smaller (-1), or none when nothing changes. `reach` is how far the brush slider goes on this canvas.
-pub fn step_size(which: SizeOf, now: f64, dir: i32, reach: f64) -> Option<f64> {
+/// `ps` is how many page pixels wide the layer's pixels are: sizes count page pixels, so the caps and the steps of the small tools are
+/// that many times bigger (one step is one art pixel).
+pub fn step_size(which: SizeOf, now: f64, dir: i32, reach: f64, ps: f64) -> Option<f64> {
     let max = match which {
-        SizeOf::Dither | SizeOf::Spray | SizeOf::Jumble => MAX_DITHER,
+        SizeOf::Dither | SizeOf::Spray | SizeOf::Jumble => MAX_DITHER * ps,
         SizeOf::Brush | SizeOf::Dab => reach,
-        SizeOf::Eraser => MAX_BRUSH,
+        SizeOf::Eraser => MAX_BRUSH * ps,
     };
-    let by = if matches!(which, SizeOf::Brush | SizeOf::Dab) { brush_step(now, dir) } else { 1.0 };
+    let by = if matches!(which, SizeOf::Brush | SizeOf::Dab) { brush_step(now, dir).max(ps) } else { ps };
     let next = if now > max && dir > 0 { now } else { max.min(1.0f64.max(now + dir as f64 * by)) };
     (next != now).then_some(next)
 }
@@ -97,7 +99,7 @@ fn on_pixel_layer(store: &Store) -> bool {
 
 pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, tools: &Rc<RefCell<ToolState>>, cmds: &Rc<RefCell<Vec<super::super::clip::ToolCmd>>>) {
     // Picking the tools only the pixel side has.
-    for id in ["pixel-brush", "shade", "dither", "spray", "jumble", "gradient", "pixel-select", "pixel-select-lasso", "pixel-select-polygon", "pixel-select-magnetic", "pixel-select-wand"] {
+    for id in ["pixel-brush", "shade", "dither", "spray", "jumble", "gradient", "lasso-fill", "pixel-select", "pixel-select-lasso", "pixel-select-polygon", "pixel-select-magnetic", "pixel-select-wand"] {
         let (st, tool) = (store.clone(), id.to_string());
         let (st2, tool2) = (store.clone(), id.to_string());
         let h = Handler::new(move || {
@@ -107,13 +109,18 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, tools: &Rc
         })
         .checked(move || st2.try_borrow().map(|s| s.ui().tool == tool2).unwrap_or(false));
         let st3 = store.clone();
-        let h = if id.starts_with("pixel-select") { h.enabled(move || st3.try_borrow().map(|s| on_pixel_layer(&s)).unwrap_or(true)) } else { h };
+        let h = if id.starts_with("pixel-select") || id == "lasso-fill" { h.enabled(move || st3.try_borrow().map(|s| on_pixel_layer(&s)).unwrap_or(true)) } else { h };
         table.register(&format!("tools.{id}"), h);
     }
     // Flipping the drawing (or just the selected pixels), and inverting the selection.
     for (id, cmd) in [("pixel.flipH", super::super::clip::ToolCmd::Flip { horizontal: true }), ("pixel.flipV", super::super::clip::ToolCmd::Flip { horizontal: false }), ("select.invert", super::super::clip::ToolCmd::Invert)] {
         let (q, c, st) = (cmds.clone(), cmd, store.clone());
         table.register(id, Handler::new(move || q.borrow_mut().push(c.clone())).enabled(move || st.try_borrow().map(|s| on_pixel_layer(&s)).unwrap_or(true)));
+    }
+    // Pixel text kept as words, painted into the pixels for good.
+    {
+        let (q, st) = (cmds.clone(), store.clone());
+        table.register("text.pixelBake", Handler::new(move || q.borrow_mut().push(super::super::clip::ToolCmd::BakePixelText)).enabled(move || st.try_borrow().map(|s| on_pixel_layer(&s)).unwrap_or(true)));
     }
     // Turning the drawing by a quarter, half or any angle (the angle has a window of its own: `pixel.rotate`), and outlines.
     {
@@ -140,7 +147,8 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, tools: &Rc
                 SizeOf::Spray => t.pixel.spray_size,
                 SizeOf::Jumble => t.pixel.jumble_size,
             };
-            step_size(which, now, dir, reach).map(|n| (which, n))
+            let ps = crate::app::draw::pixel::layer_pixel_size(store.doc(), store.ui().active_layer_id.as_deref());
+            step_size(which, now, dir, reach, ps).map(|n| (which, n))
         };
         let step2 = step.clone();
         let h = Handler::new(move || {
@@ -185,7 +193,7 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, tools: &Rc
         .enabled(move || st2.try_borrow().map(|s| on_pixel_layer(&s)).unwrap_or(true));
         table.register(id, h);
     }
-    // Paint and Back trade places.
+    // Colours A and B trade places.
     let st = store.clone();
     table.register(
         "pixel.swapPaintBack",
@@ -276,11 +284,11 @@ mod tests {
         assert_eq!(brush_step(10.0, 1), 1.0);
         assert_eq!(brush_step(40.0, 1), 4.0);
         assert_eq!(brush_step(40.0, -1), 4.0);
-        assert_eq!(step_size(SizeOf::Brush, 1.0, 1, 24.0), Some(2.0));
-        assert_eq!(step_size(SizeOf::Brush, 1.0, -1, 24.0), None);
-        assert_eq!(step_size(SizeOf::Eraser, 24.0, 1, 24.0), None);
-        assert_eq!(step_size(SizeOf::Dither, 31.0, 1, 24.0), Some(32.0));
-        assert_eq!(step_size(SizeOf::Brush, 30.0, 1, 24.0), None, "past the reach the keys leave a typed size alone");
+        assert_eq!(step_size(SizeOf::Brush, 1.0, 1, 24.0, 1.0), Some(2.0));
+        assert_eq!(step_size(SizeOf::Brush, 1.0, -1, 24.0, 1.0), None);
+        assert_eq!(step_size(SizeOf::Eraser, 24.0, 1, 24.0, 1.0), None);
+        assert_eq!(step_size(SizeOf::Dither, 31.0, 1, 24.0, 1.0), Some(32.0));
+        assert_eq!(step_size(SizeOf::Brush, 30.0, 1, 24.0, 1.0), None, "past the reach the keys leave a typed size alone");
     }
 
     #[test]

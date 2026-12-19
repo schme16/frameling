@@ -17,6 +17,57 @@ pub const ROOM_H: f32 = 184.0;
 /// How far from a wall the middle of a spot stays: half his width.
 pub const HALF: f32 = 52.0;
 
+/// The smallest the room is drawn when a dock is too short for it: half size is still Quill and his toys, at a glance.
+pub const MIN_SCALE: f32 = 0.5;
+
+/// How much of the room's full size fits in `avail` pixels of height: 1 when it all fits, down to `MIN_SCALE` however short the dock.
+pub fn fit_scale(avail: f32) -> f32 {
+    if avail.is_nan() {
+        return 1.0;
+    }
+    (avail / ROOM_H).clamp(MIN_SCALE, 1.0)
+}
+
+/// Where the room is on the screen and how much smaller than life it is drawn. The room is always laid out and played at full size
+/// (that is the measure his sim and his sprites live in); a short dock draws that picture in a layer scaled by `k` about `origin`, and
+/// the pointer is carried back into full size with `unproject` before it is compared with anything in the room.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RoomMap {
+    pub origin: Pos2,
+    pub k: f32,
+}
+
+impl Default for RoomMap {
+    fn default() -> RoomMap {
+        RoomMap { origin: Pos2::ZERO, k: 1.0 }
+    }
+}
+
+impl RoomMap {
+    /// Full-size (room layout) points to screen points.
+    pub fn transform(&self) -> egui::emath::TSTransform {
+        egui::emath::TSTransform::new(self.origin.to_vec2() * (1.0 - self.k), self.k)
+    }
+
+    /// A point on the screen, in the room's full size layout.
+    pub fn unproject(&self, p: Pos2) -> Pos2 {
+        self.origin + (p - self.origin) / self.k
+    }
+
+    /// A child ui for drawing the room in full size (`full` is its rect) in a layer that shows it smaller, inside `outer` on the screen.
+    /// It never draws beyond `outer` or the visible part of the panel.
+    pub fn layer_ui(&self, parent: &mut egui::Ui, full: Rect, outer: Rect) -> egui::Ui {
+        let layer = egui::LayerId::new(parent.layer_id().order, parent.scope_id().with("quill_room"));
+        parent.ctx().set_sublayer(parent.layer_id(), layer);
+        let mut child = parent.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(full).layout(egui::Layout::top_down(egui::Align::Min)));
+        let seen = outer.intersect(parent.clip_rect());
+        child.set_clip_rect(self.transform().inverse() * seen);
+        parent.ctx().set_transform_layer(layer, self.transform());
+        child
+    }
+}
+
+
 /// Where along the room (left to right, in screen pixels) a spot's middle is.
 pub fn x_of(room: Rect, x: f32) -> f32 {
     room.left() + HALF + (room.width() - 2.0 * HALF) * x
@@ -238,6 +289,25 @@ pub fn paint_rally(p: &egui::Painter, room: Rect, at: Pos2, n: u32) {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_short_dock_draws_the_room_smaller_and_the_pointer_is_carried_back() {
+        assert_eq!(fit_scale(300.0), 1.0, "room to spare");
+        assert_eq!(fit_scale(ROOM_H), 1.0);
+        assert!((fit_scale(ROOM_H * 0.75) - 0.75).abs() < 1e-6);
+        assert_eq!(fit_scale(10.0), MIN_SCALE, "never smaller than half");
+        assert_eq!(fit_scale(-40.0), MIN_SCALE);
+        assert_eq!(fit_scale(f32::NAN), 1.0);
+        let map = RoomMap { origin: pos2(40.0, 100.0), k: 0.5 };
+        // The corner stays put; a point 100 across on the screen is 200 across in the room.
+        assert_eq!(map.unproject(pos2(40.0, 100.0)), pos2(40.0, 100.0));
+        assert_eq!(map.unproject(pos2(140.0, 150.0)), pos2(240.0, 200.0));
+        // Screen to room and room to screen agree.
+        let p = pos2(77.0, 123.0);
+        let there = map.transform() * p;
+        assert!((map.unproject(there) - p).length() < 1e-4);
+        assert_eq!(RoomMap::default().unproject(pos2(5.0, 6.0)), pos2(5.0, 6.0), "full size changes nothing");
+    }
     use super::*;
 
     #[test]

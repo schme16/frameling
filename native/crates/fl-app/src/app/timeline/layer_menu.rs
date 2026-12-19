@@ -21,6 +21,8 @@ pub enum SideAct {
     RenameLayer(String),
     RenameFolder(String),
     ToggleFolder(String),
+    /// Copy this folder, and all in it, to another open drawing.
+    SendFolder(String),
 }
 
 /// Where menu items leave a [`SideAct`] for the panel.
@@ -103,6 +105,14 @@ fn basics(doc: &Value, l: &Value, acts: &Acts, thing: &str) -> Vec<Entry> {
         del = del.disabled("You need at least one layer");
     }
     out.push(Entry::Item(del));
+    out.push(Entry::Item(Item::command("Merge down", "layers.mergeDown", None).enabled(crate::app::layers::merge::below(doc, &id).is_some())));
+    out.push(Entry::Item(Item::command(format!("Copy {thing} to another drawing..."), "layers.copyToDrawing", None)));
+    out.push(Entry::Item(Item::command(format!("Export {thing}..."), "layers.exportPicked", None)));
+    // Another artboard to send it to: copy or move it there in one step.
+    if super::edit::to_board::can(doc, Some(&id)) {
+        out.push(Entry::Item(Item::command(format!("Copy {thing} to artboard..."), "layers.copyToArtboard", None)));
+        out.push(Entry::Item(Item::command(format!("Move {thing} to artboard..."), "layers.moveToArtboard", None)));
+    }
     out.push(Entry::Sep);
     out.extend(up_down(doc, l, &id));
     out
@@ -123,11 +133,27 @@ fn opacity_slider(l: &Value) -> Entry {
     })
 }
 
+/// The effects of a layer as rows with a tick for each one that is on: a click turns it on or off for this layer. Then the Layer window.
+fn effect_items(l: &Value) -> Vec<Entry> {
+    use crate::app::effects::menu::{self, State};
+    let id = s_or_empty(l, "id").to_string();
+    let mut out = vec![Entry::Heading(menu::heading(l))];
+    for (info, state) in menu::rows(l) {
+        let (a, kind) = (id.clone(), info.kind);
+        let label = if state == State::Paused { format!("{} (off for now)", info.label) } else { info.label.to_string() };
+        out.push(Entry::Item(Item::new(label, move |store, hub| menu::toggle(store, hub, &a, kind)).checked(state == State::On)));
+    }
+    let a = id;
+    out.push(Entry::Item(Item::new("Edit effects...", move |_, hub| hub.open_layer_window(&a))));
+    out
+}
+
 /// The look entries for a layer's menu (`lookMenu`): effects and blend, clipping, masks and folders.
 fn look_items(doc: &Value, l: &Value) -> Vec<Entry> {
     let id = s_or_empty(l, "id").to_string();
     let is_mask = has(l, "mask");
     let mut out = vec![Entry::Sep, Entry::Item(Item::new("Effects and blend...", |_, hub| hub.show_panel("effects")))];
+    out.extend(effect_items(l));
     out.push(Entry::Item(Item::command("Clip to the layer below", "layers.clipToBelow", None).checked(has(l, "clipToBelow"))));
     if is_mask {
         let on = has(l, "visible");
@@ -180,7 +206,7 @@ pub fn layer_menu(doc: &Value, layer_id: &str, acts: &Acts) -> Vec<Entry> {
     out.push(Entry::Sep);
     let (a, b) = (id.clone(), id.clone());
     out.push(Entry::Item(run_say("Add a vector layer above", move |o| o.add_vector_layer(Some(Some(&a))))));
-    out.push(Entry::Item(run_say("Add a pixel layer above", move |o| o.add_pixel_layer(Some(Some(&b)), None))));
+    out.push(Entry::Item(run_say("Add a pixel layer above", move |o| o.add_raster_layer(Some(Some(&b)), crate::app::draw::anywhere::new_pixel_size()))));
     out.extend(look_items(doc, l));
     // A layer in a pair keeps its pair's own items at the bottom, since the timeline shows each half as a row of its own.
     if pair_of(list(doc, "layers"), l).is_some() {
@@ -308,7 +334,10 @@ pub fn pair_menu(doc: &Value, layer_id: &str, acts: &Acts) -> Vec<Entry> {
 pub fn folder_menu(folder: &Value, n: usize, collapsed: bool, first_layer: Option<&str>, acts: &Acts) -> Vec<Entry> {
     let id = s_or_empty(folder, "id").to_string();
     let (a, b) = (id.clone(), id.clone());
-    let (acts1, acts2) = (acts.clone(), acts.clone());
+    let (acts1, acts2, acts3) = (acts.clone(), acts.clone(), acts.clone());
+    let sf = id.clone();
+    let wrap = id.clone();
+    let out = id.clone();
     let has_parent = !s_or_empty(folder, "parent").is_empty();
     let first = first_layer.map(str::to_string);
     let (c, d, e) = (id.clone(), id.clone(), id.clone());
@@ -334,8 +363,16 @@ pub fn folder_menu(folder: &Value, n: usize, collapsed: bool, first_layer: Optio
         })),
         Entry::Item(Item::new(if collapsed { "Unfold" } else { "Fold (hide its layers here)" }, move |_, _| acts2.borrow_mut().push(SideAct::ToggleFolder(b.clone())))),
         Entry::Sep,
+        Entry::Item(Item::new("Put in a new folder", move |store: &mut Store, hub: &Rc<Hub>| {
+            hub.run(store, |ops| ops.wrap_folder(&wrap));
+        })),
         Entry::Item(nest),
         Entry::Item(out_item),
+        Entry::Item(Item::new("Copy the folder to another drawing...", move |_, _| acts3.borrow_mut().push(SideAct::SendFolder(sf.clone())))),
+        Entry::Item(Item::new("Export these layers...", move |store: &mut Store, hub: &Rc<Hub>| {
+            crate::app::layers::pick_folder(store, &out);
+            hub.run_command("layers.exportPicked");
+        })),
         Entry::Sep,
         Entry::Item(Item::new("Take the layers out (remove folder)", move |store: &mut Store, hub: &Rc<Hub>| {
             hub.run(store, |ops| ops.ungroup_folder(&e));

@@ -82,7 +82,7 @@ pub fn pen_shape(sp: &fl_format::types::SubPath, c: &Colours, width: f64, line: 
         return Some(json!({"id": id(c), "type": "path", "paths": [sp_json], "fill": c.fill, "stroke": c.stroke.as_deref().map_or(Value::Null, outline), "opacity": 1}));
     }
     // An open line always shows: with the outline set to none it still uses the line colour, like the Line tool.
-    Some(json!({"id": id(c), "type": "path", "paths": [sp_json], "fill": Value::Null, "stroke": outline(c.stroke.as_deref().unwrap_or(&c.line)), "opacity": 1}))
+    Some(json!({"id": id(c), "type": "path", "paths": [sp_json], "fill": Value::Null, "stroke": outline(&c.line), "opacity": 1}))
 }
 
 struct Press {

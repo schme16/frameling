@@ -535,16 +535,17 @@ impl QState {
             }
             Eff::OnionOn => store.borrow_mut().set_ui_with(|u| u.onion.enabled = true),
             Eff::Panel(id) => self.hooks.dock.borrow_mut().show_panel(id),
-            Eff::Colours(stroke, fill) => store.borrow_mut().set_ui_with(|u| {
-                u.color = stroke.to_string();
-                u.fill_color = Some(fill.to_string());
+            Eff::Colours(a, b) => store.borrow_mut().set_ui_with(|u| {
+                u.color = a.to_string();
+                u.fill_color = Some(b.to_string());
                 u.stroke_on = true;
             }),
-            Eff::FillWell => store.borrow_mut().set_ui_with(|u| u.active_well = "fill".into()),
-            Eff::VisibleFill => store.borrow_mut().set_ui_with(|u| {
-                // White paint on white paper looks like nothing happened, so start with a colour that shows.
-                if u.fill_color.as_deref().is_none_or(|c| c.eq_ignore_ascii_case("#ffffff")) {
-                    u.fill_color = Some("#ffc94a".into());
+            Eff::WellA => store.borrow_mut().set_ui_with(|u| u.active_well = fl_doc::colour::WELL_A.into()),
+            Eff::VisibleA => store.borrow_mut().set_ui_with(|u| {
+                // White paint on white paper looks like nothing happened, so start with a colour that shows. The usual dark ink is swapped for the sunny yellow the step talks about.
+                if !u.stroke_on || u.color.eq_ignore_ascii_case("#ffffff") || u.color.eq_ignore_ascii_case(fl_doc::colour::DEFAULT_STROKE) || u.color.eq_ignore_ascii_case(fl_doc::colour::START_A) {
+                    u.color = fl_doc::colour::DEFAULT_FILL.into();
+                    u.stroke_on = true;
                 }
             }),
             Eff::PickLayer(name) => {

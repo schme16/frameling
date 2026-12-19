@@ -87,6 +87,12 @@ impl DabOverlay {
 
     /// Draws the tiles over the page. `map` takes a document point to the window.
     pub fn paint(&self, painter: &egui::Painter, session: &Session, map: &dyn Fn((f64, f64)) -> egui::Pos2) {
+        self.paint_faded(painter, session, map, 1.0);
+    }
+
+    /// `paint`, faded to `alpha` (a tile copy shows the stroke as faded as the rest of it).
+    pub fn paint_faded(&self, painter: &egui::Painter, session: &Session, map: &dyn Fn((f64, f64)) -> egui::Pos2, alpha: f32) {
+        let tint = egui::Color32::from_white_alpha((alpha.clamp(0.0, 1.0) * 255.0).round() as u8);
         let ps = session.pixel_size;
         for (ti, tile) in &self.tiles {
             let (gx, gy) = session.tile_origin(*ti);
@@ -96,7 +102,7 @@ impl DabOverlay {
             let (u, v) = (vw as f32 / TILE as f32, vh as f32 / TILE as f32);
             let mut mesh = egui::Mesh::with_texture(tile.id);
             for (p, uv) in [((x0, y0), (0.0, 0.0)), ((x1, y0), (u, 0.0)), ((x1, y1), (u, v)), ((x0, y1), (0.0, v))] {
-                mesh.vertices.push(egui::epaint::Vertex { pos: map(p), uv: egui::pos2(uv.0, uv.1), color: egui::Color32::WHITE });
+                mesh.vertices.push(egui::epaint::Vertex { pos: map(p), uv: egui::pos2(uv.0, uv.1), color: tint });
             }
             mesh.indices.extend([0, 1, 2, 0, 2, 3]);
             painter.add(egui::Shape::mesh(mesh));

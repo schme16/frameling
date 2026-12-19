@@ -56,8 +56,14 @@ fn bone_name(ui: &mut Ui, s: Skin, acts: &Rc<Acts>) {
         text = name.clone();
         r.surrender_focus();
     }
-    if r.lost_focus() && !ui.input(|i| i.key_pressed(egui::Key::Escape)) && !text.trim().is_empty() && text != name {
-        acts.rename_bone_of(&id, &text);
+    if r.lost_focus() && !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        if ui.input(|i| i.key_pressed(egui::Key::Enter)) || crate::app::controls::away_keeps() {
+            if !text.trim().is_empty() && text != name {
+                acts.rename_bone_of(&id, &text);
+            }
+        } else {
+            text = name.clone();
+        }
     }
     ui.data_mut(|d| d.insert_temp(eid, (name, text)));
     ui.add_space(FIELD_GAP);

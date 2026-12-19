@@ -50,14 +50,14 @@ pub fn buttons_rail_width(s: &RailSizes, style: RailStyle) -> f64 {
     if style == RailStyle::Stacked { s.tool + s.pad - 6.0 } else { s.tool * 2.0 + s.pad }
 }
 
-/// The width the rail starts at: the largest of the buttons, the Pixels | Vectors switch above them and, when the group names are
-/// showing, the longest built-in name. The one-per-group style is one button wide.
+/// The width the rail starts at: the buttons or, when the group names are showing and need more, the longest
+/// built-in name. The one-per-group style is one button wide.
 pub fn natural_rail_width(s: &RailSizes, style: RailStyle, names: bool) -> f64 {
     let buttons = buttons_rail_width(s, style);
     if style == RailStyle::Stacked {
         return buttons;
     }
-    buttons.max(switch_room(s.look)).max(if names { starting_names_room() } else { 0.0 })
+    buttons.max(if names { starting_names_room() } else { 0.0 })
 }
 
 // How wide a group name is. The names are in small capitals (10px, weight 800, letter-spacing 0.06em), so only the capitals matter.
@@ -122,36 +122,6 @@ pub fn starting_names_room() -> f64 {
 
 /// The most a rail starts at, whatever the names.
 pub const RAIL_START_MAX: f64 = 160.0;
-
-// The Pixels | Vectors switch at the top of the rail: two buttons of equal width, each with its word in 12px weight 800.
-fn switch_em(look: Look, c: char) -> f64 {
-    match (look, c) {
-        (Look::Cosy, 'P') => 0.664, (Look::Cosy, 'i') => 0.268, (Look::Cosy, 'x') => 0.56, (Look::Cosy, 'e') => 0.55, (Look::Cosy, 'l') => 0.334,
-        (Look::Cosy, 's') => 0.493, (Look::Cosy, 'V') => 0.728, (Look::Cosy, 'c') => 0.48, (Look::Cosy, 't') => 0.405, (Look::Cosy, 'o') => 0.59,
-        (Look::Cosy, 'r') => 0.413,
-        (Look::Crisp, 'P') => 0.653, (Look::Crisp, 'i') => 0.284, (Look::Crisp, 'x') => 0.596, (Look::Crisp, 'e') => 0.602, (Look::Crisp, 'l') => 0.284,
-        (Look::Crisp, 's') => 0.575, (Look::Crisp, 'V') => 0.77, (Look::Crisp, 'c') => 0.597, (Look::Crisp, 't') => 0.383, (Look::Crisp, 'o') => 0.62,
-        (Look::Crisp, 'r') => 0.421,
-        _ => OTHER_EM,
-    }
-}
-/// The two words on the switch.
-pub const SIDE_WORDS: [(&str, &str); 2] = [("pixel", "Pixels"), ("vector", "Vectors")];
-/// The word's font size in px.
-pub const SWITCH_FONT: f64 = 12.0;
-/// What the switch takes around its two words, before the scrollbar.
-pub const SWITCH_FRAME: f64 = 24.0;
-
-/// How wide a word on the switch is, in px.
-pub fn switch_word_width(word: &str, look: Look) -> f64 {
-    let em: f64 = word.chars().map(|c| switch_em(look, c)).sum();
-    (em * SWITCH_FONT * HEAD_SLACK).ceil()
-}
-
-/// The rail width the switch needs to show both words whole: the buttons share the width equally, so the wider word counts twice.
-pub fn switch_room(look: Look) -> f64 {
-    2.0 * SIDE_WORDS.iter().map(|w| switch_word_width(w.1, look)).fold(0.0, f64::max) + SWITCH_FRAME + RAIL_SCROLLBAR
-}
 
 /// The narrowest the rail goes: one button across, with its edges.
 pub fn min_rail_width(s: &RailSizes) -> f64 {

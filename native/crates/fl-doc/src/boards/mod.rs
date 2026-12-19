@@ -6,6 +6,7 @@
 //! code asks for them, so a held run gets the same ids.
 
 pub mod fit;
+pub mod folders;
 pub mod join;
 pub mod ops;
 pub mod preview;
@@ -263,7 +264,7 @@ pub fn artboard_doc(doc: &Value, id: &str) -> Value {
     let mut out = Map::new();
     if let Value::Object(r) = &*root {
         for (k, v) in r {
-            if matches!(k.as_str(), "artboards" | "activeArtboard" | "editing") || (several && k == "drawings") {
+            if matches!(k.as_str(), "artboards" | "activeArtboard" | "boardFolders" | "editing") || (several && k == "drawings") {
                 continue;
             }
             out.insert(k.clone(), v.clone());
@@ -657,6 +658,10 @@ pub fn duplicate_artboard(d: &mut Value, id: &str, copies: &mut Vec<BlobCopy>) -
     copy.insert("x".into(), num(x));
     copy.insert("y".into(), num(if clash { y } else { sy }));
     copy.insert("content".into(), content);
+    // A copy of an artboard in a folder sits beside it there.
+    if let Some(f) = src.get("folder") {
+        copy.insert("folder".into(), f.clone());
+    }
     boards_mut(d).insert(i + 1, Value::Object(copy));
     Some(nid)
 }
@@ -695,6 +700,7 @@ pub fn delete_artboard(d: &mut Value, id: &str) -> bool {
     }
     let i = idx_of(d, id).unwrap_or(i);
     boards_mut(d).remove(i);
+    folders::tidy(d);
     prune_drawings(d);
     true
 }
@@ -753,6 +759,7 @@ pub fn reorder_artboard(d: &mut Value, id: &str, to: f64) {
     let a = l.remove(i);
     let at = to.max(0.0).min(l.len() as f64) as usize;
     l.insert(at, a);
+    folders::tidy(d);
 }
 
 /// `moveArtboard`: puts an artboard somewhere else on the pasteboard (its drawing comes with it).

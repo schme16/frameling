@@ -37,11 +37,14 @@ pub struct TextStyle {
     pub line_height: Option<f64>,
     pub letter_spacing: f64,
     pub on_path: Option<OnPath>,
+    /// Stretches with a look of their own.
+    pub parts: Vec<crate::parts::Part>,
 }
 
 impl TextStyle {
     pub fn from_value(v: &Value) -> TextStyle {
         TextStyle {
+            parts: crate::parts::of_shape(v),
             text: s(v, "text").unwrap_or("").to_string(),
             font: s(v, "font").unwrap_or("Nunito").to_string(),
             size: f_or(v, "size", 48.0),
@@ -69,6 +72,18 @@ impl TextStyle {
 
     pub fn spec(&self) -> FontSpec {
         FontSpec { font: self.font.clone(), size: self.size, weight: self.weight, italic: self.italic }
+    }
+
+    /// The font each letter style is set in: the text's own first, then one for each part. A glyph's `style` is its place in this list.
+    pub fn specs(&self) -> Vec<FontSpec> {
+        let base = self.spec();
+        let part = |p: &crate::parts::Part| FontSpec { font: p.look.font.clone().unwrap_or_else(|| base.font.clone()), size: p.look.size.unwrap_or(base.size), weight: p.look.weight.unwrap_or(base.weight), italic: p.look.italic.unwrap_or(base.italic) };
+        std::iter::once(base.clone()).chain(self.parts.iter().map(part)).collect()
+    }
+
+    /// The distance between baselines as a multiple of the size.
+    pub fn line_times(&self) -> f64 {
+        self.line_height.unwrap_or(1.2)
     }
 
     /// `lineHeightOf`: the distance between baselines.

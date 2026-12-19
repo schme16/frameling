@@ -31,6 +31,40 @@ pub struct ColourField<'a> {
     pub square: bool,
     /// How thick the line round the swatch is (1 for the round ones; the theme editor's are 2).
     pub edge: f32,
+    /// The card offers your colours too: A and B, the recent ones and the drawing's swatches and palette, one click each.
+    pub quick: bool,
+}
+
+thread_local! {
+    /// Your colours, for the card's row of them: set by the app while a card that shows them is open.
+    static QUICK: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// A card that shows your colours was drawn this frame, so the app should keep the list fresh.
+    static WANTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Hands over your colours for the cards: A, B, the recent ones and the drawing's own.
+pub fn set_quick_colours(v: Vec<String>) {
+    QUICK.with(|q| *q.borrow_mut() = v);
+}
+
+/// Whether a card showing your colours was open last frame (and clears the mark).
+pub fn quick_wanted() -> bool {
+    WANTED.with(|w| w.replace(false))
+}
+
+/// The row of your colours: each once (by its solid colour unless see-through counts), at most `max`.
+pub fn quick_list(a: &str, b: Option<&str>, recent: &[String], document: &[String], max: usize) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for v in std::iter::once(a).chain(b).chain(recent.iter().map(String::as_str)).chain(document.iter().map(String::as_str)) {
+        let v = v.trim().to_lowercase();
+        if c::parse_hex(&v).is_some() && !out.iter().any(|o| *o == v) {
+            out.push(v);
+        }
+        if out.len() >= max {
+            break;
+        }
+    }
+    out
 }
 
 /// What the person did.
@@ -182,6 +216,50 @@ pub fn colour_field(ui: &mut Ui, s: Skin, f: &ColourField) -> FieldOut {
             if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                 let_go = true;
             }
+            let quick: Vec<String> = if f.quick { QUICK.with(|q| q.borrow().clone()) } else { Vec::new() };
+            if f.quick {
+                WANTED.with(|w| w.set(true));
+            }
+            if !quick.is_empty() {
+                ui.add_space(10.0);
+                let g = ui.painter().layout_no_wrap("Your colours".into(), font(s.look, 700, s.look.metrics().fs_small), s.pal.muted);
+                let (lr, _) = ui.allocate_exact_size(g.size(), Sense::hover());
+                ui.painter().galley(lr.min, g, Color32::PLACEHOLDER);
+                ui.add_space(6.0);
+                const DOT: f32 = 20.0;
+                const GAP: f32 = 6.0;
+                let per_row = ((w + GAP) / (DOT + GAP)).floor().max(1.0) as usize;
+                let rows = quick.len().div_ceil(per_row);
+                let (area_r, _) = ui.allocate_exact_size(vec2(w, rows as f32 * (DOT + GAP) - GAP), Sense::hover());
+                for (i, q) in quick.iter().enumerate() {
+                    let (row, col) = (i / per_row, i % per_row);
+                    let dr = egui::Rect::from_min_size(pos2(area_r.left() + col as f32 * (DOT + GAP), area_r.top() + row as f32 * (DOT + GAP)), vec2(DOT, DOT));
+                    let resp = ui.interact(dr, id.with(("quick", i)), Sense::click()).hand();
+                    let p = ui.painter();
+                    let rad = CornerRadius::same((DOT / 2.0) as u8);
+                    let a = if f.alpha { c::alpha_byte(q) } else { 255 };
+                    if a < 255 {
+                        paint_checker(p, dr, rad, s.pal);
+                    }
+                    let col32 = rgb(q);
+                    p.rect_filled(dr, rad, Color32::from_rgba_unmultiplied(col32.r(), col32.g(), col32.b(), a));
+                    let on = c::solid_of(q) == c::solid_of(&state.now);
+                    p.rect_stroke(dr, rad, Stroke::new(if on { 2.0 } else { 1.0 }, if on { s.pal.chosen_bg } else { s.pal.line }), StrokeKind::Inside);
+                    if resp.hovered() {
+                        p.rect_stroke(dr.expand(2.0), rad, Stroke::new(1.5, s.pal.focus), StrokeKind::Outside);
+                    }
+                    resp.clone().tip(format!("{q}: use this colour"));
+                    if resp.clicked() {
+                        let v = if f.alpha { q.clone() } else { c::solid_of(q) };
+                        state.picker.set_hex(&v, f.alpha);
+                        state.now = v.to_lowercase();
+                        state.text = state.now.clone();
+                        state.moved = true;
+                        out.changed = Some(state.now.clone());
+                        let_go = true;
+                    }
+                }
+            }
             if !f.why.is_empty() {
                 ui.add_space(8.0);
                 super::tip(ui, s, f.why);
@@ -207,4 +285,17 @@ pub fn colour_field(ui: &mut Ui, s: Skin, f: &ColourField) -> FieldOut {
         ctx.data_mut(|d| d.insert_temp(key, state));
     }
     out
+}
+
+#[cfg(test)]
+mod quick_tests {
+    use super::quick_list;
+
+    #[test]
+    fn your_colours_are_a_and_b_then_recent_then_the_drawings_each_once() {
+        let recent = vec!["#FF0000".to_string(), "#00ff00".to_string()];
+        let doc = vec!["#ff0000".to_string(), "#0000ff".to_string(), "nonsense".to_string()];
+        assert_eq!(quick_list("#111111", Some("#222222"), &recent, &doc, 10), ["#111111", "#222222", "#ff0000", "#00ff00", "#0000ff"]);
+        assert_eq!(quick_list("#111111", None, &recent, &doc, 2), ["#111111", "#ff0000"]);
+    }
 }

@@ -570,10 +570,10 @@ fn prefs_round_trip_in_the_same_fields_as_the_electron_app() {
 #[test]
 fn the_registry_loads_what_the_electron_app_registers() {
     let reg = data::load_registry();
-    assert_eq!(reg.all_commands().len(), 1021);
-    assert_eq!(reg.all_help().len(), 321);
+    assert_eq!(reg.all_commands().len(), 1062);
+    assert_eq!(reg.all_help().len(), 340);
     assert_eq!(reg.all_panels().len(), 31);
-    assert_eq!(reg.all_tools().len(), 58);
+    assert_eq!(reg.all_tools().len(), 60);
     let _ = Kind::Command;
 }
 
@@ -873,4 +873,95 @@ fn every_quill_remembered_answer_is_listed_on_the_behaviour_page_with_plain_word
         }
         assert!(shell.registry.get_help(d.help.as_deref().unwrap_or("")).is_some(), "{id} has no help topic");
     }
+}
+
+// ---------------------------------------------------------------- re-recording (FL_BLESS=1, see `app/bless.rs`)
+
+/// Rewrites what the palette golden records about the registry (which commands it knows are on, its items, and the ranked answers),
+/// leaving the situations as the TypeScript recorded them.
+#[test]
+fn bless_shell_palette() {
+    if !crate::app::bless::on() {
+        return;
+    }
+    let mut g = load("palette.json.gz");
+    let reg = data::load_registry();
+    let ids: Vec<String> = reg.all_commands().iter().map(|c| c.id.clone()).collect();
+    let n_sits = g["situations"].as_array().unwrap().len();
+    for si in 0..n_sits {
+        let enabled = crate::app::bless::enabled(&g["situations"][si]["enabled"], &g["situations"][si]["items"], &ids);
+        g["situations"][si]["enabled"] = enabled;
+        let sit = g["situations"][si].clone();
+        let (items, _) = items_for(&reg, &sit);
+        g["situations"][si]["items"] = Value::Array(items.iter().map(|i| serde_json::json!([i.kind.name(), i.id])).collect());
+        let ctx = RankCtx { animated: sit["animated"].as_bool().unwrap(), families: palette::quiet_families(false) };
+        let same = |new: &[Value], old: &Value| {
+            let old = old.as_array().unwrap();
+            new.len() == old.len() && new.iter().zip(old).all(|(n, o)| n[0] == o[0] && n[1] == o[1] && n[3] == o[3] && (n[2].as_f64().unwrap() - o[2].as_f64().unwrap()).abs() < 1e-9)
+        };
+        for (key, queries) in [("ranked", true), ("empty", false)] {
+            for (ci, c) in sit[key].as_array().unwrap().iter().enumerate() {
+                let hits = if queries {
+                    palette::rank_palette(c["q"].as_str().unwrap(), &items, &["file.save".to_string()], 60, &ctx)
+                } else {
+                    let recent: Vec<String> = c["recent"].as_array().unwrap().iter().map(|s| s.as_str().unwrap().to_string()).collect();
+                    palette::rank_palette("", &items, &recent, 60, &ctx)
+                };
+                let new: Vec<Value> = hits.iter().map(|h| serde_json::json!([h.item.kind.name(), h.item.id, h.score, h.group])).collect();
+                if !same(&new, &c["hits"]) {
+                    g["situations"][si][key][ci]["hits"] = Value::Array(new);
+                }
+            }
+        }
+    }
+    crate::app::bless::write("shell/palette.json.gz", &g);
+}
+
+/// Rewrites the menus' recorded situations (the menu bar as it resolves) in `data/shell/menus.json`.
+#[test]
+fn bless_menus() {
+    if !crate::app::bless::on() {
+        return;
+    }
+    let mut g = load("menus.json");
+    let md = MenuData::from_json(&g);
+    let reg = data::load_registry();
+    let n = g["situations"].as_array().unwrap().len();
+    for si in 0..n {
+        let sit = g["situations"][si].clone();
+        let tool_enabled: std::collections::HashMap<String, bool> = sit["toolEnabled"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_bool().unwrap())).collect();
+        let by_layers = |layers: &[String]| reg.all_tools().iter().find(|t| t.layers == layers).map(|t| tool_enabled.get(&t.id).copied().unwrap_or(true)).unwrap_or(true);
+        let dynamic: HashSet<String> = strs(&sit["dynamic"]).into_iter().collect();
+        let ctx = ResolveCtx { data: &md, registry: &reg, tool_enabled: &by_layers, workspaces: strs(&sit["workspaces"]), dynamic: &dynamic, hidden: HashSet::new() };
+        let all = reg.all_commands();
+        let named = ctx.listed_ids(&md.menus);
+        let full: Vec<Value> = md.menus.iter().map(|m| (m.label.clone(), ctx.resolve_menu(m, &md.menus, &all, &named))).filter(|(l, items)| !items.is_empty() || l.starts_with("my-")).map(|(l, items)| serde_json::json!({ "label": l, "items": tree(&items) })).collect();
+        let still = !sit["animated"].as_bool().unwrap();
+        let resolved: Vec<Value> = ctx.resolve_menus(still).into_iter().map(|(m, items)| serde_json::json!({ "label": m.label, "title": m.title(), "items": tree(&items) })).collect();
+        g["situations"][si]["full"] = Value::Array(full);
+        g["situations"][si]["resolved"] = Value::Array(resolved);
+    }
+    crate::app::bless::write_data("shell/menus.json", &g);
+}
+
+/// V is Select on every kind of layer: the key takes the Select for the layer you're on, where it always took the vector one.
+#[test]
+fn v_takes_the_select_for_the_layer_you_are_on() {
+    let reg = data::load_registry();
+    let table = table_with(&["tools.select", "tools.pixel-select", "tools.tile-select", "tools.brush"]);
+    let km = Keymap::build(&reg, "frameling", &Default::default());
+    let press = |key: &str, on: Option<&str>| {
+        let e = KeyEvent { key: key.into(), code: String::new(), ctrl: false, meta: false, alt: false, shift: false };
+        let cx = KeyCx { pointer_over_canvas: true, ..Default::default() };
+        let can = |c: &Command| table.has(&c.id);
+        keyboard::resolve(&km, &e, false, cx, &|c| can(c) && super::fits_layer(on, c.layers.as_deref()))
+            .or_else(|| keyboard::resolve(&km, &e, false, cx, &can))
+            .map(|c| c.id.clone())
+    };
+    assert_eq!(press("v", Some("vector")).as_deref(), Some("tools.select"));
+    assert_eq!(press("v", Some("pixel")).as_deref(), Some("tools.pixel-select"));
+    assert_eq!(press("v", Some("tilemap")).as_deref(), Some("tools.tile-select"));
+    // No layer: the first, as before. A key with nothing for this layer still works.
+    assert_eq!(press("v", None).as_deref(), Some("tools.select"));
+    assert_eq!(press("b", Some("tilemap")).as_deref(), Some("tools.brush"));
 }

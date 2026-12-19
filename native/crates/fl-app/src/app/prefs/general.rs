@@ -88,6 +88,14 @@ pub fn rows() -> Vec<GRow> {
             when: None,
         },
         GRow {
+            key: "startColours",
+            label: "Starting colours",
+            hint: "The pair of colours you start with, and the pair Shift+D brings back. Black and white is colour A black and colour B white. Ink and highlight is a dark ink and your theme's highlight colour. Colours you have already picked stay as they are.",
+            ctl: Seg(seg::<()>(&[("blackWhite", "Black and white", None), ("classic", "Ink and highlight", None)]), |p| p.start_colours.id().to_string(), |p, v| p.start_colours = StartColours::from_id(v).unwrap_or(StartColours::BlackWhite)),
+            later: None,
+            when: None,
+        },
+        GRow {
             key: "cleanTimeline",
             label: "Clean timeline",
             hint: "Off shows the detailed timeline: keys as diamonds, tweens with their easing, and rows for what changes on each layer. On shows one plain block per drawing.",
@@ -218,6 +226,22 @@ pub fn rows() -> Vec<GRow> {
             when: None,
         },
         GRow {
+            key: "shareSize",
+            label: "Tools share one size",
+            hint: "Change the size of one tool and every other tool with a size gets it too, so the brush, pencil and eraser always match. Off gives each tool its own size.",
+            ctl: Switch(|p| p.tools_share_size, |p, v| p.tools_share_size = v),
+            later: None,
+            when: None,
+        },
+        GRow {
+            key: "mouseThins",
+            label: "Mouse speed thins lines",
+            hint: "With a mouse, vector lines get thinner the faster you draw, the way a pen gets thinner the lighter you press. Off, every line is as wide as its size says, so the brush and the pencil match.",
+            ctl: Switch(|p| p.mouse_thins, |p, v| p.mouse_thins = v),
+            later: None,
+            when: None,
+        },
+        GRow {
             key: "thickOutlines",
             label: "Thicker pixel outlines",
             hint: "Pixel shapes (rectangle, ellipse, line, polygon, star) get an outline thicker than one pixel. Off keeps the classic one pixel line.",
@@ -228,7 +252,7 @@ pub fn rows() -> Vec<GRow> {
         GRow {
             key: "newPixelSize",
             label: "New pixel layer size",
-            hint: "How wide each square is on a pixel layer you make from the Pixels and Vectors switch, when no other pixel layer is there to copy. Bigger squares, chunkier art.",
+            hint: "How wide each square is on a pixel layer Frameling makes for you, when no other pixel layer is there to copy. Bigger squares, chunkier art.",
             ctl: Seg(["1", "2", "4", "8", "16", "32"].iter().map(|s| Opt::new(s, s)).collect(), |p| format!("{}", p.new_pixel_size), |p, v| p.new_pixel_size = v.parse().unwrap_or(NEW_PIXEL_DEFAULT)),
             later: None,
             when: None,

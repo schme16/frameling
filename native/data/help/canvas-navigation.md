@@ -10,6 +10,7 @@
 **Move the page**
 - Hold **Space** and drag. This works with any tool. A quick tap of Space, without dragging, plays or pauses your animation (Frameling asks the first time, and you can change it in Preferences > Behaviour).
 - Or use the middle mouse button, the **Hand** tool (H), hold **Shift** and scroll to slide sideways, or scroll with two fingers on a trackpad.
+- Go as far as you like, in any direction and at any zoom, so artboards a long way off are always in reach.
 
 **Lost your page?** Press **Ctrl+0** and it comes straight back.
 

@@ -20,23 +20,7 @@ pub struct Rect {
 
 /// The smallest rectangle holding every pixel that is not fully transparent. A blank frame gives a 1 x 1 corner.
 pub fn trim_bounds(img: &Image) -> Rect {
-    let (w, h) = (img.width as usize, img.height as usize);
-    let (mut x0, mut y0, mut x1, mut y1) = (w as i64, h as i64, -1i64, 0i64);
-    for y in 0..h {
-        for x in 0..w {
-            if img.rgba[(y * w + x) * 4 + 3] == 0 {
-                continue;
-            }
-            x0 = x0.min(x as i64);
-            x1 = x1.max(x as i64);
-            y0 = y0.min(y as i64);
-            y1 = y as i64;
-        }
-    }
-    if x1 < 0 {
-        return Rect { x: 0, y: 0, w: 1, h: 1 };
-    }
-    Rect { x: x0 as u32, y: y0 as u32, w: (x1 - x0 + 1) as u32, h: (y1 - y0 + 1) as u32 }
+    crate::visible::visible_box_of(img).unwrap_or(crate::visible::CORNER)
 }
 
 pub fn crop_image(img: &Image, r: Rect) -> Image {
@@ -74,6 +58,11 @@ pub struct Cells {
 /// Turns rendered frames into cells. With `dedupe`, a frame identical to the one before is not stored again, except where a clip
 /// begins (`cuts`, as indexes into `frames`), so every clip keeps its own frames.
 pub fn build_cells(frames: &[Image], trim: bool, dedupe: bool, cuts: &HashSet<i64>) -> Cells {
+    build_cells_boxed(frames, None, trim, dedupe, cuts)
+}
+
+/// The same, with the box to cut each frame to already worked out (from the art alone, so a painted page doesn't count as something to keep).
+pub fn build_cells_boxed(frames: &[Image], boxes: Option<&[Rect]>, trim: bool, dedupe: bool, cuts: &HashSet<i64>) -> Cells {
     let mut cells: Vec<Cell> = Vec::new();
     let mut cell_of_frame = Vec::new();
     let mut last: Option<&Image> = None;
@@ -84,7 +73,7 @@ pub fn build_cells(frames: &[Image], trim: bool, dedupe: bool, cuts: &HashSet<i6
             cell_of_frame.push(k);
             continue;
         }
-        let t = if trim { trim_bounds(f) } else { Rect { x: 0, y: 0, w: f.width, h: f.height } };
+        let t = if trim { boxes.and_then(|b| b.get(i).copied()).unwrap_or_else(|| trim_bounds(f)) } else { Rect { x: 0, y: 0, w: f.width, h: f.height } };
         cells.push(Cell { image: crop_image(f, t), trim: t, source: (f.width, f.height), held: 1 });
         cell_of_frame.push(cells.len() - 1);
         last = Some(f);

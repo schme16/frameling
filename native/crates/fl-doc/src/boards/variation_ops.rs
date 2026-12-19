@@ -196,6 +196,10 @@ pub fn make_variation(d: &mut Value, from: &str, name: Option<&str>, copies: &mu
     let mut scratch = Blobs::default();
     let (content, made) = resolve_content(&obj_of(Some(&base)), &drawings, &obj_of(Some(&ov)), &id, &drawings, &mut scratch);
     art.insert("content".into(), Value::Object(content));
+    // In the folder of the one it lands under, so the family stays in one piece.
+    if let Some(f) = list(d, "artboards")[last].get("folder").cloned() {
+        art.insert("folder".into(), f);
+    }
     boards_mut(d).insert(last + 1, Value::Object(art));
     if let Some(Value::Object(ds)) = d.get_mut("drawings") {
         for (k, v) in made {

@@ -130,15 +130,6 @@ pub fn zoom_to_rect(r: &Rect, vw: f64, vh: f64, padding: f64) -> View {
     View { zoom, pan_x: vw / 2.0 - (r.x + r.w / 2.0) * zoom, pan_y: vh / 2.0 - (r.y + r.h / 2.0) * zoom }
 }
 
-/// Keeps a little of the stage in sight, so it can't be panned off into the void.
-pub fn clamp_pan(v: &View, vw: f64, vh: f64, dw: f64, dh: f64, keep: f64) -> View {
-    let w = dw * v.zoom;
-    let h = dh * v.zoom;
-    let kx = keep.min(w).min(vw / 2.0);
-    let ky = keep.min(h).min(vh / 2.0);
-    View { zoom: v.zoom, pan_x: (vw - kx).min((kx - w).max(v.pan_x)), pan_y: (vh - ky).min((ky - h).max(v.pan_y)) }
-}
-
 /// How big a bite one wheel notch takes out of the zoom.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ZoomStep {
@@ -255,7 +246,6 @@ mod tests {
                 }
                 "zoomAbout" => same_view(&at, zoom_about(&view_of(&c["v"]), n(&c["zoom"]), n(&c["sx"]), n(&c["sy"])), out),
                 "centerView" => same_view(&at, center_view(&view_of(&c["v"]), n(&c["vw"]), n(&c["vh"]), n(&c["dw"]), n(&c["dh"])), out),
-                "clampPan" => same_view(&at, clamp_pan(&view_of(&c["v"]), n(&c["vw"]), n(&c["vh"]), n(&c["dw"]), n(&c["dh"]), n(&c["keep"])), out),
                 "stageDeviceRect" => {
                     let r = stage_device_rect(&view_of(&c["v"]), n(&c["dw"]), n(&c["dh"]), n(&c["dpr"]));
                     assert_eq!(r, rect_of(out), "{at}");

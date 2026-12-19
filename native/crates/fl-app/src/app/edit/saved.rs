@@ -342,7 +342,11 @@ fn body(ui: &mut Ui, cx: &mut Cx, fm: &mut Form, rows: &[Value], can_save: bool,
                     }
                     *text = text.chars().take(MAX_NAME).collect();
                     if resp.lost_focus() && act.is_none() {
-                        *act = Some(Do::Rename(id.clone(), text.clone()));
+                        if !ui.input(|i| i.key_pressed(Key::Escape)) && (ui.input(|i| i.key_pressed(Key::Enter)) || crate::app::controls::away_keeps()) {
+                            *act = Some(Do::Rename(id.clone(), text.clone()));
+                        } else {
+                            fm.renaming = None;
+                        }
                     }
                 }
             } else {

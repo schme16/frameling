@@ -9,6 +9,7 @@
 
 use super::fill::place_on_grid;
 use crate::app::draw::magnetic::{MagneticTrace, PixelSource};
+use super::words::{fresh, in_words, mask_with_words, put_words, with_words, word_at, words_here};
 use super::Pixel;
 use crate::app::draw::dab::session::{trim_pixels, Block, Session};
 use crate::app::draw::dab::{block_of, pixel_grid};
@@ -20,6 +21,7 @@ use fl_pen::stream::ToolPointer;
 use fl_pixel::mask::*;
 use fl_pixel::px::doc_to_pixel;
 use fl_pixel::transform::{flip_h, flip_v, flip_in_selection, Around};
+use fl_text::pixel::KeptText;
 use serde_json::Value;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -82,6 +84,10 @@ pub struct PixelClip {
     pub height: usize,
     pub pixels: Vec<u8>,
     pub mask: Mask,
+    /// Words that were in the selection: they paste as words.
+    pub words: Vec<KeptText>,
+    /// The selection was only words, not the pixels under them.
+    pub only_words: bool,
 }
 
 /// Pixels lifted off the drawing while they are moved.
@@ -98,6 +104,10 @@ pub struct Floating {
     src: Vec<u8>,
     /// The selection, where it started.
     mask: Mask,
+    /// The words going with the pixels, where they started. For a copy they are new ones.
+    words: Vec<KeptText>,
+    /// Only words were picked, so the pixels under them stay.
+    only_words: bool,
     pub dx: i64,
     pub dy: i64,
     label: String,
@@ -109,6 +119,17 @@ pub struct Floating {
     sel_before: Option<Mask>,
     /// The drawing's pixels when they were lifted, to notice anything else changing it meanwhile.
     from: Option<String>,
+}
+
+impl Floating {
+    pub(super) fn has_words(&self) -> bool {
+        !self.words.is_empty()
+    }
+
+    /// The selection where the lifted pixels and words are now.
+    fn mask_now(&self) -> Mask {
+        mask_with_words(shift_mask(&self.mask, self.dx, self.dy), &self.words, self.dx, self.dy)
+    }
 }
 
 pub(in crate::app::draw) enum Gesture {
@@ -193,7 +214,7 @@ impl Pixel {
     /// The selection as painting sees it: where the lifted pixels are now, else the one that is set. None when it is not on this grid.
     pub fn selection(&self) -> Option<Mask> {
         if let Some(f) = &self.float {
-            return Some(shift_mask(&f.mask, f.dx, f.dy));
+            return Some(f.mask_now());
         }
         self.sel.clone()
     }
@@ -203,8 +224,20 @@ impl Pixel {
         self.float.is_some() || self.sel.is_some()
     }
 
+    /// The box round the lifted pixels where they are now, in art pixels (x, y, w, h), also when part of it is off the page.
+    pub fn float_box(&self) -> Option<(i64, i64, i64, i64)> {
+        let f = self.float.as_ref()?;
+        let b = mask_bounds(&f.mask)?;
+        Some((b.x0 as i64 + f.dx, b.y0 as i64 + f.dy, b.x1 as i64 - b.x0 as i64 + 1, b.y1 as i64 - b.y0 as i64 + 1))
+    }
+
     pub fn is_floating(&self) -> bool {
         self.float.is_some()
+    }
+
+    /// Floating pixels that would change the drawing when they land: a paste, or a lift that has moved. Undo takes these back first.
+    pub fn float_changed(&self) -> bool {
+        self.float.as_ref().is_some_and(|f| f.pasted || f.dx != 0 || f.dy != 0)
     }
 
     pub(in crate::app::draw) fn float_live(&self) -> Option<Rc<RefCell<Session>>> {
@@ -269,6 +302,9 @@ impl Draw {
             };
         };
         self.live_changed = true;
+        if mode == Pick::Box && self.select_double_pixel_text(&layer, e, cx) {
+            return;
+        }
         if let Some(Gesture::Lasso { open: true, .. }) = &self.px.sg {
             // A polygon waits for its next corner; back on the first one closes it.
             let zoom = cx.zoom;
@@ -294,7 +330,7 @@ impl Draw {
         let cell = cell_of((e.x, e.y), size);
         let copy = e.alt && !e.shift && cx.choices.current_choice("select.altInside").as_deref() != Some("subtract");
         if let Some(sel) = self.px.selection() {
-            if !e.shift && (!e.alt || copy) && mask_has(&sel, cell.0, cell.1) {
+            if !e.shift && (!e.alt || copy) && (mask_has(&sel, cell.0, cell.1) || self.on_picked_words(&sel, cell, cx)) {
                 // Copying pixels that are already lifted puts them down first, then copies them from there.
                 if copy && self.px.is_floating() {
                     self.drop_floating(cx);
@@ -305,6 +341,18 @@ impl Draw {
             }
         }
         let op = op_for(e, self.px.select.op);
+        if matches!(mode, Pick::Wand | Pick::Box) {
+            if let Some(k) = word_at(cx.store, cell) {
+                // Words under the pointer are picked whole. With Select they can be dragged off straight away, as a shape can.
+                if mode == Pick::Wand || (op == SelectOp::Replace && !e.alt) {
+                    self.pick_word(&k, (w, h), op, cx);
+                    if mode == Pick::Box && self.px.sel.is_some() {
+                        self.px.sg = Some(Gesture::Move { start_cell: cell, from: (0, 0), size, lifted: false, copy: false });
+                    }
+                    return;
+                }
+            }
+        }
         if mode == Pick::Wand {
             if self.px.is_floating() {
                 self.drop_floating(cx);
@@ -400,14 +448,24 @@ impl Draw {
                 let Some((_, w, h)) = grid_of(cx) else { return };
                 let clicked = ((e.x - start.0).powi(2) + (e.y - start.1).powi(2)).sqrt() * cx.zoom < DRAG_PX;
                 if clicked {
+                    // A plain click picks what you can see there, on whichever layer (when that option is on).
+                    if !e.shift && !e.alt && self.pixel_click_pick(e, op, cx) {
+                        return;
+                    }
+                    // Shift adds the words clicked to the selection, Alt takes them out.
+                    if let Some(k) = word_at(cx.store, cell_of((e.x, e.y), size)) {
+                        return self.pick_word(&k, (w, h), op, cx);
+                    }
                     // A click off the selection lets go of it.
                     if op == SelectOp::Replace {
                         self.set_pixel_selection(None, cx);
                     }
                     return;
                 }
+                self.selection_stays_here(&[start, (e.x, e.y)], cx);
                 let (p, q) = (cell_of(start, size), cell_of((e.x, e.y), size));
                 self.apply_mask(rect_mask(w, h, p.0, p.1, q.0, q.1), op, cx);
+                self.say_words_whole(cx);
             }
             None => {}
         }
@@ -421,13 +479,21 @@ impl Draw {
             Some(m) => m.outline(),
             None => pts,
         };
+        if !self.px.fill_loop {
+            self.selection_stays_here(&pts, cx);
+        }
         let pts: Vec<(f64, f64)> = pts.iter().map(|p| (p.0 / size, p.1 / size)).collect();
+        if std::mem::take(&mut self.px.fill_loop) {
+            self.live_changed = true;
+            return self.lasso_fill_finish(&pts, cx);
+        }
         if pts.len() < 3 {
             if op == SelectOp::Replace {
                 self.set_pixel_selection(None, cx);
             }
         } else {
             self.apply_mask(polygon_mask(w, h, &pts), op, cx);
+            self.say_words_whole(cx);
         }
         self.live_changed = true;
     }
@@ -447,9 +513,31 @@ impl Draw {
     }
 
     pub(in crate::app::draw) fn psel_cancel(&mut self) {
+        self.px.fill_loop = false;
         // A drag that already lifted pixels keeps them lifted where they were before it; anything else is dropped.
         if let Some(Gesture::Move { from, lifted: true, .. }) = self.px.sg.take() {
             self.move_floating(from.0, from.1);
+        }
+    }
+
+    /// Picks the pixels you can see at the pointer on the active pixel layer: all of them, or just the piece touching the one clicked.
+    pub(in crate::app::draw) fn pick_pixels_here(&mut self, e: &ToolPointer, op: SelectOp, whole: bool, cx: &mut Cx) {
+        let Some((layer, w, h)) = grid_of(cx) else { return };
+        let cell = cell_of((e.x, e.y), f_or(&layer, "pixelSize", 1.0).max(1.0));
+        if let Some(k) = word_at(cx.store, cell) {
+            return self.pick_word(&k, (w, h), op, cx);
+        }
+        let (px, _) = grid_pixels(cx, w, h);
+        let m = if whole { seen_mask(&px, w, h) } else { piece_mask(&px, w, h, cell.0, cell.1) };
+        self.selection_stays_here(&[(e.x, e.y)], cx);
+        self.apply_mask(m, op, cx);
+    }
+
+    /// Is the pointer on words that are picked (or being moved)? Anywhere in their box counts, not only on a letter.
+    fn on_picked_words(&self, sel: &Mask, cell: (i64, i64), cx: &Cx) -> bool {
+        match &self.px.float {
+            Some(f) => in_words(&f.words, cell, f.dx, f.dy),
+            None => in_words(&self.picked_words(cx.store, sel).0, cell, 0, 0),
         }
     }
 
@@ -466,6 +554,16 @@ impl Draw {
         self.px.sel = m.filter(|m| !mask_empty(Some(m)));
         self.px.changed();
         self.live_changed = true;
+    }
+
+    /// The drawing on this frame as a whole grid, and how wide it is.
+    #[cfg(test)]
+    pub fn grid_now(&self, store: &fl_doc::store::Store) -> (Vec<u8>, usize) {
+        let ui = store.ui();
+        let layer = fl_doc::doc::find_layer(store.doc(), ui.active_layer_id.as_deref()).or_else(|| list(store.doc(), "layers").last()).expect("a layer");
+        let (w, h) = pixel_grid(store.doc(), layer);
+        let d = active_drawing_plain(store.doc(), ui.active_layer_id.as_deref(), ui.frame).expect("a drawing");
+        (place_on_grid(&super::block_placed(d, &store.blobs), w, h), w)
     }
 
     /// Lifts the selected pixels off the drawing so they can be moved. `copy` leaves the originals where they are.
@@ -485,11 +583,19 @@ impl Draw {
         let ui = cx.store.ui().clone();
         let (pixels, drawing) = grid_pixels(cx, w, h);
         let session = self.float_session(cx, &layer, drawing.as_deref(), w, h);
-        let base = if copy { pixels.clone() } else { clear_pixels(&pixels, &m) };
-        let src = extract_pixels(&pixels, &m);
+        let (words, part) = self.picked_words(cx.store, &m);
+        let only_words = !words.is_empty() && mask_empty(Some(&part));
+        let label = if only_words { label.replace("pixels", "text") } else { label.to_string() };
+        // Words that move are left off the page and shown with the lifted pixels; a copy leaves them and takes new ones.
+        if !copy {
+            session.borrow_mut().words_out = words.iter().map(|k| k.id.clone()).collect();
+        }
+        let words = if copy { fresh(words) } else { words };
+        let base = if copy { pixels.clone() } else { clear_pixels(&pixels, &part) };
+        let src = extract_pixels(&pixels, &part);
         let from = blob_key(cx);
         let sel_before = self.px.sel.clone();
-        self.px.float = Some(Floating { layer_id: s(&layer, "id").unwrap_or("").into(), tool: ui.tool.clone(), frame: ui.frame, width: w, height: h, base, src, mask: m, dx: 0, dy: 0, label: label.into(), pasted: copy, session, sel_before, from });
+        self.px.float = Some(Floating { layer_id: s(&layer, "id").unwrap_or("").into(), tool: ui.tool.clone(), frame: ui.frame, width: w, height: h, base, src, mask: m, words, only_words, dx: 0, dy: 0, label, pasted: copy, session, sel_before, from });
         self.show_float();
         true
     }
@@ -506,7 +612,7 @@ impl Draw {
     /// The canvas shows the drawing with the lifted pixels where they are now.
     fn show_float(&mut self) {
         let Some(f) = &self.px.float else { return };
-        let comp = overlay_pixels(&f.base, &f.src, f.width, f.height, f.dx, f.dy);
+        let comp = with_words(overlay_pixels(&f.base, &f.src, f.width, f.height, f.dx, f.dy), &f.words, f.width, f.height, f.dx, f.dy);
         let mut sess = f.session.borrow_mut();
         sess.reset();
         for y in 0..f.height {
@@ -545,7 +651,10 @@ impl Draw {
     pub fn drop_floating(&mut self, cx: &mut Cx) {
         let Some(f) = self.px.float.take() else { return };
         let out = overlay_pixels(&f.base, &f.src, f.width, f.height, f.dx, f.dy);
-        let moved = shift_mask(&f.mask, f.dx, f.dy);
+        let moved = f.mask_now();
+        if f.only_words {
+            self.px.note_letters(moved.clone(), moved.clone());
+        }
         self.px.sel = if mask_empty(Some(&moved)) { None } else { Some(moved) };
         self.live_changed = true;
         if f.dx == 0 && f.dy == 0 && !f.pasted {
@@ -556,7 +665,8 @@ impl Draw {
         if ui.active_layer_id.as_deref() == Some(f.layer_id.as_str()) && ui.frame == f.frame {
             let placed = trim_pixels(out, f.width, f.height, 0, 0);
             self.px.hist.landing_before = Some(f.sel_before.clone());
-            self.commit_block(cx, &f.label, placed, false, None);
+            let (words, dx, dy) = (f.words, f.dx, f.dy);
+            self.commit_block_then(cx, &f.label, placed, false, None, move |o| put_words(o, &[], &words, dx, dy));
             self.psel_follow(cx);
         } else {
             self.hints.push("The moved pixels were let go of, because the frame they were on changed.".into());
@@ -564,9 +674,10 @@ impl Draw {
         self.px.changed();
     }
 
-    /// Puts lifted pixels back where they came from, without changing anything (Escape on a move).
+    /// Puts lifted pixels back where they came from, without changing anything (Undo on a paste or a move).
     pub fn cancel_floating(&mut self) {
         if let Some(f) = self.px.float.take() {
+            self.px.float_open.set(false);
             // A paste that is undone leaves nothing selected; anything else goes back to the selection it came from.
             self.px.sel = if f.pasted && f.label == "Paste" { None } else { Some(f.mask) };
             self.px.changed();
@@ -626,6 +737,7 @@ impl Draw {
             ToolCmd::Duplicate => {
                 self.duplicate_pixels(cx);
             }
+            ToolCmd::PutBackPixels => self.cancel_floating(),
             _ => return false,
         }
         let _ = layer;
@@ -662,6 +774,7 @@ impl Draw {
             return None;
         };
         let (pixels, _) = grid_pixels(cx, w, h);
+        let pixels = with_words(pixels, &words_here(cx.store), w, h, 0, 0);
         match fl_pixel::stamp_from::pixel_stamp_from(&pixels, w, &m, keep) {
             Ok(r) => Some(r),
             Err(fl_pixel::stamp_from::NoStamp::Big) => {
@@ -745,6 +858,10 @@ impl Draw {
 
     /// Flip left-right or up-down: the selected pixels around the middle of the selection, else the whole drawing around what is drawn.
     pub fn flip_pixels(&mut self, horizontal: bool, cx: &mut Cx) -> bool {
+        if let Some(why) = self.words_in_the_way(cx.store) {
+            self.says.push(why.into());
+            return true;
+        }
         if self.px.is_floating() {
             self.drop_floating(cx);
         }
@@ -800,6 +917,12 @@ impl Draw {
             }
             PixelOp::AutoLevels => ("Auto levels".into(), SelectionKind::Clip),
         };
+        if matches!(kind, SelectionKind::Transform) {
+            if let Some(why) = self.words_in_the_way(cx.store) {
+                self.says.push(why.into());
+                return true;
+            }
+        }
         // Levels and Curves: the tables, and for Auto levels the tables the picture's own histogram asks for.
         let sel_now = self.px.selection().filter(|m| m.width == w && m.height == h);
         let luts = match op {
@@ -938,15 +1061,17 @@ impl Draw {
         if let Some(f) = &self.px.float {
             let empty = vec![0u8; f.src.len()];
             let pixels = overlay_pixels(&empty, &f.src, f.width, f.height, f.dx, f.dy);
-            self.px.clip = Some(PixelClip { width: f.width, height: f.height, pixels, mask: shift_mask(&f.mask, f.dx, f.dy) });
+            self.px.clip = Some(PixelClip { width: f.width, height: f.height, pixels, mask: f.mask_now(), words: f.words.iter().map(|k| KeptText { x: k.x + f.dx, y: k.y + f.dy, ..k.clone() }).collect(), only_words: f.only_words });
             self.px.clip_set = true;
             return true;
         }
         let Some((_, w, h)) = grid_of(cx) else { return false };
         let Some(m) = self.px.sel.clone().filter(|m| m.width == w && m.height == h) else { return false };
         let (grid, drawing) = grid_pixels(cx, w, h);
-        let pixels = if drawing.is_some() { extract_pixels(&grid, &m) } else { vec![0; w * h * 4] };
-        self.px.clip = Some(PixelClip { width: w, height: h, pixels, mask: m });
+        let (words, part) = self.picked_words(cx.store, &m);
+        let only_words = !words.is_empty() && mask_empty(Some(&part));
+        let pixels = if drawing.is_some() { extract_pixels(&grid, &part) } else { vec![0; w * h * 4] };
+        self.px.clip = Some(PixelClip { width: w, height: h, pixels, mask: m, words, only_words });
         self.px.clip_set = true;
         true
     }
@@ -965,7 +1090,15 @@ impl Draw {
         if !cx.store.ui().tool.starts_with("pixel-select") {
             cx.store.set_ui(fl_doc::store::UiPatch { tool: Some("pixel-select".into()), ..Default::default() });
         }
-        self.float_pixels(pixels, mask, "Paste", cx)
+        if !self.float_pixels(pixels, mask, "Paste", cx) {
+            return false;
+        }
+        if let Some(f) = self.px.float.as_mut().filter(|_| !c.words.is_empty()) {
+            f.words = fresh(c.words);
+            f.only_words = c.only_words;
+            self.show_float();
+        }
+        true
     }
 
     /// Puts pixels down as floating, ready to move: a paste (`floatPixels`). `src` and `mask` are the size of the active layer's grid.
@@ -982,7 +1115,7 @@ impl Draw {
         let session = self.float_session(cx, &layer, drawing.as_deref(), w, h);
         let from = blob_key(cx);
         let sel_before = self.px.sel.clone();
-        self.px.float = Some(Floating { layer_id: s(&layer, "id").unwrap_or("").into(), tool: ui.tool.clone(), frame: ui.frame, width: w, height: h, base, src, mask: mask.clone(), dx: 0, dy: 0, label: label.into(), pasted: true, session, sel_before, from });
+        self.px.float = Some(Floating { layer_id: s(&layer, "id").unwrap_or("").into(), tool: ui.tool.clone(), frame: ui.frame, width: w, height: h, base, src, mask: mask.clone(), words: Vec::new(), only_words: false, dx: 0, dy: 0, label: label.into(), pasted: true, session, sel_before, from });
         self.px.sel = Some(mask);
         self.show_float();
         self.px.changed();
@@ -1005,24 +1138,33 @@ impl Draw {
     fn delete_pixels(&mut self, cx: &mut Cx, label: &str) {
         if let Some(f) = self.px.float.take() {
             // Throws the lifted pixels away, keeping the hole they left.
-            self.px.sel = Some(shift_mask(&f.mask, f.dx, f.dy)).filter(|m| !mask_empty(Some(m)));
+            self.px.sel = Some(f.mask_now()).filter(|m| !f.only_words && !mask_empty(Some(m)));
             self.px.changed();
             self.px.hist.landing_before = Some(f.sel_before.clone());
             self.live_changed = true;
             let placed = trim_pixels(f.base, f.width, f.height, 0, 0);
-            self.commit_block(cx, label, placed, false, None);
+            let off: Vec<String> = f.words.into_iter().map(|k| k.id).collect();
+            self.commit_block_then(cx, label, placed, false, None, move |o| put_words(o, &off, &[], 0, 0));
             self.psel_follow(cx);
             return;
         }
         let Some((_, w, h)) = grid_of(cx) else { return };
         let Some(m) = self.px.sel.clone().filter(|m| m.width == w && m.height == h) else { return };
         let (pixels, _) = grid_pixels(cx, w, h);
-        let out = clear_pixels(&pixels, &m);
-        if out == pixels {
+        let (words, part) = self.picked_words(cx.store, &m);
+        let out = clear_pixels(&pixels, &part);
+        if out == pixels && words.is_empty() {
             return;
         }
+        // Nothing is left to show a selection round once words go.
+        let only_words = !words.is_empty() && mask_empty(Some(&part));
+        if only_words {
+            self.px.sel = None;
+        }
+        let label = if only_words { label.replace("pixels", "text") } else { label.to_string() };
         let placed = trim_pixels(out, w, h, 0, 0);
-        self.commit_block(cx, label, placed, false, None);
+        let off: Vec<String> = words.into_iter().map(|k| k.id).collect();
+        self.commit_block_then(cx, &label, placed, false, None, move |o| put_words(o, &off, &[], 0, 0));
         self.psel_follow(cx);
     }
 

@@ -498,7 +498,7 @@ pub fn why_off(label: Option<&str>, layers: &[String], kind: Option<&str>) -> St
     let name = label.unwrap_or("This tool");
     let needs = if layers.iter().any(|l| l == "pixel") && !layers.iter().any(|l| l == "vector") { "pixel" } else { "vector" };
     let on = kind_word(kind.unwrap_or("vector"));
-    format!("{name} works on {needs} layers, and you're on a {on} layer. Pick {}, or press {} at the top of the rail, and you switch to a {needs} layer.", label.unwrap_or("it"), if needs == "pixel" { "Pixels" } else { "Vectors" })
+    format!("{name} works on {needs} layers, and you're on a {on} layer. Pick {} and you go to a {needs} layer.", label.unwrap_or("it"))
 }
 
 /// The arrangement with one group named. An empty name takes the name away. The same arrangement comes back when nothing changes.

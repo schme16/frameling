@@ -43,6 +43,23 @@ pub fn apply(dock: &mut Dock) {
                     m.move_panel("notes", Zone::Left, None);
                     m.move_panel("history", Zone::Left, None);
                 }
+                // Any panel docked along the bottom, brought to the front (`bottom-layers`), or just brought to the front (`show-layers`).
+                w if w.starts_with("bottom-") && !w.starts_with("bottomh-") => {
+                    m.move_panel(&w["bottom-".len()..], Zone::Bottom, None);
+                    m.show_panel(&w["bottom-".len()..]);
+                }
+                // A panel docked on the right (`side-scripts`), for the two that start along the bottom.
+                w if w.starts_with("side-") => {
+                    m.move_panel(&w["side-".len()..], Zone::Right, None);
+                    m.show_panel(&w["side-".len()..]);
+                }
+                w if w.starts_with("show-") => m.show_panel(&w["show-".len()..]),
+                // The bottom's height (`bottomh-220`).
+                w if w.starts_with("bottomh-") => {
+                    if let Ok(n) = w["bottomh-".len()..].parse::<f64>() {
+                        m.resize_zone(Zone::Bottom, n, false);
+                    }
+                }
                 // The right side's width, for narrow and wide pictures (`right-200`).
                 w if w.starts_with("right-") => {
                     if let Ok(n) = w["right-".len()..].parse::<f64>() {
@@ -70,4 +87,34 @@ pub fn apply(dock: &mut Dock) {
         let state = DragState { kind: DragKind::Panel, panels: vec!["timeline".into()], label: "Timeline".into(), x, y, target, tools_at: None };
         dock.st.drag = Some(Drag { state, from: ViewportId::from_hash_of("demo"), float: None });
     }
+}
+
+/// `FRAMELING_DOCK_DEMO=...+select`: every shape of the drawing on show picked, for pictures of the panels that only have something to
+/// say once something is picked (Position and size, Align, Effects on shapes...).
+/// The file opens on a worker, so this is tried every frame until there is something to pick, then once.
+pub fn select(store: &std::rc::Rc<std::cell::RefCell<fl_doc::store::Store>>) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static DONE: AtomicBool = AtomicBool::new(false);
+    if DONE.load(Ordering::Relaxed) {
+        return;
+    }
+    let Ok(name) = std::env::var("FRAMELING_DOCK_DEMO") else {
+        DONE.store(true, Ordering::Relaxed);
+        return;
+    };
+    if !name.split('+').any(|n| n == "select") {
+        DONE.store(true, Ordering::Relaxed);
+        return;
+    }
+    let ids: Vec<String> = {
+        let st = store.borrow();
+        let ui = st.ui();
+        let Some(d) = crate::app::draw::edit::active_drawing(st.doc(), ui.active_layer_id.as_deref(), ui.frame) else { return };
+        fl_doc::jv::list(&d, "shapes").iter().filter_map(|sh| sh.get("id").and_then(|v| v.as_str()).map(str::to_string)).collect()
+    };
+    if ids.is_empty() {
+        return;
+    }
+    store.borrow_mut().set_ui(fl_doc::store::UiPatch { selection: Some(ids), ..Default::default() });
+    DONE.store(true, Ordering::Relaxed);
 }

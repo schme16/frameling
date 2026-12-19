@@ -1,7 +1,7 @@
 //! The paint bucket on a pixel layer (`src/tools/fill.ts`, `fillPixels`): a flood fill of the clicked colour on the whole grid.
 
 use super::edit::doc_palette;
-use crate::app::draw::bucket::{NO_FILL, ON_LINE, OUTSIDE, SAME};
+use crate::app::draw::bucket::{ON_LINE, OUTSIDE, SAME};
 use crate::app::draw::dab::{pixel_grid, session::Placed};
 use crate::app::draw::edit::active_drawing_plain;
 use crate::app::draw::{Cx, Draw};
@@ -102,13 +102,14 @@ pub fn clip_to_mask(before: &[u8], after: &[u8], m: &Mask) -> Vec<u8> {
 impl Draw {
     /// The bucket on a pixel layer.
     pub(in crate::app::draw) fn pixel_fill(&mut self, e: &ToolPointer, cx: &mut Cx) {
-        let (ui_color, fill_color) = {
+        let (ui_color, colour_a) = {
             let ui = cx.store.ui();
-            (ui.color.clone(), ui.fill_color.clone())
+            (ui.color.clone(), fl_doc::colour::colour_a(ui))
         };
-        // The bucket pours Paint in the Pixel workspace, the fill colour elsewhere.
-        let colour = if self.px.opts.paint_wells { Some(ui_color) } else { fill_color }.filter(|c| !c.is_empty());
-        let Some(colour) = colour else { return self.hints.push(NO_FILL.into()) };
+        // The bucket pours colour A. Colour A of none pours clear: the patch is wiped back to see-through.
+        let colour = if self.px.opts.paint_wells && colour_a.is_some() { Some(ui_color) } else { colour_a }.filter(|c| !c.is_empty());
+        let clear = colour.is_none();
+        let colour = colour.unwrap_or_else(|| "#00000000".to_string());
         let (li, _) = crate::app::draw::edit::active_layer(cx.store.doc(), cx.store.ui().active_layer_id.as_deref());
         let Some(li) = li else { return };
         let layer = list(cx.store.doc(), "layers")[li].clone();
@@ -126,7 +127,7 @@ impl Draw {
         let doc = cx.store.doc();
         let rgba = parse_hex(&colour).unwrap_or([0, 0, 0, 255]);
         // A palette-locked layer only takes palette colours.
-        let color = if fl_doc::jv::has(&layer, "paletteLock") { snap_to_palette(rgba, &doc_palette(doc)) } else { rgba };
+        let color = if clear { [0, 0, 0, 0] } else if fl_doc::jv::has(&layer, "paletteLock") { snap_to_palette(rgba, &doc_palette(doc)) } else { rgba };
         let fo = self.fill;
         let (gw, gh) = pixel_grid(doc, &layer);
         let ui = cx.store.ui();
@@ -153,6 +154,9 @@ impl Draw {
                 if px < 0 || py < 0 || px >= gw as i64 || py >= gh as i64 {
                     return;
                 }
+                if clear {
+                    return self.hints.push(crate::app::draw::bucket::NOTHING_TO_CLEAR.into());
+                }
                 if on_wall(px, py) {
                     return self.hints.push(ON_LINE.into());
                 }
@@ -165,22 +169,66 @@ impl Draw {
                 return self.hints.push(EMPTY_SPOT.into());
             }
             let scope = Scope { every_frame: e.shift, every_layer: e.modifier };
-            return self.recolour_everywhere(cx, &layer, &base, (gw, px, py), rgba, tolerance.unwrap_or(0.0), scope);
+            return self.recolour_everywhere(cx, &layer, &base, (gw, px, py), if clear { color } else { rgba }, tolerance.unwrap_or(0.0), scope);
         }
         let r = flood_fill_points(&base, gw, gh, &points, color, &PixelFillOptions { mode, wrap: wrap_on, tolerance, walls: walls.as_deref() });
         if existing.is_some() && r.changed == 0 {
             return self.hints.push(SAME.into());
         }
         // A smooth edge: the pixels round the rim of the patch are only half painted. A layer held to its palette stays crisp.
-        let pixels = if fo.smooth && !fl_doc::jv::has(&layer, "paletteLock") { soften_edge(&base, &r.pixels, gw, gh) } else { r.pixels };
+        let pixels = if fo.smooth && !clear && !fl_doc::jv::has(&layer, "paletteLock") { soften_edge(&base, &r.pixels, gw, gh) } else { r.pixels };
         let filled = match &mask {
             Some(m) => clip_to_mask(&base, &pixels, m),
             None => pixels,
         };
         let placed = fl_doc_trim(filled, gw, gh);
         self.commit_block(cx, "Fill", placed, false, None);
+        if mode == FillMode::Contiguous && px >= 0 && py >= 0 && (px as usize) < gw && (py as usize) < gh {
+            let i = (py as usize * gw + px as usize) * 4;
+            if self.fill_streak.note([base[i], base[i + 1], base[i + 2], base[i + 3]], color) && tip_once(ALL_OF_COLOUR_TIP_ID) {
+                self.says.push(ALL_OF_COLOUR_TIP.into());
+                self.offers.push(("Turn it off".into(), "fill.onlyTouching".into()));
+            }
+        }
         self.pop = Some(crate::app::draw::Pop { x: px as f64 * ps + ps / 2.0, y: py as f64 * ps + ps / 2.0, color: colour, at: std::time::Instant::now() });
     }
+}
+
+/// Fills in a row on the same colour with the same Paint before the tip about Only touching comes.
+pub const STREAK_FOR_TIP: u32 = 3;
+pub const ALL_OF_COLOUR_TIP_ID: &str = "bucket.allOfColour";
+pub const ALL_OF_COLOUR_TIP: &str = "Filling every patch of that colour one by one? Turn off Only touching on the bar and one click fills them all.";
+
+/// The pixel bucket's run of fills: the colour clicked on, the colour poured, and how many in a row.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Streak {
+    last: Option<([u8; 4], [u8; 4])>,
+    count: u32,
+}
+
+impl Streak {
+    /// Counts a fill of `target` with `paint`, and says whether this is the one that should bring the tip (exactly the third in a row).
+    pub fn note(&mut self, target: [u8; 4], paint: [u8; 4]) -> bool {
+        if self.last == Some((target, paint)) {
+            self.count += 1;
+        } else {
+            self.last = Some((target, paint));
+            self.count = 1;
+        }
+        self.count == STREAK_FOR_TIP
+    }
+}
+
+/// True the first time a tip is asked for on this computer, false ever after (kept in `tips.json` beside the settings). With no
+/// settings folder the tip stays quiet rather than coming every time.
+pub fn tip_once(id: &str) -> bool {
+    let Some(path) = crate::app::shell::prefs::config_dir().map(|d| d.join("tips.json")) else { return false };
+    let mut seen: Vec<String> = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    if seen.iter().any(|s| s == id) {
+        return false;
+    }
+    seen.push(id.to_string());
+    std::fs::write(&path, serde_json::to_string(&seen).unwrap_or_default()).is_ok()
 }
 
 /// What the scope keys reach with the bucket on "Fill all of this colour": Shift every frame, Ctrl (Cmd) every layer, both together all of both.
@@ -216,7 +264,7 @@ pub fn scope_drawings(doc: &Value, active_layer_id: &str, frame: f64, scope: Sco
 }
 
 impl Draw {
-    /// Swaps the colour under the pointer for the Paint colour in every drawing the scope reaches, as one undo step.
+    /// Swaps the colour under the pointer for colour A in every drawing the scope reaches, as one undo step.
     #[allow(clippy::too_many_arguments)]
     fn recolour_everywhere(&mut self, cx: &mut Cx, layer: &Value, base: &[u8], at: (usize, i64, i64), colour: [u8; 4], tolerance: f64, scope: Scope) {
         let (gw, px, py) = at;
@@ -361,5 +409,28 @@ mod soften_tests {
         filled[4..8].copy_from_slice(&[0, 0, 255, 255]);
         let soft = soften_edge(&base, &filled, gw, gh);
         assert_eq!(&soft[4..8], &[0, 0, 255, 128]);
+    }
+}
+
+#[cfg(test)]
+mod streak_tests {
+    use super::*;
+
+    #[test]
+    fn the_tip_comes_on_the_third_fill_of_the_same_colour_in_a_row_and_only_then() {
+        let (red, blue, green) = ([255, 0, 0, 255], [0, 0, 255, 255], [0, 255, 0, 255]);
+        let mut s = Streak::default();
+        assert!(!s.note(red, blue));
+        assert!(!s.note(red, blue));
+        assert!(s.note(red, blue));
+        assert!(!s.note(red, blue));
+        // A different colour clicked, or a different colour A, starts again.
+        let mut s = Streak::default();
+        assert!(!s.note(red, blue));
+        assert!(!s.note(green, blue));
+        assert!(!s.note(red, blue));
+        assert!(!s.note(red, green));
+        assert!(!s.note(red, green));
+        assert!(s.note(red, green));
     }
 }

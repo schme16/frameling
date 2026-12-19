@@ -204,6 +204,8 @@ pub fn settings_for(c: &Cmd, doc: &Value) -> Result<ExportSettings, String> {
     if c.packed {
         sheet.layout = fl_export::settings::Layout::Packed;
     }
+    // --trim is "Trim to what's visible" for every format that writes pictures, not only a sheet.
+    s.trim = c.trim;
     Ok(s)
 }
 
@@ -220,13 +222,14 @@ pub fn run(c: &Cmd) -> i32 {
             return 1;
         }
     };
-    let loaded = match fl_format::load::load_file(&bytes) {
+    let mut loaded = match fl_format::load::load_file(&bytes) {
         Ok(l) => l,
         Err(e) => {
             eprintln!("{}: {}", file.display(), e.message);
             return 1;
         }
     };
+    crate::app::files::names::name_after_file(&mut loaded.doc, file.to_str());
     let st = match settings_for(c, &loaded.doc) {
         Ok(s) => with_real_size(&loaded.doc, &s),
         Err(e) => {

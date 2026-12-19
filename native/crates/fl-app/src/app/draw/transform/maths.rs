@@ -119,6 +119,9 @@ pub struct Frame {
     pub m: Matrix,
     /// The turning point, in `r0`'s own coordinates.
     pub pivot: Pt,
+    /// Where `r0` sits before any change: the identity for a box that is upright, or the turn and slant of a lone turned item, so the
+    /// box lies along the item's own sides. `m` is still only the change (the box on the page is `m` after `base`, then `r0`).
+    pub base: Matrix,
 }
 
 pub fn rect_centre(r: &Rect) -> Pt {
@@ -126,7 +129,32 @@ pub fn rect_centre(r: &Rect) -> Pt {
 }
 
 pub fn frame_of(r0: Rect) -> Frame {
-    Frame { r0, m: IDENTITY, pivot: rect_centre(&r0) }
+    Frame { r0, m: IDENTITY, pivot: rect_centre(&r0), base: IDENTITY }
+}
+
+/// A frame whose box `r0` lies along `base` (a turned item's own box and matrix), with nothing changed yet.
+pub fn frame_turned(r0: Rect, base: Matrix) -> Frame {
+    Frame { base, ..frame_of(r0) }
+}
+
+/// The whole matrix that puts the box's own coordinates on the page.
+pub fn full(f: &Frame) -> Matrix {
+    if f.base == IDENTITY {
+        f.m
+    } else {
+        multiply(&f.m, &f.base)
+    }
+}
+
+/// A change made in the box's own coordinates (`local`, a stretch or a slant along its sides) as the matrix to carry in `m`.
+fn in_local(f0: &Frame, local: &Matrix) -> Matrix {
+    if f0.base == IDENTITY {
+        return multiply(&f0.m, local);
+    }
+    match inverse(&f0.base) {
+        Some(inv) => multiply(&multiply(&f0.m, &multiply(&f0.base, local)), &inv),
+        None => f0.m,
+    }
 }
 
 const EPS: f64 = 1e-9;
@@ -187,7 +215,8 @@ pub fn local_points(r: &Rect) -> Local {
 
 /// Where a point of the original box is now (document pixels).
 pub fn place(f: &Frame, p: Pt) -> Pt {
-    apply(&f.m, p.0, p.1)
+    let m = full(f);
+    apply(&m, p.0, p.1)
 }
 
 /// The four corners of the box as it is now, clockwise from the top left corner of the original.
@@ -310,7 +339,7 @@ fn ratio(to: f64, from: f64, handle: f64) -> f64 {
 
 /// The pointer in the original box's own coordinates (so a turned or slanted box is dragged along its own sides).
 fn local_of(f0: &Frame, p: Pt) -> Option<Pt> {
-    inverse(&f0.m).map(|inv| apply(&inv, p.0, p.1))
+    inverse(&full(f0)).map(|inv| apply(&inv, p.0, p.1))
 }
 
 /// Dragging a corner or an edge to `p`. The side or corner opposite stays put, or the pivot with `alt` (the middle, until it is moved). A corner
@@ -345,13 +374,15 @@ pub fn stretch_box(f0: &Frame, handle: Handle, p: Pt, shift: bool, alt: bool) ->
     // The other way of an edge drag scales about the middle (or the pivot), so the shape stays level with itself.
     let ax = if matches!(handle, Handle::N | Handle::S) { if alt { f0.pivot.0 } else { l.centre.0 } } else { anchor.0 };
     let ay = if matches!(handle, Handle::E | Handle::W) { if alt { f0.pivot.1 } else { l.centre.1 } } else { anchor.1 };
-    multiply(&f0.m, &scale_about(sx, sy, ax, ay))
+    in_local(f0, &scale_about(sx, sy, ax, ay))
 }
 
-/// Dragging an edge to `p` as a skew: the edge slides along itself and the opposite edge stays put (the pivot, with `alt`). The angle is worked
-/// out and built by `slant_box_by`, the same as the Slant number. `snap` rounds it to steps.
-pub fn skew_box(f0: &Frame, handle: Handle, p: Pt, alt: bool, snap: bool) -> Matrix {
-    let Some(q) = local_of(f0, p) else { return f0.m };
+/// Dragging an edge from `start` (where the pointer went down) to `p` as a skew: the edge slides along itself by how far the pointer has moved
+/// since the press, and the opposite edge stays put (the pivot, with `alt`). The press can land anywhere on the edge, not only on its middle
+/// square, so the slide is the pointer's travel and never its distance from the handle. The angle is worked out and built by `slant_box_by`,
+/// the same as the Slant number. `snap` rounds it to steps.
+pub fn skew_box(f0: &Frame, handle: Handle, start: Pt, p: Pt, alt: bool, snap: bool) -> Matrix {
+    let (Some(q), Some(q0)) = (local_of(f0, p), local_of(f0, start)) else { return f0.m };
     let l = local_points(&f0.r0);
     let h = l.of(handle);
     let across = matches!(handle, Handle::N | Handle::S);
@@ -360,14 +391,14 @@ pub fn skew_box(f0: &Frame, handle: Handle, p: Pt, alt: bool, snap: bool) -> Mat
     if run.abs() < EPS {
         return f0.m;
     }
-    let slide = if across { q.0 - h.0 } else { q.1 - h.1 };
+    let slide = if across { q.0 - q0.0 } else { q.1 - q0.1 };
     let mut deg = (slide / run).atan().to_degrees();
     if snap {
         deg = js_round(deg / SNAP_DEGREES) * SNAP_DEGREES;
     }
     deg = deg.clamp(-MAX_SLANT, MAX_SLANT);
     match slant_box_by(f0.r0, deg, Some(from), across) {
-        Some(local) => multiply(&f0.m, &local),
+        Some(local) => in_local(f0, &local),
         None => f0.m,
     }
 }
@@ -396,7 +427,7 @@ pub fn turn_box(f0: &Frame, start: f64, p: Pt, snap: bool) -> Matrix {
     let mut delta = (p.1 - pv.1).atan2(p.0 - pv.0) - start;
     if snap {
         let step = SNAP_DEGREES * std::f64::consts::PI / 180.0;
-        let at = box_angle(&f0.m);
+        let at = box_angle(&full(f0));
         delta = js_round((at + delta) / step) * step - at;
     }
     match turn_box_by(f0.r0, delta * 180.0 / std::f64::consts::PI, Some(pv)) {
@@ -458,7 +489,7 @@ pub struct Readout {
 }
 
 pub fn readout(f: &Frame) -> Readout {
-    let t = fl_doc::symbols::decompose(&f.m, (0.0, 0.0));
+    let t = fl_doc::symbols::decompose(&full(f), (0.0, 0.0));
     let g = |k: &str| t[k].as_f64().unwrap_or(0.0);
     let tidy = |v: f64| {
         let r = js_round(v * 100.0) / 100.0;

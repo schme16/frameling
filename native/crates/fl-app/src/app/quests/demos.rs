@@ -136,7 +136,7 @@ impl QState {
         });
     }
 
-    /// A few pixels of the Back colour near the top left.
+    /// A few pixels of colour B near the top left.
     pub fn demo_pixel_back(&mut self, shell: &mut Shell) {
         if self.store.borrow().ui().fill_color.is_none() {
             return;

@@ -9,12 +9,13 @@ use crate::app::draw::tile::AUTO_EDGES;
 use crate::app::shell::tip::TipExt;
 use egui::{vec2, Color32, CornerRadius, Sense, Ui};
 use fl_doc::jv::{f, list, s};
+use fl_doc::tiles::cover::{self, Cover};
 use fl_doc::tiles::model::{find_tile, tiles_of};
 use fl_doc::tiles::terrain::has_terrain_tiles;
 use fl_doc::tiles::ui::ShapeMode;
 
 pub fn handles(tool: &str) -> bool {
-    matches!(tool, "tile-brush" | "tile-rect" | "tile-fill" | "tile-eraser" | "tile-picker" | "tile-shape")
+    matches!(tool, "tile-brush" | "tile-rect" | "tile-fill" | "tile-eraser" | "tile-picker" | "tile-shape" | "tile-select")
 }
 
 pub struct TileOptions {
@@ -30,6 +31,9 @@ impl TileOptions {
     pub fn show(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, sk: Skin, tool: &str) {
         if tool == "tile-shape" {
             return self.shape(ui, cx, sk);
+        }
+        if tool == "tile-select" {
+            return self.select(ui, cx, sk);
         }
         let tiles_rc = self.hub.tiles.clone();
         let mut run: Vec<&'static str> = Vec::new();
@@ -92,6 +96,52 @@ impl TileOptions {
                 _ => "Click or drag to place the tile. Shift+click draws a straight line. Alt+click picks up a tile from the map.",
             },
         );
+        for id in run {
+            cx.shell.request(id);
+        }
+    }
+
+    /// The Select tool: what to do with the picked cells, and how picking works.
+    fn select(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, sk: Skin) {
+        let mut run: Vec<&'static str> = Vec::new();
+        controls::head(ui, sk, "With the picked tiles", None);
+        ui.horizontal_wrapped(|ui| {
+            if controls::button(ui, sk, "tile-sel-move", "Move to layer...", false, true).tip("Take them off this layer and put them on another tile layer").clicked() {
+                run.push("tiles.moveToLayer");
+            }
+            if controls::button(ui, sk, "tile-sel-copy", "Copy to layer...", false, true).tip("Put a copy on another tile layer").clicked() {
+                run.push("tiles.copyToLayer");
+            }
+            if controls::button(ui, sk, "tile-sel-clear", "Clear", false, true).tip("Empty the picked cells (Delete)").clicked() {
+                run.push("edit.delete");
+            }
+        });
+        ui.add_space(controls::FIELD_GAP);
+        let (mine, here) = {
+            let remembered = cx.shell.prefs_win.choices.remembered_choice(cover::CHOICE);
+            let mine = cover::pick(None, remembered.as_deref());
+            (mine, cover::drawing_cover(&cx.store.borrow().root_doc()))
+        };
+        let words = ["Use my preference", "Replace them", "Keep what's there", "Ask me each time"];
+        let on = match here {
+            None => 0,
+            Some(Cover::Replace) => 1,
+            Some(Cover::Keep) => 2,
+            Some(Cover::Ask) => 3,
+        };
+        if let Some(i) = controls::choice_rows(ui, sk, "tile-sel-cover", "When tiles are in the way", &words, on, true, 2) {
+            run.push(["tiles.coverMine", "tiles.coverReplace", "tiles.coverKeep", "tiles.coverAsk"][i]);
+        }
+        controls::tip(
+            ui,
+            sk,
+            &match here {
+                None => format!("This drawing follows your preference, which is: {}. Change that in Preferences, Behaviour.", mine.label().to_lowercase()),
+                Some(_) => "This drawing has its own answer, saved with the file.".to_string(),
+            },
+        );
+        ui.add_space(controls::FIELD_GAP);
+        controls::tip(ui, sk, "Drag a box to pick cells. Shift adds another box, Alt or Ctrl takes cells away. Drag the picked cells to move them, Alt+drag to copy them, or use the arrow keys. Cut, Copy and Paste work too.");
         for id in run {
             cx.shell.request(id);
         }

@@ -753,7 +753,8 @@ impl Frame<'_> {
     /// Text: the letters as outlines, filled in the text's colour (`pdf` in `src/text/exports.ts`). When writing a .ai, text that stays put is
     /// also marked for Illustrator's own data, which holds the real text.
     fn draw_text(&mut self, cx: &mut Content, sh: &Value) {
-        let live = self.native && !fl_text::anim::is_animated(sh) && !sh.get("onPath").is_some_and(|p| truthy(Some(p))) && s(sh, "text").is_some_and(|t| !t.trim().is_empty()) && f_or(sh, "opacity", 1.0) > 0.0;
+        // Words with a part in another font or size go out as outlines only: the live text holds one look.
+        let live = self.native && !fl_text::anim::is_animated(sh) && fl_text::parts::of_shape(sh).is_empty() && !sh.get("onPath").is_some_and(|p| truthy(Some(p))) && s(sh, "text").is_some_and(|t| !t.trim().is_empty()) && f_or(sh, "opacity", 1.0) > 0.0;
         let paths = fl_text::convert::text_outlines(sh);
         if paths.is_empty() && !live {
             return;

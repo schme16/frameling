@@ -116,9 +116,43 @@ pub struct TouchDevice {
     pub palm_rejection: bool,
 }
 
+/// Pen buttons that reach the app as something other than the pen's own button bits: a key or key combination, a mouse button, a
+/// button on the tablet. Written as the short text the tablet page keeps (`key:Ctrl+Z`, `mouse:right`, `pad:3`); the pen check finds
+/// them and the pen path treats them as the pen's first and second button. Optional in the file; none means the pen's own bits.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LearnedButtons {
+    /// What the button nearest the tip sends.
+    pub button1: Option<String>,
+    /// What the other button sends.
+    pub button2: Option<String>,
+}
+
+impl LearnedButtons {
+    pub fn is_empty(&self) -> bool {
+        self.button1.is_none() && self.button2.is_none()
+    }
+    /// Reads `{"button1": "key:Alt", "button2": "mouse:right"}`; anything else comes out as none.
+    pub fn clean(raw: Option<&Value>) -> LearnedButtons {
+        let get = |k: &str| raw.and_then(|r| r.get(k)).and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty() && t.len() <= 60).map(String::from);
+        LearnedButtons { button1: get("button1"), button2: get("button2") }
+    }
+    pub fn to_json(&self) -> Value {
+        let mut m = Map::new();
+        if let Some(b) = &self.button1 {
+            m.insert("button1".into(), json!(b));
+        }
+        if let Some(b) = &self.button2 {
+            m.insert("button2".into(), json!(b));
+        }
+        Value::Object(m)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct PenSettings {
     pub pen: PenDevice,
+    /// Pen buttons that come as a key, a mouse button or a tablet button (see `LearnedButtons`).
+    pub learned: LearnedButtons,
     pub touch: TouchDevice,
     /// One per tool in `PEN_TOOLS`, in that order.
     pub tools: Vec<ToolPen>,
@@ -140,6 +174,7 @@ impl Default for PenSettings {
             .collect();
         PenSettings {
             pen: PenDevice { curve: NORMAL, min: 0.0, max: 1.0, tilt_amount: 60.0, eraser_end: true, barrel1: BarrelAction::Eyedropper, barrel2: BarrelAction::Pan, swap_buttons: false },
+            learned: LearnedButtons::default(),
             touch: TouchDevice { one_finger: OneFinger::Draw, two_fingers: true, palm_rejection: true },
             tools,
             seen: false,
@@ -221,6 +256,7 @@ impl PenSettings {
                 barrel2: action("barrel2", d.pen.barrel2),
                 swap_buttons: boolean(pget("swapButtons"), d.pen.swap_buttons),
             },
+            learned: LearnedButtons::clean(raw.get("learned")),
             touch: TouchDevice {
                 one_finger: match tget("oneFinger").and_then(Value::as_str) {
                     Some("pan") => OneFinger::Pan,
@@ -242,7 +278,7 @@ impl PenSettings {
         for (id, t) in PEN_TOOLS.iter().zip(&self.tools) {
             tools.insert((*id).to_string(), t.to_json());
         }
-        json!({
+        let mut out = json!({
             "pen": {
                 "curve": self.pen.curve.to_json(), "min": self.pen.min, "max": self.pen.max, "tiltAmount": self.pen.tilt_amount,
                 "eraserEnd": self.pen.eraser_end, "barrel1": self.pen.barrel1.id(), "barrel2": self.pen.barrel2.id(), "swapButtons": self.pen.swap_buttons,
@@ -250,7 +286,12 @@ impl PenSettings {
             "touch": { "oneFinger": self.touch.one_finger.id(), "twoFingers": self.touch.two_fingers, "palmRejection": self.touch.palm_rejection },
             "tools": Value::Object(tools),
             "seen": self.seen,
-        })
+        });
+        // Only written when there is something learned, so a file from before this still reads and writes back the same.
+        if !self.learned.is_empty() {
+            out["learned"] = self.learned.to_json();
+        }
+        out
     }
 
     /// Choosing a stabilizer amount, even 0, is a choice: from here on the number is theirs (`setToolPen`).

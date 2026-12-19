@@ -100,7 +100,7 @@ Repaired quietly (defaults filled, values clamped):
   at least 1; unknown `label` dropped.
 - Effects: unknown kinds dropped, values filled from the effect's defaults (`read_effects` in `fl-format/src/load/shapes.rs`), keys deduplicated by
   frame and sorted. Layers naming a missing folder leave it; folders no layer is in or under are dropped. A folder's `parent` is kept
-  only when that folder exists; loops and self-parents are cut, and a chain deeper than 8 is cut at the top.
+  only when that folder exists; loops and self-parents are cut, and a chain deeper than 100 is cut at the top. `boardFolders` is checked the same way.
 - Bones: a bone whose parent doesn't come before it becomes a root; duplicate ids are skipped; `length` at least 1;
   `s` clamped to `BONE_STRETCH` (0.25 to 3). A skin mesh with bad indices or weight counts is dropped (the layer
   keeps its plain bone bind).
@@ -173,10 +173,13 @@ feature brought it rather than a date that means much. Fields without a note wer
 | `selections?` | `SavedSelection[]` | Selections saved under a name: `{ id, name, kind: 'pixels', width, height, cover }` or `{ id, name, kind: 'shapes', layerId, ids }`. `cover` is a pixel selection's cover over the art grid (0 to 255 each, so a feathered edge comes back feathered) as runs, base64: for each run one value byte then its length in 7 bit pieces, the top bit of a piece meaning another follows (`encode_cover`, `decode_cover` in `fl-pixel/src/saved.rs`). Read by `read_saved_selections` (`fl-format/src/load/read.rs`), which drops what is malformed, a repeated id and any pixel one whose runs do not add up to `width` x `height`; at most 60 are kept. Never exported, and a reviewer is not sent them. An older Frameling ignores the field. |
 | `inOut?` | `{start, end}` | Play range, inclusive (`9edd74d`). |
 | `perspective?` | `{points: {x, y}[]}` | One or two vanishing points, never exported (`4dfae46`). |
-| `exports?` | `{last?: {settings, way?}, ways?: {id, name, settings}[]}` | How the drawing was last exported (what Export again repeats) and up to 12 named ways ("the sprite sheet"). Settings are the Export window's choices as plain data. Missing = never exported; old files have none. |
+| `exports?` | `{last?: {settings, way?}, ways?: {id, name, settings}[]}` | How the drawing was last exported (what Export again repeats) and up to 12 named ways ("the sprite sheet"). Settings are the Export window's choices as plain data (`trim?`, a boolean, is "Trim to what's visible": missing = off, so older files and ways export as they did). Missing = never exported; old files have none. |
 | `artboards?` | `Artboard[]` | (`d7cd660`) |
 | `activeArtboard?` | Id | Missing = the first (`d7cd660`). |
+| `boardFolders?` | `Record<id, {id, name, parent?}>` | (20 Dec 2026) The folders artboards are in. An artboard's `folder?` is the one it sits in directly, and `parent` is the folder that one sits in. They only tidy the list: they don't change the picture, the order or an export. An older Frameling leaves them out when it saves. |
 | `sprite?` | `{way}` | How a pixel sprite is built: `picture`, `animation`, `boards` (artboards are the frames) or `sheet` (artboards are separate sprites). Missing = worked out from the document (`infer_way` in `fl-doc/src/boards/way.rs`), so old files open unchanged. Never added to a file that does not say it. |
+| `tileOverwrite?` | `"replace" \| "keep" \| "ask"` | What this drawing does when moved, pasted or sent tiles would land on other tiles (the tile Select tool): put them down over the old ones, leave the old ones, or ask each time. Missing = use the person's own preference (Preferences, Behaviour, "Tiles in the way"). Never added to a file until it is set; an answer the reader does not know is dropped on open. See `fl-doc/src/tiles/cover.rs`. |
+| `tileSlots?` | `{ boardId: { "1".."9": { board?, flipX?, flipY? } } }` | Tile mode's neighbour slots: which tile shows in each of the 8 places round the open artboard, saved per artboard. Slots are numbered like the 3 x 3 view (1 2 3 / 4 5 6 / 7 8 9; 5 is the board itself and never appears). `board` is another artboard's id to show there; `flipX` and `flipY` mirror what shows. A slot that says nothing is not written, and a drawing without the field repeats the open board in every slot, as tile mode always did. A pick of a board that is gone shows the open one. The reader keeps only slots 1 to 9 except 5, a non-empty `board` and flips that are `true`; an empty or odd answer is dropped. Withheld from reviewers. See `fl-doc/src/tiles/slots.rs`. |
 
 ### Artboards
 
@@ -324,6 +327,14 @@ the same there, just without the names. Copying or pasting keys does not carry a
   gridH)` and writes a grid-sized result with `drawing_from_grid` (`fl-doc/src/tl/pixels.rs`), which trims it. The block is
   trimmed after every edit, when a file is opened (older files too) and when one is saved; tile frames are never
   trimmed. Variation changes (`DiffRect`) stay in grid coordinates and are worked out over both drawings' blocks.
+  Optional `texts` (15 Dec 2026): pixel text kept as words, drawn over the block in order, later ones on top. Each is
+  `{id, text, x, y, color, style}`: `x` and `y` are the anchor in the layer's art pixels (not from the block, which moves as
+  it is trimmed), `color` is hex, `style` is `{font, scale, size, bold, italic, spacing, lineGap, align}` where `font` is
+  `classic`, `tiny` or any font's name. `parts?` (20 Dec 2026) gives stretches of the words a look of their own, as on `TextShape` but
+  counted in characters and with `scale?` and `bold?` in place of `weight?`. They are turned into pixels when the picture is drawn (`fl_text::pixel::KeptText`,
+  `fl-render/src/pixels.rs`), never stored as pixels. On opening, an entry with no id, a repeated id, no words or a colour
+  that isn't one is left out with a warning, and `x`, `y` are clamped to plus or minus 1048576. Older versions keep the
+  field but don't draw it.
 - `TilemapDrawing` (`cd7bd81`): `{id, kind: 'tilemap', columns, rows, cells: Uint32Array}`. Row by row; 0 is empty,
   otherwise a tile key in the low 28 bits (`TILE_KEY_MASK`) plus `TILE_FLIP_X`, `TILE_FLIP_Y`, `TILE_FLIP_D` (the
   same bits Tiled uses). Edits replace the array.
@@ -353,7 +364,7 @@ when comparing two drawings for "same look" (as `id` is ignored).
   brush size), `jitter`, `angle` (`follow | upright | random`), `scatter`, `custom` (a made-from-a-selection stamp as closed
   outlines, flat `[x, y, ...]` lists centred on 0 and 1 unit across, at most 90 points in all) and `seed` (set when the line is
   drawn, so the random parts stay put). Four more kinds are the brushes you build yourself (`fl-geom/src/tip_ribbon.rs`), each
-  field optional: `'nib'` (`roundness` 0.05 to 1, `nibAngle` -90 to 90 degrees, `angle` `upright` = fixed on the page or
+  field optional: `'nib'` (`roundness` 0.05 to 1, `nibAngle` -90 to 90 degrees, `flat` true = a rectangle nib instead of an oval one (a square at `roundness` 1; missing = oval), `angle` `upright` = fixed on the page or
   `follow` = measured from the line), `'bristle'` (`count` 3 to 60, `stiffness` 0 to 1, `amount` = dry gaps, `body` -1 to 1 = how fat each bristle is next to its gap (below 0 clear tines, above 0 closing into solid paint), `tone` 0 to 1 = how far bristles run lighter and darker than the colour in broad streaks, `seed`), `'along'`
   (`custom` is the drawing, up to 240 points, 4 digits, and `fit` `stretch | repeat`) and `'edged'` (`custom` is the sides,
   `pieces: { start?, end?, inner?, outer? }` the other drawings). A stamp also takes `turn` (0 to 1, random spin), `fixedSize`
@@ -392,6 +403,15 @@ when comparing two drawings for "same look" (as `id` is ignored).
   same `trim?` on the shape. Cleaned on open by `cleanTrim`. Between two drawing keys joined by a classic tween the trims
   of the same shape (found by `origin`) blend at the eased progress (`fl-doc/src/trim_tween.rs`); the timeline shows it as
   the "Draw on" row (`trim`). See `fl-geom/tests/trim.rs`.
+- `StrokeShape`, `FillShape` and `PathShape` take an optional `axes?: {rotation, skew}` (15 Dec 2026): the way the shape was turned, in
+  degrees, the same two numbers a transform keeps (the box lies along the turn, then the slant). It only tells the selection box which way to
+  lie: the box is always worked out from the shape's real points along those axes, so a stale value costs a box at an odd angle and never a wrong
+  one. Missing means upright, so older files read exactly as before (and an older Frameling keeps the field in `rest` and writes it back).
+  Set by `transform_shape` (`fl-doc/src/shape_geom.rs`), which carries the old axes by every turn, slant, flip and stretch; a quarter or half
+  turn of square axes counts as upright, and a slide or an equal scale leaves it alone. Taken away by anything that edits the shape's points
+  (Edit points, moving or deleting picked points, a rub-out, a join or cut). Cleaned on open by `clean_axes` (`fl-format/src/load/shapes.rs`):
+  two finite numbers, the skew short of 89 degrees, otherwise no field. Text, particles and symbol instances use their `transform` for the same
+  job. See `fl-format/tests/shape_axes.rs`.
 - Stroke, fill, path, symbol and text shapes take an optional `repeat?: Repeat`: `{kind: 'grid', cols, rows, dx, dy}`
   (rows and columns, steps in document pixels, either sign), `{kind: 'ring', count, cx, cy, sweep?, turn?}` (round a
   centre; `sweep` degrees, missing = 360, a full ring; `turn: false` keeps each copy upright, missing = turned to
@@ -431,7 +451,12 @@ when comparing two drawings for "same look" (as `id` is ignored).
   amount}`, `play: 'loop' | 'once' | 'single'`, `firstFrame`. `Transform2D` is `{x, y, scaleX, scaleY, rotation,
   skew}`, applied translate, rotate, skew, scale around the symbol's origin.
 - `TextShape` (`type: 'text'`, `46a6fbb`): `text`, `font`, `size`, `weight` (100..900), `italic?`, `color`, `align`,
-  `lineHeight?` (missing 1.2), `letterSpacing?`, `opacity`, `transform`, `animators?: TextAnimator[]`. A
+  `lineHeight?` (missing 1.2), `letterSpacing?`, `opacity`, `transform`, `animators?: TextAnimator[]`,
+  `outlineWidth?` and `outlineColor?` (15 Dec 2026: a line round the letters, drawn under them, `outlineWidth` of it showing
+  outside; missing or 0 is none, clamped to 500, a bad colour reads as black),
+  `parts?` (20 Dec 2026: stretches of the words with a look of their own, `{from, to, font?, size?, weight?, italic?}[]`, counted in
+  letters as a person sees them, in order and never overlapping; anything missing follows the text, and an older Frameling shows the
+  words in the text's own look; read by `read_text_parts`). A
   `TextAnimator` is `{id, kind: fade|slide|scale|rotate|typewriter|wave, by: letter|word|line, direction?, start,
   duration, stagger, order?, amount, angle?, ease?, seed?, on?}`.
   `onPath?: TextOnPath` runs the words along a curve (text on a path): `{curve: SubPath, source?, side?, flip?, start?,
@@ -477,7 +502,7 @@ when comparing two drawings for "same look" (as `id` is ignored).
 - `LayerEffect`: `{id, kind: blur|glow|shadow|adjust|outline|pixelate|grain|wave|fringe|vignette|motionblur, on?, values, keys?}`. `values` holds numbers
   and hex colours; `keys: {frame, values}[]` animate the numbers (linear between keys, held outside).
 - `LayerFolder`: `{id, name, visible, opacity, blend?, effects?, parent?}`. `parent` is the id of the folder it sits in
-  (missing = on the stage), up to 8 levels deep. A layer's `folder` is the folder it sits in directly; every layer under
+  (missing = on the stage), as deep as you like (`MAX_FOLDER_DEPTH`, 100, only stops a damaged file; a Frameling before 20 Dec 2026 cuts a chain deeper than 8 at the top). A layer's `folder` is the folder it sits in directly; every layer under
   a folder, in folders inside it too, sits next to the others in `layers`, so the flat list reads like the tree walked in
   order. Files from before folders could nest have no `parent` and open unchanged.
 

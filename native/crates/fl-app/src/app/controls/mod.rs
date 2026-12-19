@@ -3,6 +3,7 @@
 //! and held to the slider maths of today's (`fl_doc::tool_options`). Plain words, big targets, theme colours only.
 
 pub mod colour_field;
+pub mod font_picker;
 pub mod inline;
 pub use colour_field::{colour_field, ColourField};
 
@@ -37,6 +38,7 @@ pub const FIELD_GAP: f32 = 12.0;
 
 /// A label on the left with a value on the right (`.cv-field-head`). Returns the rect of the value, so a caller can put a box over it.
 pub fn head(ui: &mut Ui, s: Skin, label: &str, value: Option<&str>) -> Rect {
+    SKIP_TIP.with(|t| t.set(false));
     let w = ui.available_width();
     let (r, _) = ui.allocate_exact_size(vec2(w, 18.0), Sense::hover());
     let p = ui.painter();
@@ -56,10 +58,52 @@ pub fn head(ui: &mut Ui, s: Skin, label: &str, value: Option<&str>) -> Rect {
 
 /// A note in the faint colour, wrapped to the width (`.cv-tip`).
 pub fn tip(ui: &mut Ui, s: Skin, text: &str) {
+    if SKIP_TIP.with(|t| t.replace(false)) {
+        return;
+    }
     let w = ui.available_width();
     let g = ui.painter().layout(text.to_string(), font(s.look, 400, s.small()), s.pal.faint, w);
     let (r, _) = ui.allocate_exact_size(g.size().max(vec2(w, 0.0)), Sense::hover());
     ui.painter().galley(r.min, g, Color32::PLACEHOLDER);
+}
+
+thread_local! {
+    /// Control ids that draw nothing right now: the bar's More dropdown holds the tool's options without the ones the bar already shows.
+    static HIDDEN: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// A control was just left out, so the note that comes under it is left out too (until the next control that does draw).
+    static SKIP_TIP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` with the controls named by `ids` left out (a control's id is the text it was given, or the first part of a pair).
+pub fn hiding<R>(ids: &[&'static str], f: impl FnOnce() -> R) -> R {
+    struct Put(Vec<&'static str>);
+    impl Drop for Put {
+        fn drop(&mut self) {
+            HIDDEN.with(|h| *h.borrow_mut() = std::mem::take(&mut self.0));
+            SKIP_TIP.with(|t| t.set(false));
+        }
+    }
+    let before = HIDDEN.with(|h| std::mem::replace(&mut *h.borrow_mut(), ids.to_vec()));
+    let _put = Put(before);
+    f()
+}
+
+/// Whether the control with this id is being left out (see `hiding`).
+pub fn is_hidden(id: &dyn std::fmt::Debug) -> bool {
+    let hidden = HIDDEN.with(|h| {
+        let h = h.borrow();
+        !h.is_empty() && hidden_in(&h, &format!("{id:?}"))
+    });
+    if hidden {
+        SKIP_TIP.with(|t| t.set(true));
+    }
+    hidden
+}
+
+/// Whether the id, as `Debug` writes it (`"x"` or `("x", ..)`), names one of `ids`.
+fn hidden_in(ids: &[&str], written: &str) -> bool {
+    let first = written.trim_start_matches('(').split(',').next().unwrap_or("").trim_end_matches(')');
+    ids.iter().any(|h| first.strip_prefix('"').and_then(|f| f.strip_suffix('"')) == Some(*h))
 }
 
 /// What a slider did this frame.
@@ -106,6 +150,9 @@ const THUMB: f32 = 7.0;
 /// A slider with its value shown as a button: click the number to type one in (Enter keeps it, Escape cancels). Shift drags in big steps,
 /// Alt or Ctrl in fine ones, and the arrow keys do the same (`Slider` in `controls.tsx`).
 pub fn slider(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, label: &str, value: f64, spec: &SliderSpec, shown: &str, enabled: bool) -> SliderOut {
+    if is_hidden(&id) {
+        return SliderOut::default();
+    }
     let id = Id::unique(id);
     let mut out = SliderOut::default();
     let typing: Option<String> = ui.ctx().data(|d| d.get_temp(id.with("typing")));
@@ -132,14 +179,30 @@ pub(crate) fn value_box(ui: &mut Ui, s: Skin, id: Id, vr: Rect, value: f64, spec
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(box_r));
             let te = egui::TextEdit::singleline(text).font(font(s.look, 400, s.small())).desired_width(box_r.width()).margin(egui::Margin::symmetric(6, 2)).align(egui::Align2::RIGHT_CENTER);
             let r = child.add(te);
-            if !r.has_focus() && !r.gained_focus() {
-                r.request_focus();
+            // The keyboard once, when the box opens, never again: asking every pass held it, so a click away or Tab couldn't take it.
+            focus_when_opened(&child, &r);
+            if r.has_focus() {
+                holds_the_keyboard(child.ctx(), r.id);
+                // Up and down step the number, ten at a time with Shift, and show it working as they go.
+                let by = child.input_mut(|i| {
+                    let mut n = |key, m| i.count_and_consume_key(m, key) as f64;
+                    let (none, shift) = (egui::Modifiers::NONE, egui::Modifiers::SHIFT);
+                    10.0 * (n(egui::Key::ArrowUp, shift) - n(egui::Key::ArrowDown, shift)) + n(egui::Key::ArrowUp, none) - n(egui::Key::ArrowDown, none)
+                });
+                if by != 0.0 {
+                    let from = slider_typed(text, spec.min, spec.max, spec.type_max).unwrap_or(value);
+                    let v = (from + by * spec.step).clamp(spec.min, spec.type_max.max(spec.max));
+                    *text = fmt_typed((v * 1000.0).round() / 1000.0);
+                    out.value = Some(v);
+                }
             }
-            if r.lost_focus() {
-                done = true;
-            }
-            if child.input(|i| i.key_pressed(egui::Key::Escape)) {
-                cancel = true;
+            // A click anywhere else keeps what was typed, the way losing the keyboard does, even if the box never had it.
+            let away = child.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !box_r.contains(p)));
+            let (enter, escape, tab) = child.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape), i.key_pressed(egui::Key::Tab)));
+            match leave_of(enter, escape, tab, r.lost_focus(), away).keep(away_keeps) {
+                Some(true) => done = true,
+                Some(false) => cancel = true,
+                None => {}
             }
         }
         if cancel {
@@ -156,7 +219,8 @@ pub(crate) fn value_box(ui: &mut Ui, s: Skin, id: Id, vr: Rect, value: f64, spec
     } else {
         let resp = ui.interact(vr.expand2(vec2(4.0, 2.0)), id.with("value"), Sense::click()).pointer(Pointer::Text);
         if resp.hovered() {
-            ui.painter().rect_filled(vr.expand2(vec2(4.0, 1.0)), s.radius(), s.pal.hover_bg);
+            // A ring, not a fill: the number is drawn already, and a fill would cover it.
+            ui.painter().rect_stroke(vr.expand2(vec2(4.0, 1.0)), s.radius(), Stroke::new(1.0, s.pal.line), StrokeKind::Outside);
             resp.clone().tip("Click to type a number");
         }
         if resp.clicked() {
@@ -165,7 +229,53 @@ pub(crate) fn value_box(ui: &mut Ui, s: Skin, id: Id, vr: Rect, value: f64, spec
     }
 }
 
-/// Is the number of this slider being typed in?
+#[derive(Clone, Copy, Default)]
+struct Keyboard {
+    /// The control that had the keyboard when it was last drawn.
+    holder: Option<Id>,
+    /// Words on the page are being typed.
+    typing: bool,
+}
+
+fn keyboard_key() -> Id {
+    Id::NULL.with("frameling control with the keyboard")
+}
+
+/// Says that this control has the keyboard and works with its keys, so words being typed on the page leave it there.
+pub(crate) fn holds_the_keyboard(ctx: &egui::Context, id: Id) {
+    ctx.data_mut(|d| d.get_temp_mut_or_default::<Keyboard>(keyboard_key()).holder = Some(id));
+}
+
+/// Says whether words on the page are being typed.
+pub(crate) fn words_are_typed(ctx: &egui::Context, typing: bool) {
+    ctx.data_mut(|d| d.get_temp_mut_or_default::<Keyboard>(keyboard_key()).typing = typing);
+}
+
+/// Whether a slider, a number box or a font button has the keyboard while words on the page are being typed.
+pub(crate) fn has_the_keyboard(ctx: &egui::Context) -> bool {
+    let k: Keyboard = ctx.data(|d| d.get_temp(keyboard_key())).unwrap_or_default();
+    k.typing && k.holder.is_some() && ctx.memory(|m| m.focused()) == k.holder
+}
+
+/// Is this the first pass a box has been shown in (it wasn't there the pass before)?
+pub(crate) fn opened_now(last_seen: Option<u64>, now: u64) -> bool {
+    last_seen.is_none_or(|l| l + 1 < now)
+}
+
+/// Gives a box the keyboard the first pass it shows, and never again, so a click elsewhere or Tab can take it away.
+pub(crate) fn focus_when_opened(ui: &Ui, r: &egui::Response) {
+    let ctx = ui.ctx();
+    let (key, now) = (r.id.with("shown-at"), ctx.cumulative_pass_nr());
+    let last = ctx.data_mut(|d| {
+        let last = d.get_temp::<u64>(key);
+        d.insert_temp(key, now);
+        last
+    });
+    if opened_now(last, now) {
+        r.request_focus();
+    }
+}
+
 pub(crate) fn is_typing(ui: &Ui, id: Id) -> bool {
     ui.ctx().data(|d| d.get_temp::<String>(id.with("typing"))).is_some()
 }
@@ -216,6 +326,9 @@ pub(crate) fn track(ui: &mut Ui, s: Skin, id: Id, r: Rect, value: f64, spec: &Sl
             out.done = true;
         }
         if resp.has_focus() {
+            holds_the_keyboard(ui.ctx(), id);
+            // The arrows are its own: without this egui takes them to move on to the next control.
+            ui.ctx().memory_mut(|m| m.set_focus_lock_filter(id, egui::EventFilter { tab: false, horizontal_arrows: true, vertical_arrows: true, escape: false }));
             let (right, leftk, up, down, sh, fine) = ui.input(|i| (i.key_pressed(egui::Key::ArrowRight), i.key_pressed(egui::Key::ArrowLeft), i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::ArrowDown), i.modifiers.shift, i.modifiers.alt || i.modifiers.ctrl || i.modifiers.command));
             let dir = if right || up { 1 } else if leftk || down { -1 } else { 0 };
             if dir != 0 {
@@ -249,6 +362,10 @@ fn fmt_typed(v: f64) -> String {
 
 /// A switch: gold when on, as every chosen state is. Says true when it was clicked this frame.
 pub fn toggle(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, label: &str, on: bool, enabled: bool) -> bool {
+    if is_hidden(&id) {
+        return false;
+    }
+    SKIP_TIP.with(|t| t.set(false));
     let id = Id::unique(id);
     let w = ui.available_width();
     // The name wraps under itself when the panel is narrow, rather than being cut or running off the edge.
@@ -275,6 +392,9 @@ pub fn toggle(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, 
 
 /// A labelled row of choices, one picked (`Choice`). Says which was clicked.
 pub fn choice(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, label: &str, options: &[&str], selected: usize, enabled: bool) -> Option<usize> {
+    if is_hidden(&id) {
+        return None;
+    }
     head(ui, s, label, None);
     ui.add_space(4.0);
     choice_row(ui, s, id, options, selected, enabled)
@@ -283,6 +403,9 @@ pub fn choice(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, 
 /// The same with more choices than fit in a row: rows of `per_row`, one of them holding the pick.
 #[allow(clippy::too_many_arguments)]
 pub fn choice_rows(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, label: &str, options: &[&str], selected: usize, enabled: bool, per_row: usize) -> Option<usize> {
+    if is_hidden(&id) {
+        return None;
+    }
     head(ui, s, label, None);
     let mut picked = None;
     for (k, chunk) in options.chunks(per_row.max(1)).enumerate() {
@@ -419,7 +542,7 @@ pub fn text_box(ui: &mut Ui, s: Skin, id: Id, text: &mut String, width: f32, mon
     p.rect_filled(r, s.radius(), s.pal.raised);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(vec2(0.0, 0.0))));
     let f = if mono { egui::FontId::monospace(s.look.metrics().fs) } else { font(s.look, 400, s.look.metrics().fs) };
-    let te = egui::TextEdit::singleline(text).id(id).font(f).frame(egui::Frame::NONE).desired_width(r.width()).margin(egui::Margin::symmetric(8, 0)).min_size(vec2(r.width(), r.height())).align(egui::Align2::LEFT_CENTER).text_color(s.pal.text).interactive(enabled);
+    let te = egui::TextEdit::singleline(text).id(id).font(f).frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, 0))).desired_width(r.width()).min_size(vec2(r.width(), r.height())).align(egui::Align2::LEFT_CENTER).text_color(s.pal.text).interactive(enabled);
     let resp = child.add(te);
     let line = if bad { s.pal.danger } else { s.pal.line };
     p.rect_stroke(r, s.radius(), Stroke::new(1.0, line), StrokeKind::Inside);
@@ -483,5 +606,207 @@ mod segment_tests {
         let (w, shrink) = segment_widths(&[200.0, 200.0, 200.0], 270.0);
         assert_eq!(w, vec![90.0; 3]);
         assert_eq!(shrink, 1.0);
+    }
+}
+
+#[cfg(test)]
+mod focus_tests {
+    use super::{hidden_in, hiding, is_hidden, opened_now};
+
+    #[test]
+    fn a_box_takes_the_keyboard_only_when_it_first_shows() {
+        assert!(opened_now(None, 10), "never shown before");
+        assert!(!opened_now(Some(9), 10), "shown last pass: it has had its chance, clicking away lets it go");
+        assert!(!opened_now(Some(10), 10), "a second look in the same pass");
+        assert!(opened_now(Some(4), 10), "shown again after it was closed");
+    }
+
+    #[test]
+    fn a_hidden_control_is_found_by_its_id_or_the_first_part_of_a_pair() {
+        assert!(hidden_in(&["tool-brush-size"], "\"tool-brush-size\""));
+        assert!(hidden_in(&["tool-stabilizer"], "(\"tool-stabilizer\", \"pencil\")"));
+        assert!(!hidden_in(&["tool-brush-size"], "\"tool-brush-sizes\""));
+        assert!(!hidden_in(&["pencil"], "(\"tool-stabilizer\", \"pencil\")"));
+        assert!(!hidden_in(&[], "\"x\""));
+    }
+
+    #[test]
+    fn hiding_lasts_only_as_long_as_the_closure() {
+        assert!(!is_hidden(&"a"));
+        hiding(&["a"], || {
+            assert!(is_hidden(&"a"));
+            assert!(!is_hidden(&"b"));
+            hiding(&["b"], || assert!(!is_hidden(&"a") && is_hidden(&"b")));
+            assert!(is_hidden(&"a"));
+        });
+        assert!(!is_hidden(&"a"));
+    }
+}
+
+#[cfg(test)]
+mod typing_tests {
+    use super::{is_typing, value_box, Skin, SliderOut, SliderSpec};
+    use crate::app::shell::theme::{Look, Palette, Themes};
+    use egui::{pos2, vec2, Id, Rect};
+
+    /// The report: typing a size in the bar, the box held the keyboard and couldn't be left. One pass of a box at 100,20, with
+    /// `events` and the pointer at `at`; says whether it is still open and what it gave.
+    fn pass(ctx: &egui::Context, i: u32, at: egui::Pos2, events: Vec<egui::Event>) -> (bool, SliderOut) {
+        let pal = Palette::from_theme(&Themes::from_json(&serde_json::from_str(crate::app::shell::data::THEMES).unwrap()).list[0]);
+        let mut ev = vec![egui::Event::PointerMoved(at)];
+        ev.extend(events);
+        let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(600.0, 300.0))), time: Some(i as f64 * 0.1), events: ev, ..Default::default() };
+        let (mut open, mut got) = (false, SliderOut::default());
+        let id = Id::new("size");
+        let mut o = ctx.run_ui(raw, |ui| {
+            let mut out = SliderOut::default();
+            value_box(ui, Skin::new(&pal, Look::Cosy), id, Rect::from_min_size(pos2(100.0, 20.0), vec2(30.0, 16.0)), 6.0, &SliderSpec::new(1.0, 100.0), &mut out);
+            open = is_typing(ui, id);
+            got = out;
+        });
+        o.textures_delta.clear();
+        (open, got)
+    }
+
+    fn click(at: egui::Pos2, down: bool) -> egui::Event {
+        egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: down, modifiers: Default::default() }
+    }
+
+    #[test]
+    fn a_typed_number_lets_go_when_you_click_away_and_keeps_what_you_typed() {
+        let ctx = egui::Context::default();
+        crate::app::shell::fonts::install(&ctx);
+        let num = pos2(110.0, 28.0);
+        let mut i = 0;
+        let mut step = |at, ev| { i += 1; pass(&ctx, i, at, ev) };
+        step(num, vec![]);
+        step(num, vec![click(num, true)]);
+        assert!(step(num, vec![click(num, false)]).0, "a click on the number opens the box");
+        for _ in 0..3 { step(num, vec![]); }
+        step(num, vec![egui::Event::Key { key: egui::Key::A, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND }]);
+        step(num, vec![egui::Event::Text("12".into())]);
+        let away = pos2(400.0, 200.0);
+        let (open, out) = step(away, vec![click(away, true)]);
+        let (open2, out2) = step(away, vec![click(away, false)]);
+        assert!(!open || !open2, "a click away closes it");
+        assert_eq!(out.value.or(out2.value), Some(12.0), "and keeps what was typed");
+        for _ in 0..3 { assert!(!step(away, vec![]).0, "and it stays closed"); }
+    }
+}
+
+/// What clicking away from a box you were typing in does (`ui.textClickAway`): asked the first time it happens, then remembered.
+pub const AWAY_CHOICE: &str = "ui.textClickAway";
+
+thread_local! {
+    /// The remembered answers, for `away_keeps`. Set once when the app starts.
+    static AWAY_CHOICES: std::cell::RefCell<Option<fl_doc::choices::Choices>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Hands over the book of remembered answers, so every text box follows `ui.textClickAway`.
+pub fn set_away_choices(c: fl_doc::choices::Choices) {
+    AWAY_CHOICES.with(|x| *x.borrow_mut() = Some(c));
+}
+
+/// The question, for the book of choices.
+pub fn away_choice() -> fl_doc::choices::ChoiceDef {
+    use fl_doc::choices::{ChoiceDef, ChoiceOption};
+    let mut keep = ChoiceOption::new("keep", "Keep what I typed");
+    keep.detail = Some("Clicking away finishes the box, the same as Enter.".into());
+    let mut back = ChoiceOption::new("discard", "Put it back as it was");
+    back.detail = Some("Clicking away leaves things as they were, the same as Escape. Only Enter keeps what you typed.".into());
+    let mut d = ChoiceDef::new(
+        AWAY_CHOICE,
+        "Clicking away from a box you're typing in",
+        "You clicked away from a box you were typing in, and what you typed was kept. From now on, what should clicking away do?",
+        vec![keep, back],
+        "keep",
+        "Typing",
+    );
+    d.dismiss = Some("keep".into());
+    d.help = Some("behaviour#typing".into());
+    d
+}
+
+/// What a remembered answer means: None when there is none yet.
+pub fn away_rule(remembered: Option<&str>) -> Option<bool> {
+    remembered.map(|v| v != "discard")
+}
+
+/// Whether clicking away keeps what was typed. The first time, it keeps it and asks what to do from then on.
+pub fn away_keeps() -> bool {
+    let Some(choices) = AWAY_CHOICES.with(|c| c.borrow().clone()) else { return true };
+    if let Some(keep) = away_rule(choices.remembered_choice(AWAY_CHOICE).as_deref()) {
+        return keep;
+    }
+    let _ = choices.with_choice(AWAY_CHOICE, |_| {}, &Default::default());
+    true
+}
+
+/// How typing in a box ended this frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Leave {
+    /// Still typing.
+    Still,
+    /// Enter or Tab: keep it.
+    Keep,
+    /// Escape: put it back.
+    Cancel,
+    /// A click somewhere else, or the keyboard taken by something else.
+    Away,
+}
+
+impl Leave {
+    /// What to do with the text: Some(true) keep it, Some(false) put it back, None go on typing. `away_keeps` decides `Away`.
+    pub fn keep(self, away_keeps: impl FnOnce() -> bool) -> Option<bool> {
+        match self {
+            Leave::Still => None,
+            Leave::Keep => Some(true),
+            Leave::Cancel => Some(false),
+            Leave::Away => Some(away_keeps()),
+        }
+    }
+}
+
+/// How typing ended: from the keys this frame, whether the box let go, and whether a press landed outside `rect` (the box itself
+/// only lets go on the click's release).
+pub fn leave_of(enter: bool, escape: bool, tab: bool, lost: bool, pressed_away: bool) -> Leave {
+    if escape {
+        Leave::Cancel
+    } else if enter || tab {
+        Leave::Keep
+    } else if lost || pressed_away {
+        Leave::Away
+    } else {
+        Leave::Still
+    }
+}
+
+#[cfg(test)]
+mod away_tests {
+    use super::*;
+
+    #[test]
+    fn enter_and_tab_keep_escape_puts_back_and_a_click_away_follows_the_choice() {
+        assert_eq!(leave_of(false, false, false, false, false), Leave::Still);
+        assert_eq!(leave_of(true, false, false, true, false), Leave::Keep);
+        assert_eq!(leave_of(false, false, true, true, false), Leave::Keep);
+        assert_eq!(leave_of(true, true, false, true, false), Leave::Cancel);
+        assert_eq!(leave_of(false, false, false, true, false), Leave::Away);
+        assert_eq!(leave_of(false, false, false, false, true), Leave::Away);
+        assert_eq!(Leave::Away.keep(|| true), Some(true));
+        assert_eq!(Leave::Away.keep(|| false), Some(false));
+        assert_eq!(Leave::Keep.keep(|| false), Some(true));
+        assert_eq!(Leave::Cancel.keep(|| true), Some(false));
+        assert_eq!(Leave::Still.keep(|| true), None);
+    }
+
+    #[test]
+    fn nothing_remembered_yet_means_ask_and_keep_this_time() {
+        assert_eq!(away_rule(None), None);
+        assert_eq!(away_rule(Some("keep")), Some(true));
+        assert_eq!(away_rule(Some("discard")), Some(false));
+        let d = away_choice();
+        assert_eq!((d.default.as_str(), d.dismiss.as_deref()), ("keep", Some("keep")));
+        assert!(!d.question.contains('\u{2014}'));
     }
 }

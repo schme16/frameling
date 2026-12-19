@@ -4,7 +4,7 @@
 //!
 //! What is *not* here, because it is the canvas's and the tools' own: where a point lands in the document (the caller gives
 //! document pixels), the Alt-turn wait, handles that work with any tool, and which layers a tool works on. `Out` says what the
-//! press turned out to be (draw, pick, pan, paint with Back) and the canvas does the rest.
+//! press turned out to be (draw, pick, pan, paint with colour B) and the canvas does the rest.
 
 use crate::buttons::{PenButtonSettings, PenHost, PointerType, PressLike, PressMeaning, meaning_of_press};
 use crate::effect::PenEffect;
@@ -124,7 +124,7 @@ pub struct Context<'a> {
     pub effect: Option<&'a PenEffect>,
     /// The tool is drawn by hovering, so no button and no pressure is not a missed release.
     pub hover_drag: bool,
-    /// Right-click paints with Back (the Pixel workspace).
+    /// Right-click paints with colour B (the Pixel workspace).
     pub paint_wells: bool,
     /// The Hand tool, or Space held: the tip moves the page.
     pub hand: bool,

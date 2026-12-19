@@ -4,7 +4,7 @@ Every colour box in Frameling opens this one picker. Click the little swatch and
 
 **Make it see-through:** slide the **Opacity** bar, or type a number from 0 to 100 in the box beside it. All the way right (100) is solid, all the way left (0) is clear (this is called *alpha*). A see-through colour shows a chequerboard behind it, so you can tell. The Hex box gains two more digits, like `#ff9e6d80` for half. A solid colour stays six digits, so older files read exactly as they were.
 
-**Where you can**, you get the Opacity bar: the fill and stroke in the [Colours panel](help:colours), the Paint and Back colours in the Pixel workspace, text, particles, and the colours in your [palette](help:palette).
+**Where you can**, you get the Opacity bar: colours A and B in the [Colours panel](help:colours) and the Pixel workspace, text, particles, and the colours in your [palette](help:palette).
 
 **Where you can't**, the picker says why, in place of the bar:
 - **Backgrounds** are always solid. For none at all, tick **See-through (transparent)** beside the colour.

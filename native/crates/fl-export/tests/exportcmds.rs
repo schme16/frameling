@@ -33,7 +33,7 @@ fn the_artboard_atlas_is_todays() {
             .as_array()
             .unwrap()
             .iter()
-            .map(|s| ArtboardFrames { name: s["name"].as_str().unwrap().into(), frames: s["frames"].as_array().unwrap().iter().map(img).collect(), clips: s["clips"].as_array().unwrap().clone(), fps: s["fps"].as_f64() })
+            .map(|s| ArtboardFrames { name: s["name"].as_str().unwrap().into(), frames: s["frames"].as_array().unwrap().iter().map(img).collect(), clips: s["clips"].as_array().unwrap().clone(), fps: s["fps"].as_f64(), boxes: None })
             .collect();
         let o = &input["options"];
         let opts = PackOptions { fps: f(&o["fps"]), scale: f(&o["scale"]), trim: o["trim"].as_bool(), padding: o["padding"].as_u64().map(|p| p as u32), pot: o["pot"].as_bool().unwrap_or(false), max_side: o["maxSide"].as_u64().unwrap() as u32, image: o["image"].as_str().unwrap().into() };

@@ -1,6 +1,6 @@
 A **tilemap layer** is a grid you paint with tiles from the [Tileset panel](help:tileset). Change a tile and every copy of it in the map changes too.
 
-Add one with **Layers and artboards > Tiles > Add a tilemap layer**, or from a layer's **⋯** menu in the timeline. It sits with your other layers, so you can draw a character on a pixel layer in front of it.
+Add one with the **Tiles** button beside **Vector** and **Pixel** at the top of the Layers panel or the timeline's layer list, from a layer's right-click menu (**Add a tile layer above**), or with **Layers and artboards > Layer > New tile layer**. It sits with your other layers, so you can draw a character on a pixel layer in front of it.
 
 ## The tile tools
 
@@ -24,7 +24,7 @@ Paint a tile mirrored or turned without drawing a new one:
 - **Shift+V** flips it up and down.
 - **Shift+R** turns it a quarter clockwise (square tiles only).
 
-The buttons are in the Tool options panel too. Game engines get the same flips, so nothing needs redrawing there.
+The buttons are in the tool bar too. Game engines get the same flips, so nothing needs redrawing there.
 
 ## Where the grid starts
 

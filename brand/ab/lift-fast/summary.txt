@@ -1,0 +1,46 @@
+== mirror after
+  run 1: lift 31.9 (doc 25.9 page 6.0) median 4.2 p95 7.0 longest 33.5 windows-worst 0.1 | live ms by k points 0k:0.84 1k:1.68 2k:2.60 3k:3.40 4k:4.08
+  run 2: lift 32.0 (doc 27.1 page 4.9) median 4.0 p95 6.6 longest 33.8 windows-worst 0.1 | live ms by k points 0k:0.75 1k:1.50 2k:2.43 3k:3.16 4k:3.69
+  run 3: lift 33.2 (doc 27.2 page 6.0) median 4.2 p95 6.3 longest 34.8 windows-worst 0.1 | live ms by k points 0k:0.84 1k:1.74 2k:2.55 3k:3.15 4k:3.90
+  run 4: lift 34.1 (doc 27.8 page 6.3) median 3.7 p95 5.6 longest 36.0 windows-worst 0.1 | live ms by k points 0k:0.84 1k:1.66 2k:2.36 3k:3.07 4k:3.83
+  run 5: lift 42.8 (doc 36.2 page 6.6) median 3.7 p95 5.8 longest 45.2 windows-worst 0.1 | live ms by k points 0k:0.83 1k:1.65 2k:2.36 3k:3.10 4k:3.77
+  median lift 33.2  page 6.0  frame 4.00  longest 34.8
+== mirror base
+  run 1: lift 38.3 (doc 23.2 page 15.1) median 19.4 p95 47.2 longest 64.2 windows-worst 5.9 | live ms by k points 0k:3.95 1k:13.12 2k:22.48 3k:30.16 4k:39.80
+  run 2: lift 40.9 (doc 25.7 page 15.2) median 21.8 p95 52.3 longest 73.2 windows-worst 5.6 | live ms by k points 0k:4.44 1k:15.04 2k:24.69 3k:33.22 4k:43.80
+  run 3: lift 46.7 (doc 27.6 page 19.1) median 21.5 p95 54.3 longest 70.8 windows-worst 5.4 | live ms by k points 0k:4.57 1k:14.78 2k:24.81 3k:34.11 4k:45.02
+  run 4: lift 38.4 (doc 23.6 page 14.8) median 20.4 p95 48.0 longest 60.5 windows-worst 5.9 | live ms by k points 0k:4.26 1k:14.07 2k:22.06 3k:31.38 4k:39.52
+  run 5: lift 38.6 (doc 22.9 page 15.7) median 18.2 p95 46.8 longest 62.1 windows-worst 6.1 | live ms by k points 0k:3.86 1k:13.18 2k:21.51 3k:30.07 4k:39.21
+  median lift 38.6  page 15.2  frame 20.40  longest 64.2
+== plain after
+  run 1: lift 10.7 (doc 8.2 page 2.5) median 2.5 p95 3.9 longest 12.3 windows-worst 0.0 | live ms by k points 0k:0.56 1k:0.79 2k:0.95 3k:1.22 4k:1.30
+  run 2: lift 8.8 (doc 7.3 page 1.5) median 2.4 p95 3.9 longest 10.5 windows-worst 0.1 | live ms by k points 0k:0.49 1k:0.82 2k:0.83 3k:1.13 4k:1.22
+  run 3: lift 8.4 (doc 6.8 page 1.6) median 2.5 p95 3.4 longest 10.0 windows-worst 0.1 | live ms by k points 0k:0.57 1k:0.78 2k:0.97 3k:1.05 4k:1.09
+  run 4: lift 9.8 (doc 8.3 page 1.5) median 2.4 p95 3.8 longest 11.5 windows-worst 0.1 | live ms by k points 0k:0.49 1k:0.77 2k:0.88 3k:1.08 4k:1.29
+  run 5: lift 31.4 (doc 11.0 page 20.4) median 10.9 p95 20.8 longest 33.4 windows-worst 0.2 | live ms by k points 0k:2.39 1k:6.44 2k:10.40 3k:14.38 4k:18.15
+  run 6: lift 9.8 (doc 8.1 page 1.7) median 2.9 p95 4.4 longest 11.6 windows-worst 0.1 | live ms by k points 0k:0.58 1k:0.75 2k:0.98 3k:1.31 4k:1.35
+  run 7: lift 19.7 (doc 17.5 page 2.2) median 3.0 p95 4.4 longest 23.3 windows-worst 0.2 | live ms by k points 0k:0.70 1k:0.79 2k:1.14 3k:1.15 4k:1.41
+  median lift 9.8  page 1.7  frame 2.50  longest 11.6
+== plain base
+  run 1: lift 15.6 (doc 10.4 page 5.2) median 3.6 p95 5.1 longest 23.4 windows-worst 5.7 | live ms by k points 0k:0.66 1k:1.01 2k:1.19 3k:1.52 4k:1.83
+  run 2: lift 10.6 (doc 6.4 page 4.2) median 2.5 p95 3.8 longest 18.3 windows-worst 6.0 | live ms by k points 0k:0.57 1k:0.72 2k:0.88 3k:1.19 4k:1.23
+  run 3: lift 12.7 (doc 8.4 page 4.3) median 2.5 p95 4.0 longest 19.9 windows-worst 5.7 | live ms by k points 0k:0.52 1k:0.71 2k:0.94 3k:1.10 4k:1.41
+  run 4: lift 11.0 (doc 6.3 page 4.7) median 2.5 p95 3.9 longest 18.4 windows-worst 5.8 | live ms by k points 0k:0.51 1k:0.81 2k:0.87 3k:1.15 4k:1.21
+  run 5: lift 11.9 (doc 6.8 page 5.1) median 2.6 p95 3.7 longest 19.4 windows-worst 5.9 | live ms by k points 0k:0.51 1k:0.75 2k:1.05 3k:1.14 4k:1.27
+  run 6: lift 12.0 (doc 6.7 page 5.3) median 3.0 p95 4.4 longest 19.6 windows-worst 5.8 | live ms by k points 0k:0.58 1k:0.80 2k:1.02 3k:1.22 4k:1.38
+  run 7: lift 32.3 (doc 8.1 page 24.2) median 11.5 p95 21.0 longest 36.4 windows-worst 2.2 | live ms by k points 0k:2.13 1k:6.62 2k:10.51 3k:14.43 4k:18.22
+  median lift 12.0  page 5.1  frame 2.60  longest 19.6
+== tip after
+  run 1: lift 127.7 (doc 5.1 page 122.6) median 90.3 p95 119.2 longest 147.2 windows-worst 0.1 | live ms by k points 0k:21.48 1k:89.44 2k:98.60 3k:103.54 4k:110.86
+  run 2: lift 113.6 (doc 4.5 page 109.1) median 91.2 p95 115.0 longest 146.3 windows-worst 0.0 | live ms by k points 0k:21.30 1k:88.86 2k:97.93 3k:103.30 4k:110.92
+  run 3: lift 117.2 (doc 4.4 page 112.8) median 92.5 p95 117.2 longest 141.6 windows-worst 0.0 | live ms by k points 0k:21.73 1k:89.38 2k:97.96 3k:103.87 4k:110.30
+  run 4: lift 137.5 (doc 5.3 page 132.2) median 93.8 p95 126.6 longest 195.6 windows-worst 0.1 | live ms by k points 0k:23.76 1k:95.08 2k:101.51 3k:106.31 4k:117.31
+  run 5: lift 118.6 (doc 4.6 page 114.0) median 94.0 p95 132.1 longest 167.5 windows-worst 0.2 | live ms by k points 0k:22.71 1k:92.42 2k:102.53 3k:110.36 4k:119.16
+  median lift 118.6  page 114.0  frame 92.50  longest 147.2
+== tip base
+  run 1: lift 117.2 (doc 6.6 page 110.6) median 92.1 p95 121.6 longest 141.6 windows-worst 6.4 | live ms by k points 0k:21.71 1k:90.69 2k:99.48 3k:104.88 4k:111.48
+  run 2: lift 126.5 (doc 4.4 page 122.1) median 91.2 p95 117.5 longest 144.5 windows-worst 7.9 | live ms by k points 0k:21.79 1k:90.26 2k:98.73 3k:104.60 4k:108.48
+  run 3: lift 117.2 (doc 6.6 page 110.6) median 92.4 p95 121.9 longest 145.7 windows-worst 2.5 | live ms by k points 0k:22.18 1k:92.21 2k:97.68 3k:103.70 4k:108.52
+  run 4: lift 118.2 (doc 4.5 page 113.7) median 93.2 p95 126.8 longest 154.0 windows-worst 6.3 | live ms by k points 0k:22.93 1k:91.54 2k:100.78 3k:107.25 4k:115.30
+  run 5: lift 115.6 (doc 4.3 page 111.3) median 95.7 p95 133.5 longest 175.2 windows-worst 5.9 | live ms by k points 0k:22.34 1k:96.18 2k:105.38 3k:110.79 4k:113.97
+  median lift 117.2  page 111.3  frame 92.40  longest 145.7

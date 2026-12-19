@@ -143,3 +143,60 @@ pub fn text_to_fill(shape: &Value, id: &str) -> Option<Value> {
     }
     Some(out)
 }
+
+/// The text as shapes: its letters as a fill, and an outlined text's outline as a stroke-only line under them, the two grouped,
+/// so it looks the same and the outline can still be changed. Ids are made by `new_id`.
+pub fn text_to_shapes(shape: &Value, new_id: &mut dyn FnMut(&str) -> String) -> Vec<Value> {
+    let letters_id = new_id("sh");
+    let Some(mut letters) = text_to_fill(shape, &letters_id) else { return Vec::new() };
+    let Some((ow, oc)) = crate::draw::outline_of(shape) else { return vec![letters] };
+    // The outline is in the text's own units; the traced letters have its transform in them, so it grows with the text.
+    let [a, b, c, d, ..] = text_matrix(shape);
+    let ow = ow * (a * d - b * c).abs().sqrt();
+    let group = shape.get("group").and_then(Value::as_str).map(String::from).unwrap_or_else(|| new_id("g"));
+    letters["group"] = json!(group);
+    let edge = json!({
+        "id": new_id("sh"), "type": "path", "group": group, "paths": letters["paths"].clone(), "fill": null,
+        "stroke": {"color": oc, "width": ow * 2.0, "join": "round", "cap": "round"},
+        "opacity": letters["opacity"].clone(),
+    });
+    vec![edge, letters]
+}
+
+#[cfg(test)]
+mod outline_shapes_tests {
+    use super::*;
+
+    fn text(extra: Value) -> Value {
+        let mut t = json!({"id": "t", "type": "text", "text": "Ho", "font": "Nunito", "size": 40, "weight": 700, "align": "left", "color": "#ff0000", "opacity": 1,
+            "transform": {"x": 10, "y": 80, "rotation": 0, "scaleX": 2, "scaleY": 2, "skew": 0}});
+        for (k, v) in extra.as_object().unwrap() {
+            t[k] = v.clone();
+        }
+        t
+    }
+
+    #[test]
+    fn an_outlined_text_becomes_its_outline_under_its_letters_grouped() {
+        let mut n = 0;
+        let mut id = |p: &str| {
+            n += 1;
+            format!("{p}{n}")
+        };
+        let plain = text_to_shapes(&text(json!({})), &mut id);
+        if plain.is_empty() {
+            panic!("Nunito should trace");
+        }
+        assert_eq!(plain.len(), 1, "no outline, just the letters");
+        let made = text_to_shapes(&text(json!({"outlineWidth": 3, "outlineColor": "#00ff00"})), &mut id);
+        assert_eq!(made.len(), 2);
+        let (edge, letters) = (&made[0], &made[1]);
+        assert_eq!((edge["type"].as_str(), letters["type"].as_str()), (Some("path"), Some("fill")));
+        assert!(edge["fill"].is_null());
+        assert_eq!(edge["stroke"]["color"].as_str(), Some("#00ff00"));
+        assert!((edge["stroke"]["width"].as_f64().unwrap() - 12.0).abs() < 1e-9, "3 each side, doubled by the text's 2x size");
+        assert_eq!(edge["group"], letters["group"]);
+        assert!(edge["group"].is_string());
+        assert_eq!(edge["paths"], letters["paths"]);
+    }
+}

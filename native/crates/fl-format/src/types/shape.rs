@@ -260,6 +260,9 @@ pub struct BrushTip {
     /// Nib: its angle in degrees.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nib_angle: Option<f64>,
+    /// Nib: a flat (rectangle) end instead of an oval one. Square when `roundness` is 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flat: Option<bool>,
     /// Along the stroke: stretch or repeat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fit: Option<TipFit>,
@@ -766,6 +769,33 @@ pub struct TextShape {
     /// Runs the words along a curve.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_path: Option<TextOnPath>,
+    /// Stretches of the words with a font, size or weight of their own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parts: Option<Vec<TextPart>>,
+    #[serde(flatten)]
+    pub rest: Rest,
+}
+
+/// A stretch of a text's letters with a look of its own; what is missing is as the rest of the text.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextPart {
+    /// The first letter, counting from 0 (a line break counts as one).
+    pub from: f64,
+    /// One past the last letter.
+    pub to: f64,
+    /// Font family name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font: Option<String>,
+    /// Size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<f64>,
+    /// 100 to 900.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight: Option<f64>,
+    /// Italic or not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub italic: Option<bool>,
     #[serde(flatten)]
     pub rest: Rest,
 }

@@ -8,6 +8,6 @@ The **Size** option sets how big the circle is. Once a line has been cut it beco
 
 **On a layer set to Merge** it always rubs out just the area under the circle. See [Merge shapes or keep them separate](help:merge-drawing).
 
-**On a pixel layer** it clears pixels as you drag, and you choose its size in art pixels. Through a zoomed [camera](help:camera) the size is what you see, in whole pixels.
+**On a pixel layer** it clears pixels as you drag, and its size means the same as everywhere else, how wide it looks on the page, rounded to whole pixels. Through a zoomed [camera](help:camera) the size is what you see, in whole pixels.
 
 Using a drawing pen? Flip it over and use the eraser end.

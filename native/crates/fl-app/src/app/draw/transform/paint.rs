@@ -18,7 +18,7 @@ fn with_alpha(c: Color32, a: f32) -> Color32 {
 impl Draw {
     /// The box, its handles and the pivot, over the page. Nothing when nothing is selected.
     pub fn xf_paint(&self, painter: &egui::Painter, to_win: &dyn Fn((f64, f64)) -> Pos2, zoom: f64, store: &Store, ink: Color32) {
-        let Some(f) = self.xf_current_frame(store) else { return };
+        let Some(f) = self.xf_shown_frame(store) else { return };
         let q: Vec<Pos2> = corners(&f).iter().map(|p| to_win(*p)).collect();
         // Several shapes each get a thin box of their own, so you can see what is in.
         let picked: Vec<serde_json::Value> = match self.xf_picked() {
@@ -28,8 +28,7 @@ impl Draw {
         };
         if picked.len() > 1 {
             for sh in &picked {
-                let b = fl_doc::shape_geom::shape_bounds(store.doc(), &self.kinds, sh);
-                let c: Vec<Pos2> = [(b.x, b.y), (b.x + b.w, b.y), (b.x + b.w, b.y + b.h), (b.x, b.y + b.h)].iter().map(|p| to_win(fl_geom::matrix::apply(&f.m, p.0, p.1))).collect();
+                let c: Vec<Pos2> = fl_doc::shape_geom::shape_quad(store.doc(), &self.kinds, sh).iter().map(|p| to_win(fl_geom::matrix::apply(&f.m, p.0, p.1))).collect();
                 poly(painter, &c, Stroke::new(1.0, with_alpha(ink, 0.5)));
             }
         }
@@ -55,11 +54,36 @@ impl Draw {
         }
         painter.circle_filled(knob, 5.0, Color32::WHITE);
         painter.circle_stroke(knob, 5.0, Stroke::new(1.25, ink));
-        // The pivot: a ring with a dot, so it does not look like a handle.
-        let pv = to_win(pivot_point(&f));
-        painter.circle_filled(pv, 5.0, Color32::from_white_alpha(230));
-        painter.circle_stroke(pv, 5.0, Stroke::new(1.5, ink));
-        painter.circle_filled(pv, 1.6, ink);
+        // The pivot: a ring with a dot, so it does not look like a handle. The selection tool shows it once a change is open, so the middle
+        // of a shape stays a shape to drag.
+        if store.ui().tool == "transform" || self.xf.session().is_some() {
+            let pv = to_win(pivot_point(&f));
+            painter.circle_filled(pv, 5.0, Color32::from_white_alpha(230));
+            painter.circle_stroke(pv, 5.0, Stroke::new(1.5, ink));
+            painter.circle_filled(pv, 1.6, ink);
+        }
+    }
+
+    /// The box where the shapes are on screen: while they are dragged with Select, it goes with them.
+    pub(in crate::app::draw) fn xf_shown_frame(&self, store: &Store) -> Option<super::maths::Frame> {
+        let f = self.xf_current_frame(store)?;
+        if let Some(t) = self.xf_tried_frame(store) {
+            return Some(t);
+        }
+        Some(match self.select_dragged() {
+            Some(m) if self.xf.session().is_none() => super::maths::Frame { m, ..f },
+            _ => f,
+        })
+    }
+
+    /// The box round the picked text in the font being tried in the font list.
+    fn xf_tried_frame(&self, store: &Store) -> Option<super::maths::Frame> {
+        let look = self.text.trying.as_ref().filter(|_| self.xf.session().is_none())?;
+        let (_, shapes) = crate::app::draw::text_ops::tried(store, look)?;
+        let sel = &store.ui().selection;
+        let picked: Vec<serde_json::Value> = shapes.into_iter().filter(|v| sel.iter().any(|i| Some(i.as_str()) == fl_doc::jv::s(v, "id"))).collect();
+        let (b, base) = fl_doc::shape_geom::turned_selection_box(store.doc(), &self.kinds, &picked).or_else(|| Some((fl_doc::shape_geom::shapes_bounds(store.doc(), &self.kinds, &picked)?, fl_geom::matrix::IDENTITY)))?;
+        Some(super::maths::frame_turned(fl_doc::edit_ops::Rect { x: b.x, y: b.y, w: b.w, h: b.h }, base))
     }
 
     fn xf_selection_is_pixel(&self, store: &Store) -> bool {

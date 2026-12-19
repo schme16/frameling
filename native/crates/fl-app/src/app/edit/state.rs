@@ -42,6 +42,16 @@ pub struct EditState {
     /// The Position and size section should take the keyboard on its first box next frame.
     pub focus_numbers: Cell<bool>,
     pub asks: RefCell<Vec<Ask>>,
+    /// What is picked and the box round it, told by the drawing tools once a frame.
+    pub picked: RefCell<super::numbers::Picked>,
+    /// A number box has the keyboard, so the drawing tools say exactly what is picked (`who`), and what the number is for (`held`).
+    pub typing: Cell<bool>,
+    pub who: RefCell<Option<super::numbers::Who>>,
+    pub held: RefCell<Option<super::numbers::Who>>,
+    pub held_box: RefCell<super::numbers::Picked>,
+    pub typing_in: Cell<Option<egui::Id>>,
+    /// Keep proportions: typing a width sets the height too. The section and the tool bar share it.
+    pub keep: Cell<bool>,
     file: Option<PathBuf>,
 }
 
@@ -54,7 +64,7 @@ impl Default for EditState {
 impl EditState {
     pub fn load_from(file: Option<PathBuf>) -> EditState {
         let page = file.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).is_some_and(|v| v["alignTo"] == "page");
-        EditState { align_to: Cell::new(if page { AlignTo::Page } else { AlignTo::Selection }), reach: Cell::new(4.0), focus_numbers: Cell::new(false), asks: RefCell::new(Vec::new()), file }
+        EditState { align_to: Cell::new(if page { AlignTo::Page } else { AlignTo::Selection }), reach: Cell::new(4.0), focus_numbers: Cell::new(false), asks: RefCell::new(Vec::new()), picked: Default::default(), typing: Cell::new(false), who: Default::default(), held: Default::default(), held_box: Default::default(), typing_in: Cell::new(None), keep: Cell::new(true), file }
     }
 
     pub fn align_to(&self) -> AlignTo {

@@ -261,3 +261,165 @@ pub fn clamp_colours(v: f64, fallback: usize) -> usize {
     let n = v.floor();
     if n.is_finite() { (n.max(MIN_COLOURS as f64).min(MAX_COLOURS as f64)) as usize } else { fallback }
 }
+
+// Bit crushing: fewer colours in a picture, with the see-through kept as it is.
+
+/// The one colour of a picture crushed down to a single colour: black, so it reads as a silhouette.
+pub const ONE_COLOUR: u32 = 0x000000;
+
+/// The colours that stand for a picture crushed to `k`. One is black; more are the best `k` of the picture's own colours.
+pub fn crush_palette(table: &ColourTable, k: usize) -> Vec<u32> {
+    if k <= 1 {
+        vec![ONE_COLOUR]
+    } else {
+        pick_colours(table, k)
+    }
+}
+
+/// How many different solid colours the pictures hold between them.
+pub fn distinct_colours(pictures: &[&[u8]]) -> usize {
+    let mut h = Histogram::new();
+    for p in pictures {
+        h.add(p);
+    }
+    h.table().keys.len()
+}
+
+/// Paints every visible pixel in the palette colour nearest to it. Alpha is never touched, and fully clear pixels are skipped.
+pub fn remap_to_palette(pixels: &mut [u8], palette: &[u32]) {
+    if palette.is_empty() {
+        return;
+    }
+    let mut seen: HashMap<u32, u32> = HashMap::new();
+    for c in pixels.chunks_exact_mut(4) {
+        if c[3] == 0 {
+            continue;
+        }
+        let key = ((c[0] as u32) << 16) | ((c[1] as u32) << 8) | c[2] as u32;
+        let to = *seen.entry(key).or_insert_with(|| {
+            let (r, g, b) = (c[0] as f64, c[1] as f64, c[2] as f64);
+            let mut best = palette[0];
+            let mut bd = f64::INFINITY;
+            for &p in palette {
+                let (dr, dg, db) = (r - ((p >> 16) & 255) as f64, g - ((p >> 8) & 255) as f64, b - (p & 255) as f64);
+                let d = WR * dr * dr + WG * dg * dg + WB * db * db;
+                if d < bd {
+                    bd = d;
+                    best = p;
+                }
+            }
+            best
+        });
+        c[0] = (to >> 16) as u8;
+        c[1] = (to >> 8) as u8;
+        c[2] = to as u8;
+    }
+}
+
+/// Crushes the pictures to at most `k` colours, all sharing one set of colours so an animation does not shimmer. `None`, or a `k` that is
+/// at least the colours there are, leaves them exactly as they are. Returns how many colours the pictures had before.
+pub fn crush_pictures(pictures: &mut [&mut [u8]], k: Option<usize>) -> usize {
+    let mut h = Histogram::new();
+    for p in pictures.iter() {
+        h.add(p);
+    }
+    let table = h.table();
+    let all = table.keys.len();
+    let Some(k) = k else { return all };
+    if k >= all || all == 0 {
+        return all;
+    }
+    let palette = crush_palette(&table, k.max(1));
+    for p in pictures.iter_mut() {
+        remap_to_palette(p, &palette);
+    }
+    all
+}
+
+#[cfg(test)]
+mod crush_tests {
+    use super::*;
+
+    /// A picture of `n` well-apart colours, one pixel each, plus a see-through pixel and a half see-through one.
+    fn picture(n: usize) -> Vec<u8> {
+        let mut px = Vec::new();
+        for i in 0..n {
+            let (r, g, b) = (((i * 53) % 256) as u8, ((i * 97 + 40) % 256) as u8, ((i * 29 + 7) % 256) as u8);
+            px.extend([r, g, b, 255]);
+        }
+        px.extend([9, 9, 9, 0]);
+        px.extend([200, 10, 10, 90]);
+        px
+    }
+
+    fn solid_colours(px: &[u8]) -> std::collections::HashSet<u32> {
+        px.chunks_exact(4).filter(|c| c[3] == 255).map(|c| ((c[0] as u32) << 16) | ((c[1] as u32) << 8) | c[2] as u32).collect()
+    }
+
+    #[test]
+    fn all_leaves_every_pixel_alone() {
+        let mut px = picture(20);
+        let before = px.clone();
+        let all = crush_pictures(&mut [&mut px[..]], None);
+        assert_eq!(px, before);
+        assert_eq!(all, distinct_colours(&[&before[..]]));
+        crush_pictures(&mut [&mut px[..]], Some(all));
+        assert_eq!(px, before, "asking for as many as there are changes nothing");
+        crush_pictures(&mut [&mut px[..]], Some(all + 50));
+        assert_eq!(px, before);
+    }
+
+    #[test]
+    fn n_colours_in_k_out() {
+        for k in [2usize, 3, 5, 8] {
+            let mut px = picture(24);
+            crush_pictures(&mut [&mut px[..]], Some(k));
+            assert_eq!(solid_colours(&px).len(), k, "{k} colours asked for");
+        }
+    }
+
+    #[test]
+    fn one_colour_is_black_and_the_rest_is_see_through() {
+        let mut px = picture(10);
+        crush_pictures(&mut [&mut px[..]], Some(1));
+        let colours = solid_colours(&px);
+        assert_eq!(colours.len(), 1);
+        assert!(colours.contains(&ONE_COLOUR));
+    }
+
+    #[test]
+    fn alpha_is_kept() {
+        let mut px = picture(10);
+        let alphas: Vec<u8> = px.chunks_exact(4).map(|c| c[3]).collect();
+        for k in [1usize, 2, 4] {
+            let mut p = px.clone();
+            crush_pictures(&mut [&mut p[..]], Some(k));
+            assert_eq!(p.chunks_exact(4).map(|c| c[3]).collect::<Vec<_>>(), alphas);
+            assert_eq!(&p[p.len() - 8..p.len() - 4], &[9, 9, 9, 0], "a clear pixel is untouched");
+        }
+        px.clear();
+        assert_eq!(crush_pictures(&mut [&mut px[..]], Some(1)), 0, "an empty picture is fine");
+    }
+
+    #[test]
+    fn pictures_share_one_set_of_colours() {
+        let mut a = picture(12);
+        let mut b: Vec<u8> = picture(12).chunks_exact(4).rev().flat_map(|c| c.to_vec()).collect();
+        crush_pictures(&mut [&mut a[..], &mut b[..]], Some(4));
+        let both: std::collections::HashSet<u32> = solid_colours(&a).union(&solid_colours(&b)).copied().collect();
+        assert_eq!(both.len(), 4);
+    }
+
+    #[test]
+    fn two_colours_of_a_dark_and_light_picture_are_dark_and_light() {
+        let mut px = Vec::new();
+        for i in 0..10u8 {
+            px.extend([i, i, i, 255]);
+            px.extend([245 + i % 10, 245 + i % 10, 245 + i % 10, 255]);
+        }
+        crush_pictures(&mut [&mut px[..]], Some(2));
+        let c = solid_colours(&px);
+        assert_eq!(c.len(), 2);
+        assert!(c.iter().any(|&k| (k & 255) < 16) && c.iter().any(|&k| (k & 255) > 240));
+    }
+}

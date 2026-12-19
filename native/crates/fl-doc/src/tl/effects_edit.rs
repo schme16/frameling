@@ -268,6 +268,27 @@ pub fn make_folder(doc: &mut Value, layer_ids: &[String], name: Option<&str>) ->
     Some(id)
 }
 
+/// Puts a folder in a new folder of its own, where it was. Returns the new folder's id, or None when the folder is gone or that would
+/// go too deep.
+pub fn wrap_folder(doc: &mut Value, folder_id: &str) -> Option<String> {
+    let parent = {
+        let f = doc.get("folders").and_then(|fs| fs.get(folder_id)).filter(|f| !f.is_null())?;
+        s(f, "parent").filter(|p| !p.is_empty()).map(str::to_string)
+    };
+    if folder_level(doc, folder_id) + folder_height(doc.get("folders"), folder_id) >= MAX_FOLDER_DEPTH {
+        return None;
+    }
+    let id = uid("f");
+    let n = doc.get("folders").and_then(Value::as_object).map_or(0, Map::len) + 1;
+    let mut made = json!({"id": id, "name": format!("Folder {n}"), "visible": true, "opacity": 1});
+    if let Some(p) = parent {
+        set_val(&mut made, "parent", Value::String(p));
+    }
+    folders_mut(doc).insert(id.clone(), made);
+    set_val(&mut folders_mut(doc)[folder_id], "parent", Value::String(id.clone()));
+    Some(id)
+}
+
 /// `ungroupFolder`: takes the layers out of a folder and removes it. The layers, and any folders inside it, move up into the
 /// folder it was in (or the stage).
 pub fn ungroup_folder(doc: &mut Value, folder_id: &str) -> bool {

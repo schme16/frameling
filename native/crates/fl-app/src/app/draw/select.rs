@@ -10,6 +10,7 @@ use super::edit::{active_drawing, active_layer};
 use super::handles::{angle_from_centre, hit_handle, rect_from_points, rotate_matrix_for_handle, scale_matrix_for_handle, Handle};
 use super::hit::HitIndex;
 use super::pending::Then;
+use super::turned::Turned;
 use super::pick::{add_picks, pick_scoped, picked_bounds, transform_picked, with_groups, Area, PartMap, Scope, ScopedPick};
 use super::{Cx, Draw, Live};
 use crate::app::snap::{angle_steps, move_pulls, pt_pulls, snap_move_with, snap_pt_with, PtPulls, SnapCx};
@@ -93,6 +94,8 @@ struct Gesture {
     drawing_id: String,
     originals: Rc<Vec<Value>>,
     bounds: Option<ShapeBox>,
+    /// The box lying along the items' own turn, when they all have one: the handles and the turn are on it, not on `bounds`.
+    turned: Option<Turned>,
     handle: Option<Handle>,
     start_angle: f64,
     /// Shift+click on something already selected: it comes off the selection if the click turns out not to be a drag.
@@ -162,6 +165,11 @@ pub struct SelectState {
     ahead: Option<(PickedKey, Rc<std::collections::HashSet<String>>, u64)>,
     /// Frames since a pointer was last down: the preparing for a press waits a frame or two so the frame of a release stays small.
     quiet: u8,
+    /// The turned box of the picked shapes, kept for the same selection (the pointer asks on every move, and working a turned shape's box
+    /// out from its points is real work).
+    turned: std::cell::RefCell<Option<(PickedKey, Option<Turned>)>>,
+    /// The options of the selection tool (the Transform handles, picking from any layer), read from the remembered answers.
+    pub(super) prefs: super::sel_xf::SelPrefs,
 }
 
 /// What a picked list was made for: the drawing as it stood, which one, the selection and its picked points.
@@ -183,7 +191,10 @@ struct BaseKey {
 struct OverlayBase {
     count: usize,
     b0: Option<ShapeBox>,
-    each: Vec<ShapeBox>,
+    /// The thin box round each of several shapes, along its own turn when it has one.
+    each: Vec<[Pt; 4]>,
+    /// The box along the items' own turn, when they all have one.
+    turned: Option<Turned>,
     points: Vec<Pt>,
 }
 
@@ -200,7 +211,7 @@ fn pick_ids(shapes: &[Value], base: &[String], pick: &ScopedPick) -> Vec<String>
 /// A gesture's own fields as a copy (a box that is concluding keeps its base while the pick looks at the drawing).
 fn clone_base(g: &Gesture) -> Gesture {
     Gesture {
-        mode: g.mode, start: g.start, cur: g.cur, drawing_id: g.drawing_id.clone(), originals: Rc::new(Vec::new()), bounds: None, handle: None, start_angle: 0.0, toggle_off_on_click: None,
+        mode: g.mode, start: g.start, cur: g.cur, drawing_id: g.drawing_id.clone(), originals: Rc::new(Vec::new()), bounds: None, turned: None, handle: None, start_angle: 0.0, toggle_off_on_click: None,
         base: g.base.clone(), moved: false, lasso: None, open: false, marks: Vec::new(), poly: false, m: None, hide: None, serial: 0, page: None, parts: PartMap::new(), base_pick: g.base_pick.clone(), mag: None, shared: None, pulls: RefCell::new([None, None]),
             corner_pulls: RefCell::new([None, None]),
     }
@@ -211,6 +222,29 @@ fn handle_box(b: ShapeBox, parts: &PartMap, zoom: f64) -> ShapeBox {
         b
     } else {
         inflate_rect(&b, 16.0 / zoom)
+    }
+}
+
+impl Draw {
+    /// Shapes are being dragged with Select (not a box being drawn): the window watches where they're let go, as a drop on another
+    /// drawing's tab copies them there instead of moving them.
+    pub fn moving_selection(&self) -> bool {
+        self.sel.g.as_ref().is_some_and(|g| g.mode == Mode::Move && g.lasso.is_none())
+    }
+}
+
+impl Draw {
+    /// The box along the picked shapes' own turn, kept while the selection is what it was.
+    fn turned_of<'a>(&self, store: &fl_doc::store::Store, did: &str, selection: &[String], shapes: impl IntoIterator<Item = &'a Value>) -> Option<Turned> {
+        let key: PickedKey = (store.doc_version, store.loads, did.to_string(), selection.to_vec(), PartMap::new());
+        if let Some((k, t)) = &*self.sel.turned.borrow() {
+            if *k == key {
+                return *t;
+            }
+        }
+        let t = Turned::of(store.doc(), &self.kinds, shapes);
+        *self.sel.turned.borrow_mut() = Some((key, t));
+        t
     }
 }
 
@@ -270,6 +304,28 @@ fn picked_shared_in(slot: &mut Option<(PickedKey, Rc<Vec<Value>>, Option<ShapeBo
 
 /// The ids of the shapes a move leaves out of the page, and a number that names that page: the same for the same shapes of the same
 /// drawing, so a page drawn ahead is the one the move wants.
+/// Whether anything is drawn over these shapes of the drawing: shapes after them in it, or a shown layer above the one it's on with a
+/// drawing on this frame.
+pub(super) fn covered(store: &fl_doc::store::Store, drawing_id: &str, picked: &[Value]) -> bool {
+    let doc = store.doc();
+    let ids: std::collections::HashSet<&str> = picked.iter().filter_map(|o| s(o, "id")).collect();
+    let after = fl_format::packed::drawing(doc, drawing_id).is_some_and(|d| {
+        let shapes = d.get("shapes").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+        let last = shapes.iter().rposition(|x| s(x, "id").is_some_and(|i| ids.contains(i)));
+        last.is_some_and(|l| l + 1 < shapes.len())
+    });
+    if after {
+        return true;
+    }
+    let frame = store.ui().frame;
+    let layers = fl_doc::doc::layers(doc);
+    fn at(l: &Value, frame: f64) -> Option<&Value> {
+        fl_doc::doc::cel_at(l, frame).map(|ci| &fl_doc::jv::list(l, "cels")[ci])
+    }
+    let Some(mine) = layers.iter().position(|l| at(l, frame).is_some_and(|c| s(c, "drawingId") == Some(drawing_id))) else { return false };
+    layers[mine + 1..].iter().any(|l| l.get("visible").and_then(Value::as_bool).unwrap_or(true) && l.get("opacity").and_then(Value::as_f64).unwrap_or(1.0) > 0.0 && at(l, frame).is_some())
+}
+
 pub(super) fn hide_of(drawing_id: &str, originals: &[Value]) -> (Rc<std::collections::HashSet<String>>, u64) {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -373,6 +429,7 @@ impl Draw {
             drawing_id: did.clone(),
             originals,
             bounds,
+            turned: None,
             handle: None,
             start_angle: 0.0,
             toggle_off_on_click: None,
@@ -393,7 +450,22 @@ impl Draw {
             pulls: RefCell::new([None, None]),
             corner_pulls: RefCell::new([None, None]),
         };
-        if let Some(b) = bounds {
+        // Items turned by a transform of their own (turned text, symbols) have the box along their own sides.
+        // With the Transform handles on, they stand in for these (a press on one never reaches here).
+        let xf_shown = self.sel_xf_shown(cx.store);
+        let turned = if parts.is_empty() && cut.is_none() && !xf_shown { self.turned_of(cx.store, &did, &selection, originals.iter()) } else { None };
+        let handle_bounds = if xf_shown { None } else { bounds };
+        if let (Some(b), Some(t)) = (handle_bounds, turned) {
+            if let Some(h) = t.hit(e.x, e.y, zoom) {
+                let mut g = base(Some(b), originals);
+                g.turned = Some(t);
+                g.mode = if h == Handle::Rotate { Mode::Rotate } else { Mode::Scale };
+                g.handle = Some(h);
+                g.start_angle = t.start_angle((e.x, e.y));
+                self.sel.g = Some(g);
+                return;
+            }
+        } else if let Some(b) = handle_bounds {
             // Handles sit round the picked points, not on them, so a corner you picked can still be grabbed.
             let bx = handle_box(b, &parts, zoom);
             if let Some(h) = hit_handle(&bx, e.x, e.y, zoom) {
@@ -424,6 +496,18 @@ impl Draw {
         }
         if cut.is_some() {
             self.sel.cut = None;
+        }
+        // Picking from any layer: the topmost thing you can see is what a click picks, and the layer list goes to its layer.
+        if !magnetic {
+            match self.auto_layer_plan(e, cx) {
+                super::sel_xf::Plan::Normal => {}
+                plan => {
+                    if self.auto_layer_apply(plan, e, cx) {
+                        return self.select_down(way, e, cx);
+                    }
+                    return;
+                }
+            }
         }
         let _p = crate::app::prof::span("sel.down.hit");
         let hit = if magnetic { None } else { self.top_hit(cx.store, &d, e.x, e.y, HIT_TOL / zoom) };
@@ -609,6 +693,24 @@ impl Draw {
                 }
                 translate(dx, dy)
             }
+            Mode::Scale if g.turned.is_some() => match (g.turned, g.handle) {
+                (Some(t), Some(h)) if h != Handle::Rotate => {
+                    let p = if snap {
+                        let slot = usize::from(g.cur.modifier);
+                        let mut pulls = g.corner_pulls.borrow_mut();
+                        let pp = pulls[slot].get_or_insert_with(|| pt_pulls(&sc, g.cur.modifier, true));
+                        snap_pt_with(pp, self.snap.snap_distance, (g.cur.x, g.cur.y), zoom, None).0
+                    } else {
+                        (g.cur.x, g.cur.y)
+                    };
+                    t.scale(h, p, g.cur.shift, g.cur.alt)
+                }
+                _ => IDENTITY,
+            },
+            Mode::Rotate if g.turned.is_some() => match g.turned {
+                Some(t) => t.turn(g.start_angle, (g.cur.x, g.cur.y), g.cur.shift && angle_steps(&sc)),
+                None => IDENTITY,
+            },
             Mode::Scale => match (g.bounds, g.handle) {
                 (Some(b), Some(h)) if h != Handle::Rotate => {
                     let p = if snap {
@@ -735,6 +837,17 @@ impl Draw {
         if g.mode == Mode::Marquee || !g.moved {
             return None;
         }
+        // Something drawn over the shapes (later shapes in the drawing, or a layer above it): they're shown moving in their own place in
+        // the stack, the whole drawing made again each frame, so they never jump in front of what covers them.
+        if g.page.is_none() && g.parts.is_empty() && covered(store, &g.drawing_id, &g.originals) {
+            let ids: std::collections::HashMap<&str, &Value> = g.originals.iter().filter_map(|o| Some((s(o, "id")?, o))).collect();
+            let d = fl_format::packed::drawing_cloned(store.doc(), &g.drawing_id)?;
+            let shapes = d.get("shapes").and_then(Value::as_array).map(|a| a.iter().map(|x| match s(x, "id").and_then(|i| ids.get(i)) {
+                Some(o) => transform_picked(store.doc(), &self.kinds, o, &m, &g.parts),
+                None => x.clone(),
+            }).collect()).unwrap_or_default();
+            return Some(Live::Erased { drawing_id: g.drawing_id.clone(), shapes });
+        }
         if let (Mode::Move, true, Some(b), Some(shared)) = (g.mode, g.parts.is_empty(), g.bounds, &g.shared) {
             if m[0] == 1.0 && m[1] == 0.0 && m[2] == 0.0 && m[3] == 1.0 && fits(&b) {
                 return Some(Live::Moved { drawing_id: g.drawing_id.clone(), serial: g.serial, hide: g.hide.clone()?, page: g.page.clone(), moved: shared.clone(), bounds: b, shift: Some((m[4], m[5])) });
@@ -757,6 +870,11 @@ impl Draw {
             _ => shapes_bounds(store.doc(), &self.kinds, &moved)?,
         };
         Some(Live::Moved { drawing_id: g.drawing_id.clone(), serial: g.serial, hide: g.hide.clone()?, page: g.page.clone(), moved: Rc::new(moved), bounds, shift: None })
+    }
+
+    /// How far a drag of the selection has taken it, before it lands: the drawing still has the shapes where they were.
+    pub(in crate::app::draw) fn select_dragged(&self) -> Option<fl_geom::matrix::Matrix> {
+        self.sel.g.as_ref().filter(|g| g.moved && g.mode != Mode::Marquee)?.m
     }
 
     pub(super) fn select_up(&mut self, e: &ToolPointer, cx: &mut Cx) {
@@ -786,6 +904,7 @@ impl Draw {
             self.sel.g = Some(s_);
             self.select_move(e, cx);
             let s_ = self.sel.g.take().expect("held");
+            self.selection_stays_here(&[s_.start, (e.x, e.y)], cx);
             let area = Area::Box(rect_from_points(s_.start, (e.x, e.y)));
             self.conclude(cx, s_, area, e.modifier);
             return;
@@ -819,6 +938,7 @@ impl Draw {
         if pts.len() < 3 {
             return;
         }
+        self.selection_stays_here(&pts, cx);
         let swap = s_.cur.modifier;
         self.conclude(cx, s_, Area::Lasso(pts), swap);
     }
@@ -980,7 +1100,24 @@ impl Draw {
         let cut = self.pending_cut(cx.store).map(|c| c.lifted.clone());
         let sel = cut.clone().unwrap_or_else(|| selected_on(&d, &selection));
         let parts = if cut.is_some() { PartMap::new() } else { self.sel.current_parts(&did, &selection) };
-        if let Some(b) = if cut.is_some() { shapes_bounds(cx.store.doc(), &self.kinds, &sel) } else { picked_bounds(cx.store.doc(), &self.kinds, &sel, &parts) } {
+        let turned = if parts.is_empty() && cut.is_none() { self.turned_of(cx.store, &did, &selection, sel.iter()) } else { None };
+        if let Some(t) = turned {
+            use super::transform::maths::Handle as BH;
+            let f = t.frame();
+            match t.hit(e.x, e.y, cx.zoom) {
+                Some(Handle::Rotate) => return Cursor::Grab,
+                Some(h) => {
+                    let bh = match h {
+                        Handle::Nw => BH::Nw,
+                        Handle::Ne => BH::Ne,
+                        Handle::Se => BH::Se,
+                        _ => BH::Sw,
+                    };
+                    return super::transform::arrow_for(&f, bh, false);
+                }
+                None => {}
+            }
+        } else if let Some(b) = if cut.is_some() { shapes_bounds(cx.store.doc(), &self.kinds, &sel) } else { picked_bounds(cx.store.doc(), &self.kinds, &sel, &parts) } {
             let bx = handle_box(b, &parts, cx.zoom);
             match hit_handle(&bx, e.x, e.y, cx.zoom) {
                 Some(Handle::Nw | Handle::Se) => return Cursor::ResizeNwse,
@@ -1187,9 +1324,10 @@ impl Draw {
                     }
                 },
             };
-            let each = if sel.len() > 1 { sel.iter().filter(|v| !parts_now.contains_key(s(v, "id").unwrap_or(""))).map(|v| fl_doc::shape_geom::shape_bounds(store.doc(), &self.kinds, v)).collect() } else { Vec::new() };
+            let each = if sel.len() > 1 { sel.iter().filter(|v| !parts_now.contains_key(s(v, "id").unwrap_or(""))).map(|v| fl_doc::shape_geom::shape_quad(store.doc(), &self.kinds, v)).collect() } else { Vec::new() };
             let points = sel.iter().flat_map(|v| parts_now.get(s(v, "id").unwrap_or("")).map(|keys| super::pick::shape_points(v).into_iter().filter(|p| keys.contains(&p.0)).map(|p| (p.1, p.2)).collect::<Vec<_>>()).unwrap_or_default()).collect();
-            self.sel.base = Some((key, OverlayBase { count: sel.len(), b0, each, points }));
+            let turned = if parts_now.is_empty() { Turned::of(store.doc(), &self.kinds, sel.iter().copied()) } else { None };
+            self.sel.base = Some((key, OverlayBase { count: sel.len(), b0, each, turned, points }));
         }
         let base = &self.sel.base.as_ref().expect("just made").1;
         let (b0, count) = (base.b0, base.count);
@@ -1201,8 +1339,15 @@ impl Draw {
         let in_gesture = in_gesture.is_some_and(|g| g.mode == Mode::Scale || g.mode == Mode::Rotate);
         let b = if in_gesture { b0 } else { handle_box(b0, parts, zoom) };
         let m = g.filter(|g| g.mode != Mode::Marquee && g.moved).and_then(|g| g.m).unwrap_or(IDENTITY);
-        let each = base.each.iter().map(|b| quad(b, &m)).collect();
+        let each = base.each.iter().map(|q| q.map(|p| apply(&m, p.0, p.1))).collect();
         let points = base.points.iter().map(|p| apply(&m, p.0, p.1)).collect();
+        if let Some(t) = base.turned {
+            let q = t.corners();
+            let (stem, knob) = t.knob(zoom);
+            let at = |p: Pt| apply(&m, p.0, p.1);
+            out.frame = Some(SelectionFrame { corners: q.map(at), stem: (at(stem), at(knob)), handles: q.map(at), each, points });
+            return out;
+        }
         use super::handles::{handle_point, Handle as H};
         let hp = |h| handle_point(&b, h, zoom);
         let top = apply(&m, hp(H::Rotate).0, b.y);

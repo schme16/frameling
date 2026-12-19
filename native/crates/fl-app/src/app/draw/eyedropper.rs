@@ -81,6 +81,10 @@ impl Draw {
     /// The press ends: the colour in the box goes to the recent colours (the host takes it from `picked`).
     pub(super) fn pick_up(&mut self, cx: &mut Cx) {
         self.picking = false;
+        // The colours picked in one press are one undo step.
+        if let Some(w) = &self.grad_wells {
+            w.borrow_mut().end_gesture();
+        }
         self.picked = fl_doc::colour::active_colour(cx.store.ui());
         self.live_changed = true;
     }
@@ -97,9 +101,15 @@ impl Draw {
             }
             return;
         };
+        let before = fl_doc::colour::active_colour(cx.store.ui()).unwrap_or_default();
         cx.store.set_ui_with(|u| {
             set_active_colour(u, &c);
         });
+        // Picked vector shapes take the colour too, as they do when a swatch is clicked.
+        if let Some(wells) = self.grad_wells.clone() {
+            let mut ctx = crate::app::colours::gradients::Ctx { store: cx.store, choices: cx.choices, wells: &wells, pixel_wells: self.px.opts.paint_wells };
+            ctx.follow_box_change(&before);
+        }
     }
 }
 
@@ -186,6 +196,39 @@ mod tests {
         assert_eq!(st.ui().fill_color.as_deref(), Some("#0000ff"));
         assert_eq!(st.ui().color, "#ff0000");
         assert_eq!(draw.picked.take().as_deref(), Some("#0000ff"));
+    }
+
+    #[test]
+    fn a_picked_vector_shape_takes_the_colour_the_eyedropper_picks_up_as_one_undo_step() {
+        let (mut st, mut draw) = (page(), Draw::new());
+        draw.grad_wells = Some(Default::default());
+        st.set_ui(fl_doc::store::UiPatch { active_layer_id: Some(Some("low".into())), selection: Some(vec!["a".into()]), ..Default::default() });
+        let before = st.history_list().0.len();
+        let (choices, pen) = (fl_doc::choices::Choices::new(fl_doc::owners::Owners::new(), None), fl_pen::settings::PenSettings::default());
+        let mut cx = Cx { store: &mut st, choices: &choices, pen: &pen, zoom: 1.0, camera: false };
+        // Press on the blue square, drag over the white page, let go: colour A ends white, and the picked red square with it.
+        draw.down(Tool::Eyedropper, &at(40.0, 40.0, false), &mut cx);
+        draw.move_to(&at(90.0, 90.0, false), &mut cx);
+        draw.up(&at(90.0, 90.0, false), &mut cx);
+        let fill = |st: &Store| list(&st.doc()["drawings"]["dl"], "shapes")[0]["fill"].as_str().unwrap().to_string();
+        assert_eq!(st.ui().color, "#ffffff");
+        assert_eq!(fill(&st), "#ffffff");
+        assert_eq!(st.history_list().0.len(), before + 1, "one press is one undo step");
+        // The shape that was not picked keeps its colour.
+        assert_eq!(list(&st.doc()["drawings"]["dh"], "shapes")[0]["fill"], "#0000ff");
+        st.undo();
+        assert_eq!(fill(&st), "#ff0000");
+    }
+
+    #[test]
+    fn picking_up_a_colour_in_the_pixel_workspace_leaves_vector_shapes_alone() {
+        let (mut st, mut draw) = (page(), Draw::new());
+        draw.grad_wells = Some(Default::default());
+        draw.px.opts.paint_wells = true;
+        st.set_ui(fl_doc::store::UiPatch { active_layer_id: Some(Some("low".into())), selection: Some(vec!["a".into()]), ..Default::default() });
+        pick_with(&mut draw, &mut st, at(40.0, 40.0, false));
+        assert_eq!(st.ui().color, "#0000ff");
+        assert_eq!(list(&st.doc()["drawings"]["dl"], "shapes")[0]["fill"], "#ff0000");
     }
 
     #[test]

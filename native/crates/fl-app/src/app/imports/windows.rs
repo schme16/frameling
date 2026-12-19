@@ -554,7 +554,7 @@ impl PictureWin {
 
     /// Asks for the JSON that describes the sheet, and reads it.
     fn pick_json(&mut self) {
-        let Some(path) = rfd::FileDialog::new().add_filter("Sprite sheet data", &["json"]).set_title("Pick the JSON that comes with the sheet").pick_file() else { return };
+        let Some(path) = crate::app::files::picker::Picker::new().add_filter("Sprite sheet data", &["json"]).set_title("Pick the JSON that comes with the sheet").pick_file() else { return };
         match std::fs::read_to_string(&path).ok().and_then(|t| read_sheet_json(&t)) {
             Some(d) => {
                 self.json = Some(d);

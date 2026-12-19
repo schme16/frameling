@@ -48,26 +48,15 @@ pub fn grid_pixels(d: &Value, blobs: &Blobs, gw: usize, gh: usize) -> Vec<u8> {
     out
 }
 
+/// The drawing's colours, which a tile shares with it while open: the palette and the swatches.
+const COLOUR_KEYS: [&str; 2] = ["palette", "swatches"];
+
 /// The small document a tile is edited in. A tile with no picture gets a blank one (its bytes asked for in `made`).
 pub fn tile_document(parent: &Value, key: u32, made: &mut Vec<BlobCopy>) -> Option<Value> {
     let tile = find_tile(parent, key)?;
     let ts = parent.get("tileset")?;
     let (tw, th) = (f_or(ts, "tileWidth", 16.0), f_or(ts, "tileHeight", 16.0));
-    let mut layer = new_pixel_layer(s(tile, "name").unwrap_or(""), 1.0);
-    let mut drawings = serde_json::Map::new();
-    let mut at = 0.0;
-    let mut cels = Vec::new();
-    for fr in list(tile, "frames") {
-        let Some(d) = s(fr, "drawingId").and_then(|id| parent.get("drawings").and_then(|ds| ds.get(id))) else { continue };
-        if s(d, "kind") != Some("pixel") {
-            continue;
-        }
-        let id = s(d, "id").unwrap_or("").to_string();
-        drawings.insert(id.clone(), d.clone());
-        let n = f_or(fr, "duration", 1.0).max(1.0);
-        cels.push(json!({"id": uid("c"), "start": num(at), "length": num(n), "drawingId": id}));
-        at += n;
-    }
+    let (mut layer, mut drawings, mut cels, mut at) = tile_picture(parent, tile);
     if cels.is_empty() {
         let id = uid("p");
         let bk = format!("drawing:{id}");
@@ -98,10 +87,68 @@ pub fn tile_document(parent: &Value, key: u32, made: &mut Vec<BlobCopy>) -> Opti
     if parent.get("lineage").is_some_and(|l| !l.is_null() && l != &Value::Bool(false)) {
         doc["lineage"] = json!(true);
     }
-    if let Some(sw) = parent.get("swatches") {
-        doc["swatches"] = sw.clone();
+    // The other tiles of the set, so the slots round this one can show them, and the layout this tile keeps for them.
+    let others: Vec<Value> = super::model::tiles_of(parent)
+        .iter()
+        .filter(|t| f_or(t, "key", 0.0) != key as f64)
+        .map(|t| {
+            let id = format!("{}{}", super::slots::TILE_PREFIX, f_or(t, "key", 0.0) as u32);
+            json!({"id": id, "name": s(t, "name").unwrap_or(""), "doc": neighbour_doc(parent, t, &id, tw, th)})
+        })
+        .collect();
+    doc["ext"][super::slots::NEIGHBOURS_EXT] = Value::Array(others);
+    if let Some(v) = super::slots::tile_slots_for_doc(tile) {
+        doc[super::slots::KEY] = v;
+    }
+    // The drawing's colours come along, so the tile is painted from the same palette and swatches (and changes to them come back).
+    for k in COLOUR_KEYS {
+        if let Some(v) = parent.get(k) {
+            doc[k] = v.clone();
+        }
     }
     Some(doc)
+}
+
+/// A tile's picture as a pixel layer: the layer, the drawings its keys hold, the keys (one per frame, held as long as the frame) and the
+/// length. No keys for a tile with no picture.
+fn tile_picture(parent: &Value, tile: &Value) -> (Value, serde_json::Map<String, Value>, Vec<Value>, f64) {
+    let layer = new_pixel_layer(s(tile, "name").unwrap_or(""), 1.0);
+    let mut drawings = serde_json::Map::new();
+    let mut at = 0.0;
+    let mut cels = Vec::new();
+    for fr in list(tile, "frames") {
+        let Some(d) = s(fr, "drawingId").and_then(|id| parent.get("drawings").and_then(|ds| ds.get(id))) else { continue };
+        if s(d, "kind") != Some("pixel") {
+            continue;
+        }
+        let id = s(d, "id").unwrap_or("").to_string();
+        drawings.insert(id.clone(), d.clone());
+        let n = f_or(fr, "duration", 1.0).max(1.0);
+        cels.push(json!({"id": uid("c"), "start": num(at), "length": num(n), "drawingId": id}));
+        at += n;
+    }
+    (layer, drawings, cels, at)
+}
+
+/// A small document that only shows another tile, for a neighbour slot. Its ids are made from the tile's, so opening a tile uses up no
+/// fresh ids.
+fn neighbour_doc(parent: &Value, tile: &Value, id: &str, tw: f64, th: f64) -> Value {
+    let mut drawings = serde_json::Map::new();
+    let mut cels = Vec::new();
+    let mut at = 0.0;
+    for (i, fr) in list(tile, "frames").iter().enumerate() {
+        let Some(d) = s(fr, "drawingId").and_then(|id| parent.get("drawings").and_then(|ds| ds.get(id))) else { continue };
+        if s(d, "kind") != Some("pixel") {
+            continue;
+        }
+        let did = s(d, "id").unwrap_or("").to_string();
+        drawings.insert(did.clone(), d.clone());
+        let n = f_or(fr, "duration", 1.0).max(1.0);
+        cels.push(json!({"id": format!("{id}~c{i}"), "start": num(at), "length": num(n), "drawingId": did}));
+        at += n;
+    }
+    let layer = json!({"id": format!("{id}~layer"), "name": s(tile, "name").unwrap_or(""), "kind": "pixel", "pixelSize": 1, "visible": true, "locked": false, "opacity": 1, "cels": cels});
+    json!({"width": num(tw), "height": num(th), "length": num(at.max(1.0)), "background": null, "layers": [layer], "drawings": Value::Object(drawings), "clips": [], "markers": []})
 }
 
 /// The tile's frames as the tile document has them: one per key on its bottom pixel layer, held as long as the key. With `expand`, a
@@ -144,9 +191,24 @@ pub fn frames_from_tile_doc(sub: &Value, tw: f64, th: f64, mut expand: Option<(&
 /// Writes an edited tile back into a document.
 pub fn apply_tile_doc(doc: &mut Value, key: u32, sub: &Value, expand: Option<(&Blobs, &mut Vec<BlobCopy>)>) {
     let Some(i) = super::model::tile_index(doc, key) else { return };
+    // A palette or swatch changed while the tile was open is the drawing's own change too.
+    for k in COLOUR_KEYS {
+        if let Some(v) = sub.get(k).filter(|v| doc.get(k) != Some(*v)) {
+            doc[k] = v.clone();
+        }
+    }
     let (tw, th) = tile_size(doc);
     if let Some(p) = props_in_ext(sub) {
         write_props(&mut doc["tileset"]["tiles"][i], &p);
+    }
+    // The other tiles picked round this one.
+    match super::slots::tile_layout_of(sub) {
+        Some(l) => doc["tileset"]["tiles"][i]["slots"] = l,
+        None => {
+            if let Some(o) = doc["tileset"]["tiles"][i].as_object_mut() {
+                o.shift_remove("slots");
+            }
+        }
     }
     let (frames, drawings) = frames_from_tile_doc(sub, tw, th, expand);
     if frames.is_empty() {

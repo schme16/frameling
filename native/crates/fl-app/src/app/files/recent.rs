@@ -146,6 +146,21 @@ impl RecentStore {
         }
     }
 
+    /// The folder last opened from or saved to, as written (it may have gone since).
+    pub fn remembered_dir(&self) -> Option<String> {
+        self.load().last_dir
+    }
+
+    /// Remember a folder itself (the file pickers' shared last folder).
+    pub fn remember_folder(&self, dir: &str) {
+        let mut s = self.load();
+        if s.last_dir.as_deref() == Some(dir) {
+            return;
+        }
+        s.last_dir = Some(dir.to_string());
+        self.save(&s);
+    }
+
     pub fn remember_dir(&self, file: &str) {
         let mut s = self.load();
         s.last_dir = Some(super::names::dir_name(file));

@@ -39,7 +39,7 @@ fn pick_file() -> Option<std::path::PathBuf> {
     if let Some(d) = std::env::var_os("FRAMELING_AUTOMATION_DIR") {
         return std::fs::read_to_string(std::path::Path::new(&d).join("pick-picture.txt")).ok().map(|s| std::path::PathBuf::from(s.trim()));
     }
-    rfd::FileDialog::new().add_filter("Pictures", &["png", "apng", "gif", "webp", "jpg", "jpeg", "bmp"]).set_title("Pick a picture").pick_file()
+    crate::app::files::picker::Picker::new().add_filter("Pictures", &["png", "apng", "gif", "webp", "jpg", "jpeg", "bmp"]).set_title("Pick a picture").pick_file()
 }
 
 /// A texture picture (lightness, 64 by 64 at most) from a picture, or a plain reason it will not do.

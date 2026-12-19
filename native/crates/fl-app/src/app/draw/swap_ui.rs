@@ -3,9 +3,12 @@
 
 use super::text_ops::swap_apply;
 use crate::app::ask::{Queue, ToastOpts};
+use crate::app::controls::font_picker::{font_entries, font_picker, Entry};
+use crate::app::controls::Skin;
+use crate::app::shell::theme::{Look, Palette};
 use fl_doc::choices::Choices;
 use fl_doc::store::Store;
-use fl_text::fonts::{font_is_here, replacement_fonts};
+use fl_text::fonts::font_is_here;
 use fl_text::swap::{collect_font_uses, places_note, plan_swaps, swap_item_count, FontUse, Scope};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -29,7 +32,7 @@ impl SwapWindow {
         self.open = true;
     }
 
-    pub fn show(&mut self, ctx: &egui::Context, store: &Rc<RefCell<Store>>, choices: &Choices, asks: &Queue) {
+    pub fn show(&mut self, ctx: &egui::Context, store: &Rc<RefCell<Store>>, choices: &Choices, asks: &Queue, pal: &Palette, look: Look) {
         if !self.open {
             return;
         }
@@ -58,8 +61,6 @@ impl SwapWindow {
                 }
             });
             ui.add_space(6.0);
-            let extra: Vec<String> = self.uses.iter().map(|u| u.font.clone()).collect();
-            let (shipped, system) = replacement_fonts(&extra);
             egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
                 for u in &self.uses {
                     if scope == Scope::Missing && !u.missing {
@@ -78,19 +79,18 @@ impl SwapWindow {
                         }
                         ui.label(egui::RichText::new(places_note(&u.places, 3)).small());
                         let cur = self.picked.get(&u.font).cloned().unwrap_or_default();
-                        egui::ComboBox::from_id_salt(("swap", &u.font)).selected_text(if cur.is_empty() { "Keep as it is".to_string() } else { cur.clone() }).show_ui(ui, |ui| {
-                            if ui.selectable_label(cur.is_empty(), "Keep as it is").clicked() {
+                        let keep = Entry::plain("", "Keep as it is");
+                        let now = if cur.is_empty() { keep.clone() } else { Entry::font(&cur) };
+                        let rows = || std::iter::once(keep).chain(font_entries("").into_iter().filter(|e| !e.key.eq_ignore_ascii_case(&u.font))).collect();
+                        match font_picker(ui, Skin::new(pal, look), ("swap", &u.font), 260.0, &now, rows) {
+                            Some(f) if f.is_empty() => {
                                 self.picked.remove(&u.font);
                             }
-                            for f in shipped.iter().chain(system.iter()) {
-                                if f.eq_ignore_ascii_case(&u.font) {
-                                    continue;
-                                }
-                                if ui.selectable_label(&cur == f, f).clicked() {
-                                    self.picked.insert(u.font.clone(), f.clone());
-                                }
+                            Some(f) => {
+                                self.picked.insert(u.font.clone(), f);
                             }
-                        });
+                            None => {}
+                        }
                     });
                 }
             });

@@ -1,5 +1,5 @@
-//! The Colours panel (`src/canvas/panels/ColorsPanel.tsx`, `Wells.tsx`, `PaintKinds.tsx`, `src/ui/colour/ColourPicker.tsx`): the fill and
-//! outline boxes, what the box in front is made of, the picker (square, hue strip, opacity strip, hex box), the swatches and the colours
+//! The Colours panel (`src/canvas/panels/ColorsPanel.tsx`, `Wells.tsx`, `PaintKinds.tsx`, `src/ui/colour/ColourPicker.tsx`): the two
+//! colour boxes (A and B), what the box in front is made of, the picker (square, hue strip, opacity strip, hex box), the swatches and the colours
 //! used lately. It changes the same fields today's does (`ui.color`, `ui.fill_color`, `ui.stroke_on`, `ui.active_well`), which the drawing
 //! tools read, and the drawing's swatches. The logic is in `fl_doc::colour`, held to today's.
 //!
@@ -76,11 +76,11 @@ pub struct ColoursPanel {
     height: f32,
     /// The swatch a right-click opened the menu for.
     menu: Option<SwatchMenu>,
-    /// The fill colour that goes with the theme, for the default pair.
-    theme_fill: Rc<RefCell<String>>,
+    /// The pair Shift+D brings back, A then B: set by the Starting colours preference and the theme's highlight.
+    start_pair: StartPair,
     /// What the boxes hold as gradients, shared with the commands and the drawing tools.
     wells: gradients::Handle,
-    /// The Pixel workspace's plain Paint and Back wells are on (no gradients there).
+    /// The Pixel workspace's plain colour boxes are on (no gradients there).
     pixel_wells: Rc<std::cell::Cell<bool>>,
     /// The marker being dragged along the gradient bar.
     drag: Option<usize>,
@@ -93,8 +93,8 @@ struct SwatchMenu {
 }
 
 impl ColoursPanel {
-    pub fn new(recent: Rc<RefCell<Recent>>, theme_fill: Rc<RefCell<String>>, wells: gradients::Handle, pixel_wells: Rc<std::cell::Cell<bool>>) -> ColoursPanel {
-        ColoursPanel { recent, picker: None, shown: String::new(), hex: String::new(), hex_bad: false, pct: String::new(), height: 560.0, menu: None, theme_fill, wells, pixel_wells, drag: None }
+    pub fn new(recent: Rc<RefCell<Recent>>, start_pair: StartPair, wells: gradients::Handle, pixel_wells: Rc<std::cell::Cell<bool>>) -> ColoursPanel {
+        ColoursPanel { recent, picker: None, shown: String::new(), hex: String::new(), hex_bad: false, pct: String::new(), height: 560.0, menu: None, start_pair, wells, pixel_wells, drag: None }
     }
 }
 
@@ -134,6 +134,26 @@ impl Panel for ColoursPanel {
     }
 }
 
+/// What the two halves of the panel are drawn from, worked out once a frame.
+struct Bits {
+    well: String,
+    fill: Option<String>,
+    stroke: Option<String>,
+    now: Option<String>,
+    view: gradients::View,
+    wid: gradients::Well,
+    stop: usize,
+    colour: String,
+    swatches: Vec<Value>,
+    tool: String,
+    animated: bool,
+}
+
+/// Side by side once each half can be this wide, and never wider than the second.
+const COL_MIN: f32 = 280.0;
+const COL_MAX: f32 = 380.0;
+const COL_GAP: f32 = 28.0;
+
 impl ColoursPanel {
     fn body(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, acts: &mut Vec<Act>) {
         let (well, fill, color, stroke_on, swatches, tool) = {
@@ -150,20 +170,48 @@ impl ColoursPanel {
             let ctx = gradients::Ctx { store: &mut st, choices: &cx.shell.prefs_win.choices, wells: &self.wells, pixel_wells: self.pixel_wells.get() };
             (ctx.view(wid), ctx.wells.borrow().stop[usize::from(wid == gradients::Well::Stroke)])
         };
-        // The picker shows the box in front; when that is none, the outline colour so there is somewhere to start. On a gradient it shows the marker being edited.
+        // The picker shows the box in front; when that is none, colour A so there is somewhere to start. On a gradient it shows the marker being edited.
         let stop_colour = view.style().map(|g| g.stops[stop.min(g.stops.len() - 1)].color.clone());
         let colour = stop_colour.or_else(|| if let gradients::View::Colour { color, .. } = &view { Some(color.clone()) } else { None }).unwrap_or_else(|| now.clone().unwrap_or_else(|| color.clone()));
         let animated = cx.store.borrow().doc().get("length").and_then(Value::as_f64).unwrap_or(1.0) > 1.0;
+        let k = Bits { well, fill, stroke, now, view, wid, stop, colour, swatches, tool, animated };
+        // In a wide, short dock the picker and the swatches sit side by side; in a side dock, one under the other.
         let w = ui.available_width();
+        let cols = crate::app::dock::flow::cols_for(w, COL_MIN, COL_MAX, COL_GAP, 2);
+        if cols.n == 2 {
+            let cw = cols.w;
+            ui.horizontal_top(|ui| {
+                ui.allocate_ui_with_layout(vec2(cw, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                    ui.set_width(cw);
+                    self.body_picker(ui, cx, s, acts, &k);
+                });
+                ui.add_space(COL_GAP);
+                ui.allocate_ui_with_layout(vec2(cw, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                    ui.set_width(cw);
+                    ui.add_space(6.0);
+                    self.body_swatches(ui, cx, s, acts, &k);
+                });
+            });
+        } else {
+            self.body_picker(ui, cx, s, acts, &k);
+            self.body_swatches(ui, cx, s, acts, &k);
+        }
+        self.swatch_menu(ui, s, acts);
+    }
 
+    /// The wells, what the colour is made of, the gradient's markers and the picker.
+    fn body_picker(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, acts: &mut Vec<Act>, k: &Bits) {
+        let Bits { well, fill, stroke, now, view, wid, stop, colour, tool, .. } = k;
+        let (well, fill, stroke, now, wid, stop, colour, tool) = (well.as_str(), fill, stroke, now, *wid, *stop, colour.as_str(), tool.as_str());
+        let _ = (now, view);
+        let w = ui.available_width();
         // ---- the boxes
         ui.add_space(6.0);
         let (row, _) = ui.allocate_exact_size(vec2(w, 62.0), Sense::hover());
         let stack = Rect::from_min_size(pos2(row.left() + 6.0, row.top() + 2.0), vec2(58.0, 58.0));
-        paint::wells(ui, s, stack, fill.as_deref(), stroke.as_deref(), &well, acts, cx.shell.icons_mut());
+        paint::wells(ui, s, stack, stroke.as_deref(), fill.as_deref(), well, acts, cx.shell.icons_mut());
         let tx = stack.right() + 24.0;
-        let head = if well == "fill" { "Fill" } else { "Stroke" };
-        let blurb = if well == "fill" { "Shape insides and the paint bucket" } else { "Lines, and shape outlines" };
+        let (head, blurb) = if well == c::WELL_B { ("Colour B", "Outlines, and right-click paint") } else { ("Colour A", "The brush, the bucket, and shape insides") };
         {
             let p = ui.painter();
             let g = layout(p, head, font(s.look, 800, s.look.metrics().fs), s.pal.text);
@@ -186,6 +234,13 @@ impl ColoursPanel {
         self.picker_ui(ui, cx, s, &colour, acts, &tool);
         ui.add_space(GAP + 4.0);
 
+    }
+
+    /// The swatches, the colours used lately and Recolour.
+    fn body_swatches(&mut self, ui: &mut Ui, _cx: &mut PanelCx<'_>, s: Skin, acts: &mut Vec<Act>, k: &Bits) {
+        let Bits { colour, swatches, animated, .. } = k;
+        let (colour, animated) = (colour.as_str(), *animated);
+        let w = ui.available_width();
         // ---- swatches
         let n = swatches.len();
         {
@@ -226,7 +281,6 @@ impl ColoursPanel {
             acts.push(Act::Recolour);
         }
         r.tip("Swap one colour for another everywhere, on every frame and every layer, vector and pixel (palette swap), picking the new colour from your own palette.");
-        self.swatch_menu(ui, s, acts);
     }
 
     /// The picker: the square, the hue strip, the opacity strip and the hex box with the eyedropper.
@@ -336,7 +390,7 @@ impl ColoursPanel {
             child.painter().rect_filled(r, CornerRadius::same(s.look.metrics().radius_small.round() as u8), s.pal.raised);
             child.painter().rect_stroke(r, CornerRadius::same(s.look.metrics().radius_small.round() as u8), Stroke::new(1.0, s.pal.line), StrokeKind::Inside);
             let mut inner = child.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(r.min, pos2(r.right() - 20.0, r.bottom()))));
-            let te = egui::TextEdit::singleline(&mut self.pct).id(id_t).frame(egui::Frame::NONE).font(font(s.look, 400, s.look.metrics().fs)).margin(egui::Margin::symmetric(4, 0)).min_size(vec2(r.width() - 20.0, r.height())).align(egui::Align2::RIGHT_CENTER).desired_width(r.width() - 20.0);
+            let te = egui::TextEdit::singleline(&mut self.pct).id(id_t).frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 0))).font(font(s.look, 400, s.look.metrics().fs)).min_size(vec2(r.width() - 20.0, r.height())).align(egui::Align2::RIGHT_CENTER).desired_width(r.width() - 20.0);
             let te_r = inner.add(te);
             child.painter().text(pos2(r.right() - 7.0, r.center().y), Align2::RIGHT_CENTER, "%", font(s.look, 400, s.look.metrics().fs_small), s.pal.muted);
             if te_r.has_focus() {
@@ -445,10 +499,8 @@ impl ColoursPanel {
             ui.painter().galley(pos2(r.left() + 10.0, r.top() + 8.0), g, Color32::PLACEHOLDER);
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(r.left() + 10.0, r.top() + 26.0), vec2(170.0, 30.0))));
             let resp = controls::text_box(&mut child, s, Id::unique("swatch-name"), &mut m.name, 170.0, true, false, true);
-            if !resp.has_focus() && !resp.lost_focus() {
-                resp.request_focus();
-            }
-            let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            crate::app::controls::focus_when_opened(&child, &resp);
+            let enter = resp.lost_focus() && !ui.input(|i| i.key_pressed(egui::Key::Escape)) && (ui.input(|i| i.key_pressed(egui::Key::Enter)) || crate::app::controls::away_keeps());
             let rm = Rect::from_min_size(pos2(r.left() + 10.0, r.top() + 64.0), vec2(170.0, 30.0));
             let rr = ui.interact(rm, Id::unique("swatch-remove"), Sense::click()).hand();
             if rr.hovered() {
@@ -505,8 +557,8 @@ impl ColoursPanel {
                 }
                 Act::Swap => self.with_ctx(cx, |ctx| ctx.swap_boxes()),
                 Act::Reset => {
-                    let f = self.theme_fill.borrow().clone();
-                    self.with_ctx(cx, |ctx| ctx.reset_boxes(&f));
+                    let (a, b) = self.start_pair.borrow().clone();
+                    self.with_ctx(cx, |ctx| ctx.reset_boxes(&a, &b));
                 }
                 Act::None => self.with_ctx(cx, |ctx| ctx.set_none()),
                 Act::Solid(col) => {
@@ -570,9 +622,9 @@ fn update_swatches(store: &Rc<RefCell<Store>>, label: &str, edit: impl FnOnce(&m
 
 fn void<T>(_: T) {}
 
-/// The commands the panel's keys run: X, Shift+X, Shift+D, / and the eyedropper (`src/tools/wells.ts`, `src/tools/eyedropper.ts`), and the
+/// The commands the panel's keys run: X (swap A and B), Shift+X (which box is in front), Shift+D, / and the eyedropper (`src/tools/wells.ts`, `src/tools/eyedropper.ts`), and the
 /// gradient commands (an angular or a diamond box, and making picked shapes match).
-pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, theme_fill: Rc<RefCell<String>>, wells: &gradients::Handle, choices: &fl_doc::choices::Choices, pixel_wells: &Rc<std::cell::Cell<bool>>) {
+pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, start_pair: StartPair, wells: &gradients::Handle, choices: &fl_doc::choices::Choices, pixel_wells: &Rc<std::cell::Cell<bool>>) {
     let run = |table: &mut CommandTable, id: &str, f: Rc<dyn Fn(&mut gradients::Ctx)>| {
         let (st, wl, ch, px) = (store.clone(), wells.clone(), choices.clone(), pixel_wells.clone());
         table.register(id, Handler::new(move || {
@@ -592,8 +644,11 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, theme_fill
     };
     on(table, "colors.toggleWell", Rc::new(c::toggle_well));
     run(table, "colors.swap", Rc::new(|ctx| ctx.swap_boxes()));
-    let tf = theme_fill.clone();
-    run(table, "colors.reset", Rc::new(move |ctx| ctx.reset_boxes(&tf.borrow())));
+    let tf = start_pair.clone();
+    run(table, "colors.reset", Rc::new(move |ctx| {
+        let (a, b) = tf.borrow().clone();
+        ctx.reset_boxes(&a, &b)
+    }));
     run(table, "colors.none", Rc::new(|ctx| ctx.set_none()));
     for kind in ["angular", "diamond"] {
         let (st, wl, ch, px) = (store.clone(), wells.clone(), choices.clone(), pixel_wells.clone());
@@ -651,6 +706,13 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, theme_fill
 }
 
 /// The fill the theme goes with: its highlight colour as `#rrggbb` (`themeFill`), so a new shape reads on white paper.
+/// Colour A and colour B as Shift+D brings them back: the Starting colours preference's pair (`classic` borrows the theme's highlight).
+pub type StartPair = Rc<RefCell<(String, String)>>;
+
+pub fn start_pair_of(kind: &str, pal: &crate::app::shell::theme::Palette) -> (String, String) {
+    fl_doc::colour::start_pair(kind, &theme_fill_of(pal))
+}
+
 pub fn theme_fill_of(pal: &crate::app::shell::theme::Palette) -> String {
     format!("#{:02x}{:02x}{:02x}", pal.chosen_bg.r(), pal.chosen_bg.g(), pal.chosen_bg.b())
 }

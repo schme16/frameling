@@ -91,9 +91,16 @@ fn sort_cels(cels: &mut [Value]) {
     cels.sort_by(|a, b| f(a, "start").partial_cmp(&f(b, "start")).unwrap_or(std::cmp::Ordering::Equal));
 }
 
+pub const NEW_KEY_HOLD: &str = "timeline.newKeyHold";
+
 /// True when new drawings hold until the next one (the `timeline.newKeyHold` preference, on unless set to one frame).
 pub fn holds_until_next(choices: &Choices) -> bool {
-    choices.current_choice("timeline.newKeyHold").as_deref() != Some("one-frame")
+    choices.current_choice(NEW_KEY_HOLD).as_deref() != Some("one-frame")
+}
+
+/// Whether how long a new drawing at `frame` holds makes a difference: an animated drawing with an empty frame straight after it.
+pub fn hold_matters(doc: &Value, layer: &Value, frame: f64) -> bool {
+    fl_doc::animation::is_animated(doc) && frame + 1.0 < f_or(doc, "length", 1.0) && cel_at(layer, frame + 1.0).is_none()
 }
 
 /// `autoHeldAt`: the automatic hold `frame` is a later frame of (where drawing starts a new key), if any.
@@ -135,6 +142,10 @@ pub struct EditOpts<'a> {
 /// What the recipe is given: where the drawing is, in the draft.
 pub struct Target {
     pub drawing_id: String,
+    /// The answers the edit went with, for the parts of a stroke on other boards to take as well: a held frame gets a new key
+    /// (`draw.heldFrame`), and a drawing shown in several places is copied (`draw.sharedDrawing`).
+    pub held_new_key: bool,
+    pub shared_own: bool,
 }
 
 /// The layers that were started on over the ghost (`markTracing`): the frame they are for and which layers.
@@ -260,8 +271,20 @@ pub fn edit_active_drawing(store: &mut Store, cx: &mut EditCx, label: &str, opts
         None => (false, false),
     };
 
-    let hold = holds_until_next(cx.choices);
+    let hold = match &held {
+        // A new drawing on an empty frame with frames after it: how long it holds is asked once, gently (the toast's Change sets it for the next ones).
+        None if hold_matters(store.doc(), &layer, frame) => {
+            let until = std::rc::Rc::new(std::cell::Cell::new(true));
+            let u = until.clone();
+            let gently = fl_doc::choices::Gently::Undo(Some(std::rc::Rc::new(|| {})));
+            let opts = fl_doc::choices::AskOpts { gently: Some(gently), ..Default::default() };
+            let _ = cx.choices.with_choice(NEW_KEY_HOLD, move |v| u.set(v != "one-frame"), &opts);
+            until.get()
+        }
+        _ => holds_until_next(cx.choices),
+    };
     let held_start = held.as_ref().map(|h| f(h, "start"));
+    let (held_new_key, shared_own) = (choose("draw.heldFrame") == "new-key", choose("draw.sharedDrawing") == "own");
     let tracing = &mut *cx.tracing;
     store.update(
         label,
@@ -372,7 +395,7 @@ pub fn edit_active_drawing(store: &mut Store, cx: &mut EditCx, label: &str, opts
             if let Some(n) = new_length {
                 d.put_key(&path![], "length", Some(num(n)));
             }
-            recipe(d, &Target { drawing_id: target });
+            recipe(d, &Target { drawing_id: target, held_new_key, shared_own });
         },
         UpdateOpts { coalesce: opts.coalesce.map(String::from), ..Default::default() },
     );

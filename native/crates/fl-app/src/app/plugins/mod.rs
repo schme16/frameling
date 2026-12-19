@@ -146,7 +146,7 @@ impl Plugins {
     }
 
     pub fn install_from_file(&self) {
-        let Some(path) = rfd::FileDialog::new().set_title("Install a plugin").add_filter("Frameling plugins", &["zip", "flplugin"]).pick_file() else { return };
+        let Some(path) = crate::app::files::picker::Picker::new().set_title("Install a plugin").add_filter("Frameling plugins", &["zip", "flplugin"]).pick_file() else { return };
         match std::fs::read(&path) {
             Ok(bytes) => {
                 let mut mgr = self.mgr.borrow_mut();
@@ -160,7 +160,7 @@ impl Plugins {
 
     /// Install straight from a folder a plugin maker is working in.
     pub fn install_from_folder(&self) {
-        let Some(dir) = rfd::FileDialog::new().set_title("Install a plugin from its folder").pick_folder() else { return };
+        let Some(dir) = crate::app::files::picker::Picker::new().set_title("Install a plugin from its folder").pick_folder() else { return };
         let mut files: fl_plugins::manifest::Files = Vec::new();
         if let Ok(rd) = std::fs::read_dir(&dir) {
             for e in rd.filter_map(Result::ok) {

@@ -28,6 +28,8 @@ pub struct PixelSettings {
     pub pixel_size: f64,
     /// "hard" or "smooth", already worked out from the preference and the drawing.
     pub edges: &'static str,
+    /// Crush the pixels down to this many colours (bit crushing). None keeps every colour.
+    pub colours: Option<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -75,7 +77,7 @@ fn choice(choices: &Choices, id: &str, default: &str) -> String {
 
 pub fn start_pixels(src: &Source, doc: &Value, choices: &Choices) -> PixelSettings {
     let pixel_size = usual_pixel_size(doc);
-    PixelSettings { where_: Lands::of(&choice(choices, "convert.where", "beside")), frames: start_frames(src, choices), pixel_size, edges: edges_for_pixels(doc, pixel_size, &choice(choices, "convert.edges.pixels", "follow")) }
+    PixelSettings { where_: Lands::of(&choice(choices, "convert.where", "beside")), frames: start_frames(src, choices), pixel_size, edges: edges_for_pixels(doc, pixel_size, &choice(choices, "convert.edges.pixels", "follow")), colours: None }
 }
 
 /// The picture the trace reads: the layer's drawing laid out on its whole grid.
@@ -173,6 +175,12 @@ pub fn make_pictures(doc: &Value, blobs: &Blobs, src: &Source, bakes: &[Bake], s
     out
 }
 
+/// Crushes the pictures to the colours asked for, all sharing one set of colours. Returns how many colours they had before.
+pub fn crush_made(made: &mut HashMap<String, crate::app::draw::dab::session::Placed>, colours: Option<usize>) -> usize {
+    let mut pics: Vec<&mut [u8]> = made.values_mut().map(|p| p.pixels.as_mut_slice()).collect();
+    fl_pixel::quantise::crush_pictures(&mut pics, colours)
+}
+
 pub struct Stats {
     pub shapes: usize,
     pub points: usize,
@@ -241,7 +249,8 @@ pub fn cleared_drawings(doc: &Value, blobs: &mut Blobs, src: &Source, bakes: &[B
 pub fn turn_into_pixels(store: &mut Store, src: &Source, st: &PixelSettings) -> Option<Applied> {
     let doc = store.doc().clone();
     let bakes = bakes_for(&src.layer, st.frames, src.frame, src.clip);
-    let made = make_pictures(&doc, &store.blobs, src, &bakes, st);
+    let mut made = make_pictures(&doc, &store.blobs, src, &bakes, st);
+    crush_made(&mut made, st.colours);
     let pictures: HashMap<String, Pic> = made.into_iter().map(|(k, p)| (k, put_pic(&mut store.blobs, p))).collect();
     let layer_id = s_or_empty(&src.layer, "id").to_string();
     let mut applied = None;
@@ -388,5 +397,52 @@ mod tests {
         assert!(store.doc()["drawings"].get("d9").is_some(), "the board that is not open keeps its drawing");
         assert!(store.doc()["drawings"].get("dv").is_none(), "the one that was turned in its place is tidied away");
         assert_eq!(list(&store.doc()["artboards"][1]["content"], "layers").len(), 1);
+    }
+
+    /// The test drawing with a blue square and a green one beside the red.
+    fn busy_doc() -> Value {
+        let mut d = doc();
+        let sq = |id: &str, x: f64, colour: &str| json!({"id": id, "type": "fill", "paths": [{"closed": true, "points": [{"x": x, "y": 44}, {"x": x + 8.0, "y": 44}, {"x": x + 8.0, "y": 52}, {"x": x, "y": 52}]}], "color": colour, "opacity": 1});
+        let shapes = d["drawings"]["dv"]["shapes"].as_array_mut().unwrap();
+        shapes.push(sq("b", 8.0, "#0000ff"));
+        shapes.push(sq("g", 24.0, "#00ff00"));
+        d
+    }
+
+    fn solid_colours_of(store: &Store, layer_id: &str) -> std::collections::HashSet<[u8; 3]> {
+        let doc = store.doc();
+        let layer = list(doc, "layers").iter().find(|l| s(l, "id") == Some(layer_id)).unwrap();
+        let d = doc["drawings"].get(s_or_empty(&list(layer, "cels")[0], "drawingId")).unwrap();
+        let (gw, gh) = pixel_grid(doc, layer);
+        fl_doc::tiles::edit::grid_pixels(d, &store.blobs, gw, gh).chunks_exact(4).filter(|c| c[3] > 0).map(|c| [c[0], c[1], c[2]]).collect()
+    }
+
+    #[test]
+    fn crushing_the_colours_applies_as_one_undo_step() {
+        let choices = Choices::new(fl_doc::owners::Owners::new(), None);
+        for (colours, want) in [(None, 3usize), (Some(3), 3), (Some(2), 2), (Some(1), 1)] {
+            let mut store = Store::new(busy_doc());
+            let src = source_now(Way::Pixels, &store, None, None).unwrap();
+            let st = PixelSettings { pixel_size: 4.0, edges: "hard", colours, ..start_pixels(&src, store.doc(), &choices) };
+            let a = turn_into_pixels(&mut store, &src, &st).expect("it turned");
+            let got = solid_colours_of(&store, &a.layer_id);
+            assert_eq!(got.len(), want, "{colours:?}");
+            if colours == Some(1) {
+                assert!(got.contains(&[0, 0, 0]), "one colour is black");
+            }
+            assert_eq!(pixel_at(&store, &a.layer_id, 14, 14)[3], 0, "outside is still clear");
+            assert_eq!(store.undo_label(), Some("Turn into pixels"));
+            store.undo();
+            assert_eq!(list(store.doc(), "layers").len(), 1, "one undo puts it all back");
+        }
+    }
+
+    #[test]
+    fn the_colours_slider_says_what_it_means() {
+        use crate::app::convert::colours_words;
+        assert_eq!(colours_words(None, 12), "All 12 colours");
+        assert_eq!(colours_words(Some(12), 12), "All 12 colours");
+        assert_eq!(colours_words(Some(5), 12), "5 colours");
+        assert_eq!(colours_words(Some(1), 12), "1 colour (black)");
     }
 }

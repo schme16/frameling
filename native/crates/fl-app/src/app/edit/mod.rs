@@ -93,6 +93,40 @@ impl UndoFirst for OpenLasso {
     }
 }
 
+/// Undo in the middle of a press (a stroke, a drag, a marquee) calls the press off before it reaches anything else.
+pub struct PressInHand {
+    pub pressing: Rc<std::cell::Cell<bool>>,
+    pub cmds: Rc<RefCell<Vec<crate::app::draw::clip::ToolCmd>>>,
+}
+
+impl UndoFirst for PressInHand {
+    fn pending(&self) -> bool {
+        self.pressing.get()
+    }
+    fn take_back(&self) -> bool {
+        self.cmds.borrow_mut().push(crate::app::draw::clip::ToolCmd::CancelPress);
+        self.pressing.set(false);
+        true
+    }
+}
+
+/// Undo puts floating pixels back (a paste not yet put down, or a selection being moved) before it reaches the drawing's own steps.
+pub struct FloatingPixels {
+    pub open: Rc<std::cell::Cell<bool>>,
+    pub cmds: Rc<RefCell<Vec<crate::app::draw::clip::ToolCmd>>>,
+}
+
+impl UndoFirst for FloatingPixels {
+    fn pending(&self) -> bool {
+        self.open.get()
+    }
+    fn take_back(&self) -> bool {
+        self.open.set(false);
+        self.cmds.borrow_mut().push(crate::app::draw::clip::ToolCmd::PutBackPixels);
+        true
+    }
+}
+
 /// "Undo Draw stroke": the command's words and the step it would take back.
 pub fn undo_words(store: &Store) -> String {
     match store.undo_label() {
@@ -175,6 +209,7 @@ pub mod audit;
 pub mod curve_editor;
 pub mod symbol_panel;
 pub mod cmds;
+pub mod numbers;
 pub mod commands;
 pub mod cue;
 pub mod edge_card;

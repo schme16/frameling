@@ -48,6 +48,25 @@ pub fn text_to_svg_with(shape: &Value, p: &Prepared) -> String {
         if style.italic { " font-style=\"italic\"" } else { "" },
         fill
     );
+    // What a stretch with a look of its own says over the group's font (nothing for the text's own).
+    let specs = style.specs();
+    let own = |st: usize| -> String {
+        let (a, b) = (&specs[0], &specs[st]);
+        let mut out = String::new();
+        if a.font != b.font {
+            out.push_str(&format!(" font-family=\"{}\"", esc(&family_css_plain(&b.font).replace('"', "'"))));
+        }
+        if a.size != b.size {
+            out.push_str(&format!(" font-size=\"{}\"", n2(b.size)));
+        }
+        if a.weight != b.weight {
+            out.push_str(&format!(" font-weight=\"{}\"", num_to_string(round(b.weight.clamp(100.0, 900.0)))));
+        }
+        if a.italic != b.italic {
+            out.push_str(if b.italic { " font-style=\"italic\"" } else { " font-style=\"normal\"" });
+        }
+        out
+    };
     let mut parts: Vec<String> = Vec::new();
     let animated = is_animated(shape);
     let looks = if animated || style.on_path.is_some() { Some(glyph_looks(&active_animators(shape), l, posed_frame(shape))) } else { None };
@@ -66,7 +85,7 @@ pub fn text_to_svg_with(shape: &Value, p: &Prepared) -> String {
             }
             let place = format!("translate({} {}) rotate({})", n2(gl.x), n2(gl.y), n2(gl.rot.unwrap_or(0.0) * 180.0 / std::f64::consts::PI));
             if !animated {
-                parts.push(format!("<text transform=\"{place}\">{}</text>", esc(&gl.ch)));
+                parts.push(format!("<text{} transform=\"{place}\">{}</text>", own(gl.style), esc(&gl.ch)));
                 continue;
             }
             let g = looks.as_ref().unwrap()[i];
@@ -76,12 +95,12 @@ pub fn text_to_svg_with(shape: &Value, p: &Prepared) -> String {
             let tf = look_tf(g.cx, g.cy, &g.look);
             let tf = if tf.is_empty() { tf } else { format!("{tf} ") };
             let op = if g.look.opacity < 1.0 { format!(" opacity=\"{}\"", n2(g.look.opacity)) } else { String::new() };
-            parts.push(format!("<text{op} transform=\"{tf}{place}\">{}</text>", esc(&gl.ch)));
+            parts.push(format!("<text{}{op} transform=\"{tf}{place}\">{}</text>", own(gl.style), esc(&gl.ch)));
         }
     } else if !animated {
         let ls = if style.letter_spacing != 0.0 { format!(" letter-spacing=\"{}\"", n2(style.letter_spacing)) } else { String::new() };
-        for line in l.lines.iter().filter(|x| !x.text.is_empty()) {
-            parts.push(format!("<text x=\"{}\" y=\"{}\"{ls} xml:space=\"preserve\">{}</text>", n2(line.x), n2(line.y), esc(&line.text)));
+        for (x, y, words, st) in crate::draw::stretches(l, style.parts.is_empty()) {
+            parts.push(format!("<text x=\"{}\" y=\"{}\"{}{ls} xml:space=\"preserve\">{}</text>", n2(x), n2(y), own(st), esc(&words)));
         }
     } else {
         for (i, gl) in l.glyphs.iter().enumerate() {
@@ -95,7 +114,7 @@ pub fn text_to_svg_with(shape: &Value, p: &Prepared) -> String {
             let tf = look_tf(g.cx, g.cy, &g.look);
             let tf = if tf.is_empty() { tf } else { format!(" transform=\"{tf}\"") };
             let op = if g.look.opacity < 1.0 { format!(" opacity=\"{}\"", n2(g.look.opacity)) } else { String::new() };
-            parts.push(format!("<text x=\"{}\" y=\"{}\"{op}{tf}>{}</text>", n2(gl.x), n2(gl.y), esc(&gl.ch)));
+            parts.push(format!("<text x=\"{}\" y=\"{}\"{}{op}{tf}>{}</text>", n2(gl.x), n2(gl.y), own(gl.style), esc(&gl.ch)));
         }
     }
     if parts.is_empty() {

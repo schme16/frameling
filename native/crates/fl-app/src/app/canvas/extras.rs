@@ -95,19 +95,35 @@ pub fn onion_board_ops(f: &CanvasFrame, m: &Affine, size: (u32, u32), camera: bo
 }
 
 /// The eight copies of the page round it in tile mode, each the same picture a page further along, laid over what is behind, with the
-/// stage colour under them. `alpha` fades the copies towards the canvas (1 is as strong as the page itself).
+/// stage colour under them. `alpha` fades the copies towards the canvas (1 is as strong as the page itself). A slot the drawing has
+/// picked another artboard for shows that board instead (at the frame it was left on), and a slot can be flipped (`tileSlots`).
 pub fn tile_copy_ops(f: &CanvasFrame, m: &Affine, page: Rect, to_view: &Affine, scale: f64, size: (u32, u32), alpha: f64) -> Vec<Op> {
     let mut ops = Vec::new();
     let (dw, dh) = (num(f.doc, "width"), num(f.doc, "height"));
-    let bg = f.doc.get("background").and_then(Value::as_str).filter(|b| !b.is_empty());
     let camera = false;
-    for (i, j) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
-        let r = Rect::new(page.x0 + i as f64 * page.width(), page.y0 + j as f64 * page.height(), page.x1 + i as f64 * page.width(), page.y1 + j as f64 * page.height());
+    let layout = fl_doc::tiles::slots::layout_of(f.doc);
+    for n in fl_doc::tiles::slots::NUMBERS {
+        let Some((i, j)) = fl_doc::tiles::slots::offset(n) else { continue };
+        let (i, j) = (i as f64, j as f64);
+        let r = Rect::new(page.x0 + i * page.width(), page.y0 + j * page.height(), page.x1 + i * page.width(), page.y1 + j * page.height());
         let poly = polygon(&[(r.x0, r.y0), (r.x1, r.y0), (r.x1, r.y1), (r.x0, r.y1)], to_view);
         let b = poly.bounding_box();
         if b.x0 >= size.0 as f64 || b.y0 >= size.1 as f64 || b.x1 <= 0.0 || b.y1 <= 0.0 {
             continue;
         }
+        let slot = &layout[n as usize - 1];
+        // The board shown here: another one when the slot says so, else the open one.
+        let other = slot.board.as_deref().map(|id| fl_doc::tiles::slots::source_doc(f.doc, id));
+        let src: &Value = other.as_ref().unwrap_or(f.doc);
+        let frame = match (&other, &slot.board) {
+            // Another tile of the set plays along with the one being drawn.
+            (Some(_), Some(id)) if id.starts_with(fl_doc::tiles::slots::TILE_PREFIX) => f.frame,
+            (Some(od), Some(id)) if !f.playing => crate::app::boards::underlay::remembered_frame(id, num(od, "length").max(1.0) as usize) as f64,
+            (Some(_), _) => 0.0,
+            _ => f.frame,
+        };
+        let (sw, sh) = (num(src, "width"), num(src, "height"));
+        let bg = src.get("background").and_then(Value::as_str).filter(|b| !b.is_empty());
         ops.push(Op::PushLayer { clip: Some(poly.clone()), blend: BlendMode::default(), alpha: alpha as f32 });
         if let Some(c) = bg {
             let col = fl_doc::gradient::rgba(c);
@@ -115,8 +131,15 @@ pub fn tile_copy_ops(f: &CanvasFrame, m: &Affine, page: Rect, to_view: &Affine, 
                 ops.push(fill(poly, solid_of(col)));
             }
         }
-        let view = SceneView { width: size.0, height: size.1, transform: (*m * Affine::translate((i as f64 * dw, j as f64 * dh))).as_coeffs() };
-        let scene = build_scene_blobs(f.doc, f.blobs, f.frame, &opts(camera), &view);
+        let mut t = *m * Affine::translate((i * dw, j * dh));
+        if slot.flip_x {
+            t = t * Affine::translate((sw, 0.0)) * Affine::scale_non_uniform(-1.0, 1.0);
+        }
+        if slot.flip_y {
+            t = t * Affine::translate((0.0, sh)) * Affine::scale_non_uniform(1.0, -1.0);
+        }
+        let view = SceneView { width: size.0, height: size.1, transform: t.as_coeffs() };
+        let scene = build_scene_blobs(src, f.blobs, frame, &opts(camera), &view);
         ops.extend(scene.ops);
         ops.push(Op::PopLayer);
     }
@@ -241,6 +264,78 @@ mod tests {
         // Without tile mode the same place is the canvas colour.
         let plain = render_cpu(&scene_of(&st, win, view, ViewSettings::default(), 0.0), CpuOptions::default()).unwrap();
         assert_ne!(px(&plain, x - w as u32, y), me);
+    }
+
+    /// A small vector drawing: `w` by `h`, a red block over its left quarter, and these boards (id, name) or none.
+    fn block_doc(boards: &[(&str, &str, &str)]) -> fl_doc::Store {
+        let rect = |x: f64, w: f64| json!({"id": "s", "type": "fill", "paths": [{"points": [{"x": x, "y": 0.0}, {"x": x + w, "y": 0.0}, {"x": x + w, "y": 10.0}, {"x": x, "y": 10.0}], "closed": true}], "color": "#ff0000", "opacity": 1});
+        let layer = |id: &str, d: &str| json!({"id": id, "name": "L", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": [{"id": format!("c{id}"), "start": 0, "length": 1, "drawingId": d}]});
+        let mut doc = json!({"format": "frameling", "version": 3, "id": "d", "name": "Blocks", "width": 20, "height": 10, "fps": 12, "length": 1, "background": "#ffffff",
+            "layers": [layer("l1", "d1")], "drawings": {"d1": {"id": "d1", "kind": "vector", "shapes": [rect(0.0, 5.0)]}}, "clips": [], "markers": [], "swatches": []});
+        if !boards.is_empty() {
+            let mut list = Vec::new();
+            for (i, (id, name, bg)) in boards.iter().enumerate() {
+                let mut a = json!({"id": id, "name": name, "x": i as f64 * 40.0, "y": 0});
+                if i > 0 {
+                    let d = format!("d{}", i + 1);
+                    doc["drawings"][&d] = json!({"id": d, "kind": "vector", "shapes": [rect(15.0, 5.0)]});
+                    a["content"] = json!({"width": 20, "height": 10, "background": bg, "length": 1, "layers": [layer(&format!("l{}", i + 1), &d)], "clips": [], "markers": []});
+                }
+                list.push(a);
+            }
+            doc["artboards"] = Value::Array(list);
+            doc["activeArtboard"] = json!(boards[0].0);
+        }
+        fl_doc::Store::new(doc)
+    }
+
+    /// The nine tiles of a 20 by 10 page, one pixel to a unit, from the middle one's corner at (20, 10): tile mode on.
+    fn nine(st: &fl_doc::Store) -> fl_render::golden::Image {
+        let view = View { zoom: 1.0, pan_x: 20.0, pan_y: 10.0 };
+        let tiled = ViewSettings { tile_copy_alpha: Some(1.0), ..ViewSettings::default() };
+        render_cpu(&scene_of(st, (60.0, 30.0), view, tiled, 0.0), CpuOptions::default()).unwrap()
+    }
+
+    const RED: [u8; 4] = [255, 0, 0, 255];
+
+    #[test]
+    fn a_slot_can_show_another_board_and_the_rest_repeat_this_one() {
+        let mut st = block_doc(&[("a", "Open", "#ffffff"), ("b", "Other", "#00ff00")]);
+        // Before any pick every copy is this board: its block is on the left of each.
+        let img = nine(&st);
+        assert_eq!(px(&img, 22, 15), RED);
+        assert_eq!(px(&img, 42, 15), RED, "slot 6 repeats this board");
+        assert_eq!(px(&img, 37, 15), [255, 255, 255, 255]);
+        // Slot 6 shows "Other", whose block is on the right and whose ground is green.
+        st.update("pick", |d| { d.put_key(&[], "tileSlots", Some(json!({"a": {"6": {"board": "b"}}}))); }, Default::default());
+        let img = nine(&st);
+        assert_eq!(px(&img, 42, 15), [0, 255, 0, 255], "slot 6 shows the other board's ground");
+        assert_eq!(px(&img, 57, 15), RED, "and its block on the right");
+        // Slot 4 and the middle are as they were.
+        assert_eq!(px(&img, 2, 15), RED);
+        assert_eq!(px(&img, 22, 15), RED);
+    }
+
+    #[test]
+    fn a_flipped_slot_shows_its_tile_turned() {
+        let mut st = block_doc(&[]);
+        st.update("flip", |d| { d.put_key(&[], "tileSlots", Some(json!({"artboard-1": {"6": {"flipX": true}, "8": {"flipY": true}}}))); }, Default::default());
+        let img = nine(&st);
+        // Slot 6: the block that sits on the left of the page is on the right of the copy.
+        assert_eq!(px(&img, 42, 15), [255, 255, 255, 255]);
+        assert_eq!(px(&img, 57, 15), RED);
+        // The middle and slot 4 are untouched.
+        assert_eq!(px(&img, 22, 15), RED);
+        assert_eq!(px(&img, 2, 15), RED);
+        // Flipped top to bottom the block fills the full height, so it still shows: the copy below is not blank.
+        assert_eq!(px(&img, 22, 25), RED);
+    }
+
+    #[test]
+    fn a_pick_of_a_board_that_is_gone_shows_this_board_again() {
+        let mut st = block_doc(&[("a", "Open", "#ffffff"), ("b", "Other", "#00ff00")]);
+        st.update("pick", |d| { d.put_key(&[], "tileSlots", Some(json!({"a": {"6": {"board": "gone"}}}))); }, Default::default());
+        assert_eq!(px(&nine(&st), 42, 15), RED);
     }
 
     #[test]

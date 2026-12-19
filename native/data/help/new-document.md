@@ -27,6 +27,10 @@ Always make 1920 x 1080 at 24 frames a second? Set it up in Custom and press **S
 
 Point at a favourite to **rename** it, move it **earlier** or **later**, or **remove** it. Removing it can be undone from the message that appears. You can keep 12, and they follow you from drawing to drawing (and into a settings backup).
 
+## How it starts
+
+A new drawing starts plainly, with [tile mode](help:tile-neighbours) off, and with the tool it suits: the **Pencil** for pixel art like **Game sprite** and **Tiny sprite**, the **Brush** for everything else.
+
 ## Unsaved work
 
 If your current drawing has changes you haven't saved, Frameling asks before it starts the new one.

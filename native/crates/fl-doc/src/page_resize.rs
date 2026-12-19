@@ -11,7 +11,7 @@ use crate::jv::{f, f_or, list, s};
 use crate::tl::pixels::{block_of, Block};
 use crate::tl::symbols_make::made_key;
 use fl_format::load::Blobs;
-use crate::shape_geom::{carry_repeat, transform_shape};
+use crate::shape_geom::{carry_repeat, transform_shape_turning as transform_shape};
 use crate::shape_kinds::ShapeKinds;
 use fl_geom::matrix::{scale_by, translate, Matrix};
 use serde_json::{json, Map, Value};

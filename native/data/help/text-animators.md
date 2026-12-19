@@ -6,6 +6,8 @@ Text animations move the pieces of a text one after another, so a title can type
 2. In the **Text** panel, under **Animate the letters**, click **Fade**, **Slide**, **Grow**, **Spin**, **Typewriter** or **Wave**.
 3. Press play.
 
+**Animate the letters** shows on a drawing with frames. On a still picture, press **Add animation** first.
+
 | Animation | Also called | What happens |
 |---|---|---|
 | **Fade** | Opacity | Each piece fades in. |

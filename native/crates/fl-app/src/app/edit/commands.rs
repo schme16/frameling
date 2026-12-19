@@ -89,14 +89,18 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, cmds: &Que
     table.register("select.alignToPage", Handler::new(move || st1.set_align_to(if st1.align_to() == AlignTo::Page { AlignTo::Selection } else { AlignTo::Page })).checked(move || st2.align_to() == AlignTo::Page));
 
     // Type an exact position and size: brings the section up and puts the keyboard on X.
-    let (m, st1, s2) = (model.clone(), st.clone(), store.clone());
+    let (m, st1, st2, s2) = (model.clone(), st.clone(), st.clone(), store.clone());
     table.register(
         "select.numbers",
         Handler::new(move || {
-            m.borrow_mut().show_panel("selection-numbers");
+            let mut d = m.borrow_mut();
+            d.show_panel("selection-numbers");
+            // Held at the top for a moment: the sections above find their heights as they come into view, which would push X off the top.
+            d.reveal_at_top("selection-numbers");
+            drop(d);
             st1.focus_numbers.set(true);
         })
-        .enabled(move || s2.try_borrow().map(|s| !s.ui().selection.is_empty()).unwrap_or(true))
+        .enabled(move || st2.picked.try_borrow().map_or(true, |p| p.rect().is_some()) || s2.try_borrow().map_or(true, |s| !s.ui().selection.is_empty()))
         .reason(|| Some("Select something first.".to_string())),
     );
 

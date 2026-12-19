@@ -4,7 +4,7 @@
 
 use fl_doc::doc::uid;
 use fl_doc::jv::{list, s};
-use fl_doc::shape_geom::transform_shape;
+use fl_doc::shape_geom::transform_shape_turning as transform_shape;
 use fl_doc::shape_kinds::ShapeKinds;
 use fl_doc::store::Store;
 use fl_geom::repeat::axis_reflections;
@@ -120,6 +120,11 @@ impl VectorMirror {
             out.push((2.0 * self.ax - x, 2.0 * self.ay - y));
         }
         out
+    }
+
+    /// The matrices the reflections are made with, in the order `reflect` lays them.
+    pub fn matrices(&self) -> Vec<fl_geom::matrix::Matrix> {
+        axis_reflections(self.mode.h(), self.mode.v(), self.ax, self.ay)
     }
 
     /// The shapes' reflections, each a shape of its own: a new id, and not grouped with the original (`mirrorShapes`). With `keep_id`

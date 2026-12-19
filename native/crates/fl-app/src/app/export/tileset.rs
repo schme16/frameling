@@ -142,7 +142,8 @@ impl TilesetExport {
         }
         let Ok(st) = self.store.try_borrow() else { return };
         // The whole drawing, with a tile that is open on the canvas put back in it.
-        let (doc, blobs, frame) = (st.root_doc().into_owned(), st.blobs.clone(), st.ui().frame);
+        let (mut doc, blobs, frame) = (st.root_doc().into_owned(), st.blobs.clone(), st.ui().frame);
+        crate::app::files::names::name_after_file(&mut doc, st.ui().file_path.as_deref());
         drop(st);
         self.stage = Stage::Dialog(Box::new(Win::new(doc, blobs, frame, self.saved.settings.clone())));
     }
@@ -236,7 +237,7 @@ fn make_and_write(doc: &Value, blobs: &Blobs, st: &TilesetSettings, frame: f64, 
         }
         None => {
             let name = s(doc, "name").filter(|n| !n.is_empty()).unwrap_or("tileset");
-            let Some(d) = rfd::FileDialog::new().set_title("Choose a folder for your tileset").set_directory(start).set_file_name(format!("{name} tileset")).pick_folder() else { return Ok(None) };
+            let Some(d) = crate::app::files::picker::Picker::new().set_title("Choose a folder for your tileset").set_directory(start).set_file_name(format!("{name} tileset")).pick_folder() else { return Ok(None) };
             d
         }
     };
@@ -423,7 +424,7 @@ fn body(ui: &mut Ui, cx: &mut Cx, win: &mut Win, w: f32, maps: usize, name: &str
         win.st.godot_scene = v;
     }
     if win.st.godot || win.st.godot_scene {
-        ui::words(ui, "Where the picture will live in your Godot project", 700, cx.look.metrics().fs, cx.pal.text, cx.look, w);
+        ui::words(ui, "Moving the picture somewhere else in your Godot project? (optional)", 700, cx.look.metrics().fs, cx.pal.text, cx.look, w);
         ui::gap(ui, 4.0);
         let hint = tileset_texture_path("", name);
         ui::input(ui, cx, Id::unique("export-tileset-path"), &mut win.st.godot_path, w, &hint);

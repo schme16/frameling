@@ -25,6 +25,10 @@ pub fn text_kind() -> ShapeKind {
             ShapeBox { x: b.x, y: b.y, w: b.w, h: b.h }
         }),
         transform: Box::new(transform_placed),
+        own_box: Some(Box::new(|s| {
+            let b = crate::draw::prepared(s).layout.bbox;
+            Some((ShapeBox { x: b.x, y: b.y, w: b.w, h: b.h }, crate::draw::text_matrix(s)))
+        })),
         moving: Some(Box::new(is_animated)),
         pose: Some(Box::new(|_doc, s, local, _env| {
             if !is_animated(s) {

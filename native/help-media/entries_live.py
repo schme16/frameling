@@ -105,8 +105,8 @@ ENTRIES += [
     C("change-the-menus", [("prefs", "menus", 1.0), ("abs", (960, 382)), ("wait", 0.5), ("abs", (960, 418)), ("wait", 0.5), ("abs", (1024, 640)), ("wait", 1.2)], doc="bouncing-ball", ws="animate", crop="full"),
     C("pen-tablet", [("prefs", "pen", 1.0), ("adrag", (440, 440), (600, 380)), ("adrag", (600, 380), (700, 470)), ("adrag", (700, 470), (860, 370)), ("adrag", (860, 370), (940, 450)), ("wait", 1.0)], doc="bouncing-ball", ws="animate", crop="full"),
     C("hold-to-tidy", [("run", "draw.holdToTidy", 0.6), ("run", "tools.brush", 0.5), ("hdrag", [(0.35, 0.5), (0.37, 0.36), (0.5, 0.29), (0.63, 0.37), (0.65, 0.53), (0.52, 0.64), (0.38, 0.55), (0.35, 0.5)], 1.6), ("wait", 1.2)], doc=BV, ws="animate", crop="stage"),
-    C("draw-anywhere", [("abs", (42, 85)), ("wait", 0.5), ("run", "tools.brush", 0.4), ("drag", wave(0.2, 0.8, 0.5, 0.2, n=20)), ("wait", 0.6), ("abs", (97, 85)), ("wait", 0.5), ("drag", wave(0.2, 0.8, 0.7, 0.1, n=20)), ("wait", 0.8)], doc="hero-sprites", ws="animate", crop="full"),
-    C("tool-pullouts", [("hold", (48, 340), 1.4), ("wait", 0.5), ("hold", (91, 340), 1.4), ("wait", 0.5), ("hold", (48, 150), 1.4)], doc="bouncing-ball", ws="animate", crop=[0, 46, 440, 560]),
+    C("draw-anywhere", [("run", "view.panel.layers", 0.6), ("run", "tools.brush", 0.4), ("drag", wave(0.2, 0.8, 0.3, 0.1, n=20)), ("wait", 0.6), ("run", "layers.addHalf", 0.8), ("drag", wave(0.2, 0.8, 0.6, 0.1, n=20)), ("wait", 0.6), ("key", "ctrl+alt+x"), ("wait", 0.8), ("key", "ctrl+alt+x"), ("wait", 0.8)], doc="hero-sprites", ws="animate", crop="full"),
+    C("tool-pullouts", [("hold", (64, 301), 1.4), ("wait", 0.6), ("key", "Escape"), ("wait", 0.4), ("hold", (98, 301), 1.4), ("wait", 0.8)], doc="bouncing-ball", ws="animate", crop=[0, 46, 440, 560]),
     C("artboards", [("run", "view.panel.artboards", 0.8), ("run", "artboards.new", 1.0), ("run", "artboards.new", 1.0)], doc=BV, ws="animate", crop="full"),
     C("variations", [("run", "view.panel.artboards", 0.8), ("run", "artboards.makeVariation", 1.5), ("wait", 0.5)], doc="bouncing-ball", ws="animate", crop="full"),
 ]

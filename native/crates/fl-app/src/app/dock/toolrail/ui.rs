@@ -1,4 +1,4 @@
-//! The tool rail on the screen (`ToolStrip.tsx` and the `.ui-tools` rules of `ui.css`): the grip, the Pixels | Vectors switch, the
+//! The tool rail on the screen (`ToolStrip.tsx` and the `.ui-tools` rules of `ui.css`): the grip, the
 //! groups with their names, one button for each tool or stack, the pull-out, carrying a tool to somewhere else on the rail, and the
 //! edge you pull to change the width. Drawn from the theme tokens and icons; a pick sets the store's tool.
 
@@ -385,8 +385,6 @@ impl Dock {
         let inner_w = outer_w - 2.0;
         let width = if sideways { 0.0 } else { outer_w as f64 };
         let pulled = !sideways && matches!(place, Place::Side(_)) && self.model.borrow().rail_width_of().is_some();
-        // The switch shows its words when the rail has the room for them; narrower it shows two icons, never a word cut short.
-        let switch_short = !sideways && width < switch_room(skin.look);
         let show_heads = plan.set.names && !sideways && (!stacked || pulled);
         let cols = if stacked { 1 } else if pulled { across_for(width, &s, plan.set.style) } else { 2 };
         let mut items: Vec<Item> = Vec::new();
@@ -411,25 +409,6 @@ impl Dock {
         } else if !sideways {
             // No handle: the first thing starts a flex gap after the padding.
         }
-        // The switch.
-        if let Some(kind) = plan.kind.as_deref() {
-            if sideways {
-                let w = tool - 8.0 + 4.0 + 2.0;
-                let h = 2.0 * (22.0 + 2.0) + 4.0 + 2.0 - 2.0;
-                items.push(Item::Switch { rect: Rect::from_min_size(pos2(y + 2.0, ((cross - h) / 2.0).max(0.0)), vec2(w, h)), icons: true });
-                y += 2.0 + w + 6.0;
-            } else if switch_short {
-                let w = tool - 8.0 + 4.0 + 2.0;
-                let h = 2.0 * (26.0) + 2.0 + 4.0 + 2.0;
-                items.push(Item::Switch { rect: Rect::from_min_size(pos2((inner_w - w) / 2.0, y + 2.0), vec2(w, h)), icons: true });
-                y += 2.0 + h + 4.0 + flex_gap;
-            } else {
-                let h = 14.4 + 8.0 + 4.0 + 2.0;
-                items.push(Item::Switch { rect: Rect::from_min_size(pos2(4.0, y + 2.0), vec2(inner_w - 8.0, h)), icons: false });
-                y += 2.0 + h + 4.0 + flex_gap;
-            }
-            let _ = kind;
-        }
         // The groups.
         let n = plan.groups.len();
         let box_pad = 2.0f32;
@@ -450,10 +429,10 @@ impl Dock {
                 y += hh;
             } else if !sideways && show_heads {
                 if let Some(h) = heading_of(g, &plan.groups) {
-                    let off = if plan.set.grey { 0 } else { off_in_group(&plan.whole, g, plan) };
+                    let off = if plan.set.grey { 0 } else { off_tools(&plan.whole, &g.id, plan).len() };
                     let g_text = head_galley(ui, &h, &font_head, skin.pal.faint, (inner_w - 16.0).max(10.0));
                     let hh = g_text.size().y + 4.0;
-                    items.push(Item::Head { rect: Rect::from_min_size(pos2(0.0, y), vec2(inner_w, hh)), text: h, off });
+                    items.push(Item::Head { rect: Rect::from_min_size(pos2(0.0, y), vec2(inner_w, hh)), text: h, gid: g.id.clone(), off });
                     y += hh;
                 }
             }
@@ -523,10 +502,10 @@ fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
 }
 
-/// How many of a group's tools are waiting for another kind of layer.
-fn off_in_group(whole: &[ToolGroup], g: &ToolGroup, plan: &Plan) -> usize {
-    let tools = whole.iter().find(|w| w.id == g.id).map_or(&g.tools, |w| &w.tools);
-    tools.iter().filter(|t| plan.waiting.iter().any(|w| &w.id == *t)).count()
+/// A group's tools that are waiting for another kind of layer.
+fn off_tools(whole: &[ToolGroup], gid: &str, plan: &Plan) -> Vec<WaitingTool> {
+    let Some(g) = whole.iter().find(|w| w.id == gid) else { return Vec::new() };
+    plan.waiting.iter().filter(|w| g.tools.contains(&w.id)).cloned().collect()
 }
 
 fn head_galley(ui: &Ui, text: &str, f: &egui::FontId, c: Color32, width: f32) -> std::sync::Arc<egui::Galley> {
@@ -538,9 +517,8 @@ fn head_galley(ui: &Ui, text: &str, f: &egui::FontId, c: Color32, width: f32) ->
 #[derive(Clone, Debug)]
 pub enum Item {
     Grip { rect: Rect },
-    Switch { rect: Rect, icons: bool },
     Gap { rect: Rect, at: usize },
-    Head { rect: Rect, text: String, off: usize },
+    Head { rect: Rect, text: String, gid: String, off: usize },
     /// The name and fold buttons that stand in for a group's heading while the tools are being changed.
     EditHead { rect: Rect, gid: String, name: Option<String>, folded: bool },
     Group { rect: Rect, gid: String },
@@ -604,7 +582,6 @@ impl Dock {
                     self.rail_menu_at(at, plan, None, None);
                 }
             }
-            Item::Switch { rect, icons } => self.paint_switch(ui, env, skin, plan, rect.translate(off), *icons, sideways),
             Item::Gap { rect, at } => {
                 let r = rect.translate(off);
                 self.rail.hits.gaps.push((*at, r));
@@ -651,7 +628,7 @@ impl Dock {
                     }
                 }
             }
-            Item::Head { rect, text, off: n_off } => {
+            Item::Head { rect, text, gid, off: n_off } => {
                 let r = rect.translate(off);
                 let g = head_galley(ui, text, &font(skin.look, 800, 10.0), pal.faint, (r.width() - 16.0).max(10.0));
                 ui.painter().galley(pos2(r.left() + 8.0, r.top() + 3.0), g.clone(), Color32::PLACEHOLDER);
@@ -663,6 +640,12 @@ impl Dock {
                     ui.painter().galley(pos2(chip.left() + 5.0, chip.center().y - gg.size().y / 2.0), gg, Color32::PLACEHOLDER);
                 }
                 let resp = ui.interact(r, Id::new(("dock-rail-head", text.as_str())), Sense::click()).hand();
+                if *n_off > 0 && resp.hovered() {
+                    let off = off_tools(&plan.whole, gid, plan);
+                    let keys = env.shell.registry.get_command("layers.go.other").map(|c| env.shell.caps(&c).join("+")).unwrap_or_default();
+                    let keys = if keys.is_empty() { String::new() } else { format!(" ({keys})") };
+                    self.tip(ui, &resp, text, Some(&format!("{} Go to a {} layer{keys} and you get {} here.", waiting_words(&off), off[0].needs, if off.len() > 1 { "them" } else { "it" })), &[]);
+                }
                 if resp.double_clicked() {
                     if let Some(g) = plan.groups.iter().find(|g| heading_of(g, &plan.groups).as_deref() == Some(text.as_str())) {
                         self.ask_group_name(&g.id);
@@ -751,69 +734,15 @@ impl Dock {
         super::drop::in_rail_edge(p.x as f64, strip.left() as f64, strip.right() as f64, side, 6.0)
     }
 
-    fn paint_switch(&mut self, ui: &mut Ui, env: &mut Env, skin: &Skin, plan: &Plan, r: Rect, icons: bool, sideways: bool) {
-        let pal = &skin.pal;
-        let kind = plan.kind.as_deref().unwrap_or("vector");
-        // What the next stroke will be: the side you pressed on this layer, or else the layer's own kind.
-        let drawn = if matches!(kind, "pixel" | "vector") { env.store.try_borrow().ok().and_then(|s| crate::app::draw::anywhere::draw_kind_now(&s)) } else { None };
-        let lit = match drawn.as_deref().unwrap_or(kind) {
-            "pixel" => Some("pixel"),
-            "vector" => Some("vector"),
-            _ => None,
-        };
-        let has_off = !plan.waiting.is_empty() && !plan.set.grey;
-        let alert = false;
-        let border = if alert { pal.sunny_deep } else if has_off { pal.muted } else { pal.line };
-        ui.painter().rect_stroke(r, cr(10.0), Stroke::new(1.0, border), StrokeKind::Inside);
-        if alert {
-            ui.painter().rect_filled(r.shrink(1.0), cr(9.0), with_alpha(pal.sunny, 0.14));
-        }
-        let inner = r.shrink(3.0);
-        let sides = [("pixel", "Pixels"), ("vector", "Vectors")];
-        for (i, (side, word)) in sides.iter().enumerate() {
-            let br = if icons && !sideways {
-                let h = (inner.height() - 2.0) / 2.0;
-                Rect::from_min_size(pos2(inner.left(), inner.top() + i as f32 * (h + 2.0)), vec2(inner.width(), h))
-            } else if icons {
-                let h = (inner.height() - 2.0) / 2.0;
-                Rect::from_min_size(pos2(inner.left(), inner.top() + i as f32 * (h + 2.0)), vec2(inner.width(), h))
-            } else {
-                let w = (inner.width() - 2.0) / 2.0;
-                Rect::from_min_size(pos2(inner.left() + i as f32 * (w + 2.0), inner.top()), vec2(w, inner.height()))
-            };
-            let on = lit == Some(*side);
-            let resp = ui.interact(br, Id::new(("dock-rail-side", *side)), Sense::click()).hand();
-            if on {
-                if skin.look == Look::Cosy {
-                    ui.painter().rect_filled(br.translate(vec2(0.0, 2.0)), crate::app::shell::theme::control_radius(), with_alpha(pal.sunny_deep, 0.7));
-                }
-                ui.painter().rect_filled(br, crate::app::shell::theme::control_radius(), pal.chosen_bg);
-            } else if resp.hovered() {
-                ui.painter().rect_filled(br, crate::app::shell::theme::control_radius(), pal.hover_bg);
-            }
-            let col = if on { pal.chosen_fg } else if resp.hovered() { pal.text } else { pal.muted };
-            if icons {
-                env.shell.icons_mut().paint_at(ui, side, br.center(), 14.0, col);
-            } else {
-                let g = layout(ui.painter(), word, font(skin.look, 800, skin.m.fs_small), col);
-                ui.painter().galley(br.center() - g.size() / 2.0, g, Color32::PLACEHOLDER);
-            }
-            if resp.hovered() {
-                let desc = if on { "This is the layer you are drawing on.".to_string() } else { format!("Press {word} to go to a {side} layer.") };
-                self.tip(ui, &resp, &format!("{word}{}", if on && !plan.layer_name.is_empty() { format!(" \"{}\"", plan.layer_name) } else { String::new() }), Some(&desc), &[]);
-            }
-            if resp.clicked() && !on {
-                // Pressing a side says what the next stroke is (it makes the other half when it lands), or goes to that kind's layer.
-                env.shell.request(&format!("layers.draw.{side}"));
-            }
-        }
-    }
-
-    /// Goes to the top layer of a kind and picks it. With none, says so (a layer you did not ask for would be an odd surprise).
+    /// Goes to a layer of a kind and picks it: the other half of the one you are on, else the top one. With none, says so (a layer you did
+    /// not ask for would be an odd surprise).
     pub fn go_to_kind(&mut self, env: &mut Env, kind: &str) -> bool {
         let target = {
             let st = env.store.borrow();
-            fl_doc::doc::layers(st.doc()).iter().rev().find(|l| l.get("kind").and_then(serde_json::Value::as_str).unwrap_or("vector") == kind).map(|l| (l.get("id").and_then(serde_json::Value::as_str).unwrap_or("").to_string(), l.get("name").and_then(serde_json::Value::as_str).unwrap_or("").to_string()))
+            let layers = fl_doc::doc::layers(st.doc());
+            let is = |l: &&serde_json::Value| l.get("kind").and_then(serde_json::Value::as_str).unwrap_or("vector") == kind;
+            let half = fl_doc::tl::anywhere::active_of(st.doc(), st.ui().active_layer_id.as_deref()).and_then(|a| fl_doc::settle::pairs::pair_of(layers, a)).filter(is);
+            half.or_else(|| layers.iter().rev().find(is)).map(|l| (l.get("id").and_then(serde_json::Value::as_str).unwrap_or("").to_string(), l.get("name").and_then(serde_json::Value::as_str).unwrap_or("").to_string()))
         };
         match target {
             Some((id, name)) => {
@@ -833,7 +762,14 @@ impl Dock {
         if plan.off.contains(id) {
             if let Some(t) = self.rail.table.by_id.get(id).cloned() {
                 let needs = if t.layers.iter().any(|l| l == "pixel") && !t.layers.iter().any(|l| l == "vector") { "pixel" } else { "vector" };
-                if !self.go_to_kind(env, needs) {
+                // With no layer of that kind yet, a tool that puts marks down is picked all the same: its stroke makes the layer.
+                let stroke_makes_it = {
+                    let st = env.store.borrow();
+                    matches!(plan.kind.as_deref(), Some("pixel" | "vector"))
+                        && fl_doc::tl::anywhere::STROKE_TOOLS.contains(&id)
+                        && !fl_doc::doc::layers(st.doc()).iter().any(|l| l.get("kind").and_then(serde_json::Value::as_str) == Some(needs))
+                };
+                if !stroke_makes_it && !self.go_to_kind(env, needs) {
                     return;
                 }
             }
@@ -964,6 +900,8 @@ impl Dock {
                 env.shell.say(crate::app::dock::lock::locked_reason(LockKind::Tools, Doing::Arrange));
             } else {
                 self.rail.drag = Some(ToolDrag { id: front.clone(), pos: ui.input(|i| i.pointer.interact_pos()).unwrap_or(r.center()), drop: None, mark: None });
+                // A tool carried toward the page opens the tool wheel to drop it on (`wheel/edit.rs`).
+                crate::app::wheel::edit::start(ui.ctx(), crate::app::wheel::edit::Payload::Tool(front.clone()));
             }
         }
     }
@@ -983,6 +921,7 @@ impl Dock {
         ctx.request_repaint();
         if esc {
             self.rail.drag = None;
+            crate::app::wheel::edit::cancel(ctx);
             return;
         }
         if down {
@@ -990,6 +929,7 @@ impl Dock {
             return;
         }
         self.rail.drag = None;
+        crate::app::wheel::edit::finish(ctx);
         if let Some(drop) = d.drop {
             self.move_tool_to(env, &plan, &d.id, &drop);
         }

@@ -27,6 +27,10 @@ What holds the app together, so a change can't quietly break it:
   shortcut set, every command has a name and a help topic, every topic a picture or clip in `native/help` in both
   themes, every file there is used, every `help:` link (and `#heading`) goes somewhere, every shortcut a topic names is
   real, and no topic is over 500 words.
+- **Widget ids used twice** (`crates/fl-app/src/app/dock/idcheck.rs`). In a debug build egui paints a red box and a fire line over
+  a widget whose id another one already used in the frame, which looks like a broken overlay. `idcheck::clashes` reads those
+  warnings back out of a frame's shapes, so a test that draws a panel in each of its states (the Symbol and motion panel has one)
+  fails on a doubled id. A source scan in the same file fails when a file writes the same `Id::unique("words")` for two widgets.
 - **The goldens** (`native/goldens/`): recorded answers each crate's tests compare against, first written by the
   TypeScript app the native one replaced, so the two behaved the same. They are frozen now: when a behaviour changes on
   purpose, change the golden by hand (or from the Rust side) in the same commit and say why.
@@ -36,6 +40,24 @@ What holds the app together, so a change can't quietly break it:
   lip sync) the readers are tested on.
 - **The release names** (`release/update/tests.rs`): the packaging scripts and the release job write exactly the file
   names the updater looks for.
+
+## Re-recording goldens
+
+Adding or removing a command, a help topic, a menu item or a preferences row changes a few goldens on purpose (they list the registry:
+`help/parse`, `help/search`, `keys/commands`, `keys/sequences`, `prefs/rows`, `prefs/search`, `prefs/palette`, `shell/palette`, and the
+recorded menu situations in `data/shell/menus.json`). Instead of editing them by hand, regenerate them from the code. After a merge that
+conflicts on them, take either side's file, then run:
+
+```bash
+cd native
+FL_BLESS=1 cargo test -p fl-app bless_ -- --test-threads=1   # help, prefs, shell palette and menus
+FL_BLESS=1 cargo test -p fl-doc --test keys bless_keys       # keys
+git diff --stat goldens ../native/data/shell/menus.json      # check it is only what you added
+```
+
+Each bless test keeps what the TypeScript recorded and changes only what the registry says now: new commands are added to the end of the
+keys list and are on in the palette goldens unless they have an `enabled` test of their own. Without `FL_BLESS` the bless tests do nothing.
+The code is in `fl-app/src/app/bless.rs` and the `bless_*` tests next to the tests they feed.
 
 ## Pictures, clips and measuring
 

@@ -96,6 +96,14 @@ pub struct Stats {
     pub live_scene_ms: f64,
     pub live_draw_ms: f64,
     pub live_drawn: u64,
+    /// Making the live shapes from the pen's points, in ms (set by the host as the line grows; for `FRAMELING_LIVE_TRACE`).
+    pub live_make_ms: f64,
+}
+
+/// `FRAMELING_LIVE_TRACE=1` with `--stats`: one line per live picture with the stroke's length and what making it took.
+fn live_trace() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("FRAMELING_LIVE_TRACE").is_some())
 }
 
 pub struct CanvasView {
@@ -123,6 +131,9 @@ pub struct CanvasView {
     /// A text box had the keyboard when the frame began: a key it finishes with (Enter in a search box) is still the box's, even though
     /// the box has let go by the time the canvas looks. Set by the host at the start of each frame.
     pub typing_at_start: bool,
+    /// A pen is at the tablet: a middle-button press is its button's copy, which the pen's own settings already act on, so it doesn't
+    /// pan as well (it panned and picked a colour at once).
+    pub pen_near: bool,
     /// The person's own shortcuts, over the defaults.
     pub overrides: fl_doc::keys::Overrides,
     pub stats: Stats,
@@ -187,6 +198,10 @@ pub struct CanvasView {
     live_tex: Option<egui::TextureId>,
     /// The pixel brush's stroke on the card, tile by tile.
     pub dab_overlay: dab_overlay::DabOverlay,
+    /// A pixel stroke that has run onto other boards: each part's tiles, and how far its board is from the open one (`set_extra_live`).
+    extras: Vec<(crate::app::draw::dab::DabLive, (f64, f64))>,
+    extra_key: u64,
+    extra_overlays: Vec<dab_overlay::DabOverlay>,
     /// Where the live picture sits in the window's picture (its corner, in device pixels) and how big that picture is.
     live_at: ((i32, i32), (u32, u32)),
     live_size: (u32, u32),
@@ -224,6 +239,7 @@ impl CanvasView {
             space_tap_plays: true,
             enter_held: false,
             typing_at_start: false,
+            pen_near: false,
             overrides: Default::default(),
             stats: Stats::default(),
             wants_open: false,
@@ -268,6 +284,9 @@ impl CanvasView {
             pen_arrived: None,
             live_tex: None,
             dab_overlay: Default::default(),
+            extras: Vec::new(),
+            extra_key: 0,
+            extra_overlays: Vec::new(),
             live_at: ((0, 0), (1, 1)),
             live_size: (1, 1),
         }
@@ -316,6 +335,17 @@ impl CanvasView {
         self.hint = Some((text.into(), self.now_ms + 3200.0));
     }
 
+    /// A hint that stays up long enough to read a sentence or two.
+    pub fn hint_long(&mut self, text: impl Into<String>) {
+        self.hint = Some((text.into(), self.now_ms + 8000.0));
+    }
+
+    /// The parts of a pixel stroke that have run onto other boards, shown over those boards as the open board's own part is. Set before `set_live`.
+    pub fn set_extra_live(&mut self, extras: Vec<(crate::app::draw::dab::DabLive, (f64, f64))>) {
+        self.extra_key = extras.iter().fold(0u64, |k, (s, _)| k.wrapping_mul(31).wrapping_add(std::rc::Rc::as_ptr(s) as usize as u64 & 0xffff_ffff));
+        self.extras = extras;
+    }
+
     /// What the tools are drawing right now, for the canvas to show over the page (`version` moves when it changed). `arrived` is when
     /// the newest pen sample behind it reached the queue, for measuring how long the pen takes to show.
     pub fn set_live(&mut self, live: Option<Live>, version: u64, store: &Store, arrived: Option<f64>) {
@@ -326,6 +356,23 @@ impl CanvasView {
                     if let Some(d) = fl_format::packed::drawing_mut(doc, drawing_id.as_str()) {
                         d["shapes"] = serde_json::Value::Array(shapes.clone());
                     }
+                }
+            }
+            // Kept pixel text being typed into: the page without it, made again only when the document changes.
+            Some(Live::TextOut { drawing_id, text_id }) => {
+                let key = {
+                    use std::hash::{Hash, Hasher};
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    (store.doc_version, drawing_id, text_id).hash(&mut h);
+                    h.finish()
+                };
+                if self.moved_gen != Some(key) || self.erased_doc.is_none() {
+                    let mut doc = store.doc().clone();
+                    if let Some(serde_json::Value::Array(texts)) = fl_format::packed::drawing_mut(&mut doc, drawing_id.as_str()).and_then(|d| d.get_mut("texts")) {
+                        texts.retain(|t| t.get("id").and_then(serde_json::Value::as_str) != Some(text_id.as_str()));
+                    }
+                    self.erased_doc = Some(doc);
+                    self.moved_gen = Some(key);
                 }
             }
             // A tile map being painted: the page with the map's cells as the tool has them so far.
@@ -349,13 +396,17 @@ impl CanvasView {
             }
             // A pixel edit that replaces pixels shows the whole drawing itself (its tiles), so the page is made once without that drawing.
             Some(Live::Dab(sess)) if sess.borrow().hide.is_some() => {
-                let key = std::rc::Rc::as_ptr(sess) as usize as u64;
+                let key = (std::rc::Rc::as_ptr(sess) as usize as u64).wrapping_add(self.extra_key);
                 if self.moved_gen != Some(key) || self.erased_doc.is_none() {
                     let mut doc = store.doc().clone();
-                    if let Some(id) = sess.borrow().hide.clone() {
-                        if let Some(d) = fl_format::packed::drawing_mut(&mut doc, id.as_str()) {
+                    for (hide, words) in std::iter::once(sess).chain(self.extras.iter().map(|(x, _)| x)).filter_map(|x| x.borrow().hide.clone().map(|h| (h, x.borrow().words_out.clone()))) {
+                        if let Some(d) = fl_format::packed::drawing_mut(&mut doc, hide.as_str()) {
                             d["width"] = serde_json::json!(0);
                             d["height"] = serde_json::json!(0);
+                            // Words being moved are in the tiles, where they are now.
+                            if let Some(serde_json::Value::Array(texts)) = d.get_mut("texts").filter(|_| !words.is_empty()) {
+                                texts.retain(|t| !t.get("id").and_then(serde_json::Value::as_str).is_some_and(|i| words.iter().any(|w| w == i)));
+                            }
                         }
                     }
                     self.erased_doc = Some(doc);
@@ -494,6 +545,17 @@ impl CanvasView {
         (d.x, d.y)
     }
 
+    /// Which of tile mode's eight copies round the drawing a window position is in (1 to 9 like the 3 x 3 view, never 5): none when tile
+    /// mode is off, while looking through a camera, or in the middle tile.
+    pub fn tile_slot_at(&self, store: &Store, p: egui::Pos2, rect: egui::Rect) -> Option<u8> {
+        if !self.ctl.tile || compose::through_camera(&self.settings, store.ui().playing) {
+            return None;
+        }
+        let d = self.window_to_doc(p, rect);
+        let doc = store.doc();
+        fl_doc::tiles::slots::slot_of_point(d.0, d.1, fl_doc::jv::f_or(doc, "width", 0.0), fl_doc::jv::f_or(doc, "height", 0.0))
+    }
+
     /// A window position to the picked layer's art, as a tool sees the pen: the page point under it, taken back through the camera
     /// when the canvas looks through one (`engine.toDocPoint`, with `overlayCamera`). The same as `window_to_doc` with no camera.
     pub fn window_to_art(&self, p: egui::Pos2, rect: egui::Rect) -> (f64, f64) {
@@ -543,7 +605,7 @@ impl CanvasView {
     pub fn zoom_to_at_open(&mut self, store: &mut Store, zoom: f64) {
         let doc = Self::doc_size(store);
         self.pull_view(store);
-        self.ctl.zoom_to(zoom, None, &doc);
+        self.ctl.zoom_to(zoom, None);
         self.ctl.center(&doc);
         self.push_view(store);
     }
@@ -560,15 +622,15 @@ impl CanvasView {
         self.pull_view(store);
         match act {
             Act::Open => self.wants_open = true,
-            Act::ZoomIn => drop(self.ctl.zoom_step(1, None, &doc)),
-            Act::ZoomOut => drop(self.ctl.zoom_step(-1, None, &doc)),
+            Act::ZoomIn => drop(self.ctl.zoom_step(1, None)),
+            Act::ZoomOut => drop(self.ctl.zoom_step(-1, None)),
             Act::Fit => drop(self.ctl.fit(false, &doc)),
             Act::Zoom100 => drop(self.ctl.zoom100(&doc)),
             Act::PixelZoom(i) => {
                 let px = commands::art_pixel_now(store.doc());
                 if px > 0.0 {
                     let percent = fl_pixel::px::ART_ZOOM_PRESETS[(i as usize).min(5)] as f64;
-                    let _ = self.ctl.zoom_to(fl_pixel::px::zoom_for_art_percent(percent, px), None, &doc);
+                    let _ = self.ctl.zoom_to(fl_pixel::px::zoom_for_art_percent(percent, px), None);
                 }
             }
             Act::Center => drop(self.ctl.center(&doc)),
@@ -640,7 +702,6 @@ impl CanvasView {
             egui::MouseWheelUnit::Point => (-delta.x as f64, -delta.y as f64, 0),
         };
         let e = WheelLike { delta_x: dx, delta_y: dy, delta_mode: mode, ctrl: m.ctrl, meta: m.mac_cmd, shift: m.shift, alt: m.alt };
-        let doc = Self::doc_size(store);
         self.pull_view(store);
         let q = self.rel(pos, rect);
         match wheel::wheel_intent(&e, self.wheel_mode, self.wheel_ctrl) {
@@ -648,12 +709,12 @@ impl CanvasView {
                 let ev = WheelEventLike { delta_y: dy, delta_mode: mode, ctrl: m.ctrl, meta: m.mac_cmd };
                 let read = self.wheel.read(&ev, self.now_ms, step, 1.0, self.zoom_speed.scale());
                 let v = zoom_about(&self.ctl.view, self.ctl.view.zoom * read.factor, q.x, q.y);
-                self.ctl.set_view(v, true, &doc);
+                self.ctl.set_view(v, true);
             }
             WheelIntent::Pan { dx, dy } => {
                 let d = unturn_vector(&self.turn, dx, dy);
                 let v = View { zoom: self.ctl.view.zoom, pan_x: self.ctl.view.pan_x - d.x, pan_y: self.ctl.view.pan_y - d.y };
-                self.ctl.set_view(v, true, &doc);
+                self.ctl.set_view(v, true);
             }
         }
         self.push_view(store);
@@ -671,7 +732,7 @@ impl CanvasView {
         } else if button == egui::PointerButton::Primary && m.alt && !m.shift && !m.ctrl && !m.mac_cmd && wheel::ALT_TURN_TOOLS.contains(&store.ui().tool.as_str()) {
             // Alt on a free tool: a click is the tool's own, a drag turns.
             Some(Gesture::AltWait { start: pos })
-        } else if button == egui::PointerButton::Middle || (button == egui::PointerButton::Primary && (self.space_down || self.hand_tool)) {
+        } else if (button == egui::PointerButton::Middle && !self.pen_near) || (button == egui::PointerButton::Primary && (self.space_down || self.hand_tool)) {
             Some(pan)
         } else {
             None
@@ -679,7 +740,6 @@ impl CanvasView {
     }
 
     fn move_gesture(&mut self, store: &mut Store, pos: egui::Pos2, rect: egui::Rect, shift: bool) {
-        let doc = Self::doc_size(store);
         match self.gesture {
             Some(Gesture::AltWait { start }) => {
                 let d = pos - start;
@@ -699,7 +759,7 @@ impl CanvasView {
             Some(Gesture::Pan { start, pan_x, pan_y, .. }) => {
                 let d = unturn_vector(&self.turn, (pos.x - start.x) as f64, (pos.y - start.y) as f64);
                 self.ctl.view = View { zoom: store.ui().zoom, pan_x: store.ui().pan_x, pan_y: store.ui().pan_y };
-                self.ctl.set_view(View { zoom: self.ctl.view.zoom, pan_x: pan_x + d.x, pan_y: pan_y + d.y }, true, &doc);
+                self.ctl.set_view(View { zoom: self.ctl.view.zoom, pan_x: pan_x + d.x, pan_y: pan_y + d.y }, true);
                 self.push_view(store);
             }
             None => {}
@@ -718,12 +778,11 @@ impl CanvasView {
                 }
                 egui::Event::Zoom(factor) if hovered => {
                     // A trackpad pinch: its own size, already as fine as a finger can be.
-                    let doc = Self::doc_size(store);
                     self.pull_view(store);
                     let at = ui.input(|i| i.pointer.hover_pos()).unwrap_or(rect.center());
                     let q = self.rel(at, rect);
                     let v = zoom_about(&self.ctl.view, self.ctl.view.zoom * factor as f64, q.x, q.y);
-                    self.ctl.set_view(v, true, &doc);
+                    self.ctl.set_view(v, true);
                     self.push_view(store);
                 }
                 egui::Event::PointerButton { pos, button, pressed: true, modifiers } if rect.contains(pos) && hovered => self.start_gesture(store, button, pos, rect, modifiers),
@@ -820,7 +879,9 @@ impl CanvasView {
         let erased = match &self.live {
             Some(Live::Erased { .. } | Live::Cells { .. }) => self.live_ver.max(1),
             Some(Live::Moved { serial, .. }) => moved_page_name(*serial),
-            Some(Live::Dab(sess)) if sess.borrow().hide.is_some() => (1 << 41) + (std::rc::Rc::as_ptr(sess) as usize as u64 & 0xffff_ffff),
+            // The page without the words being typed into has a name of its own, or the old picture stays up with the old words under the new.
+            Some(Live::TextOut { .. }) => (1 << 42) + (self.moved_gen.unwrap_or(0) & 0xffff_ffff),
+            Some(Live::Dab(sess)) if sess.borrow().hide.is_some() => (1 << 41) + ((std::rc::Rc::as_ptr(sess) as usize as u64).wrapping_add(self.extra_key) & 0xffff_ffff),
             _ => 0,
         };
         self.key_with(store, size, dpr, erased)
@@ -993,15 +1054,21 @@ impl CanvasView {
         // A new or opened document gets its whole page in view, even when it is the same file as before.
         let id = store.doc().get("id").and_then(serde_json::Value::as_str).unwrap_or("").to_string();
         if id != self.doc_id || store.loads != self.loads {
+            // A drawing brought back from behind another (a tab) keeps the zoom and pan it was left with; any other gets its page fitted.
+            let restored = store.take_restored_view();
             self.doc_id = id;
             self.turn = NO_TURN;
             self.shared.turn.set(NO_TURN);
             self.win = win;
             self.last_dpr = dpr;
             self.box_off = Pt::default();
-            self.relayout(store, false);
+            self.relayout(store, restored);
             let doc = Self::doc_size(store);
-            self.ctl.fit(true, &doc);
+            if restored {
+                self.ctl.restore(self.ctl.view, &doc);
+            } else {
+                self.ctl.fit(true, &doc);
+            }
             self.push_view(store);
             self.playback.stop();
             self.loads = store.loads;
@@ -1065,6 +1132,35 @@ impl CanvasView {
             self.live_key = None;
             let map = |d: (f64, f64)| self.doc_to_window(d, rect);
             self.dab_overlay.paint(ui.painter(), &s, &map);
+            // Tile mode: the copies round the tile show the same stroke as it goes down (the page under them leaves the drawing out
+            // while its pixels are being replaced, so without this they would go blank until the lift).
+            if let Some(alpha) = self.settings.tile_copy_alpha {
+                for (off, flip, clip) in tile_copy_places(store.doc()) {
+                    let place = |d: (f64, f64)| {
+                        let x = if flip.0 { clip.0 - d.0 } else { d.0 };
+                        let y = if flip.1 { clip.1 - d.1 } else { d.1 };
+                        self.doc_to_window((x + off.0, y + off.1), rect)
+                    };
+                    let (a, b) = (self.doc_to_window(off, rect), self.doc_to_window((off.0 + clip.0, off.1 + clip.1), rect));
+                    let painter = ui.painter().with_clip_rect(egui::Rect::from_two_pos(a, b).intersect(rect));
+                    self.dab_overlay.paint_faded(&painter, &s, &place, alpha as f32);
+                }
+            }
+            drop(s);
+            // The parts of the stroke on other boards, each moved over to its own board.
+            while self.extra_overlays.len() < self.extras.len() {
+                self.extra_overlays.push(Default::default());
+            }
+            for (o, (x, _)) in self.extra_overlays.iter_mut().zip(&self.extras) {
+                o.sync(state, &mut x.borrow_mut(), std::rc::Rc::as_ptr(x) as usize);
+            }
+            for (o, (x, off)) in self.extra_overlays.iter().zip(&self.extras) {
+                let map = |d: (f64, f64)| self.doc_to_window((d.0 + off.0, d.1 + off.1), rect);
+                o.paint(ui.painter(), &x.borrow(), &map);
+            }
+            for o in self.extra_overlays.iter_mut().skip(self.extras.len()) {
+                o.clear(state);
+            }
             return;
         }
         if !self.dab_overlay.is_empty() {
@@ -1072,13 +1168,24 @@ impl CanvasView {
                 self.dab_overlay.clear(state);
             }
         }
+        if let Some(state) = state {
+            for o in self.extra_overlays.iter_mut().filter(|o| !o.is_empty()) {
+                o.clear(state);
+            }
+        }
         let (live_shapes, bounds, shift) = match &self.live {
             Some(Live::Stroke(shapes)) => (std::rc::Rc::new(shapes.clone()), None, None),
+            // A plain line comes as its outline: no shapes to make, the picture is laid from the outline.
+            Some(Live::Line(_)) => (std::rc::Rc::new(Vec::new()), None, None),
             Some(Live::Moved { moved, bounds, shift, .. }) => (moved.clone(), Some(*bounds), *shift),
             _ => {
                 self.live_key = None;
                 return;
             }
+        };
+        let line = match &self.live {
+            Some(Live::Line(l)) => Some(l.clone()),
+            _ => None,
         };
         let size = compose::target_size(self.win, dpr);
         // A slid picture is made once for the whole move: its key is the move's, not the frame's.
@@ -1107,10 +1214,15 @@ impl CanvasView {
                 traced: &self.traced,
                 leave: None,
             };
-            let live_doc = crate::app::draw::live::shapes_doc(store.doc(), live_shapes.to_vec());
+            let live_doc = if line.is_some() { serde_json::Value::Null } else { crate::app::draw::live::shapes_doc(store.doc(), live_shapes.to_vec()) };
             let xy = |p: &serde_json::Value| Some((p["x"].as_f64()?, p["y"].as_f64()?));
             let (pts, reach): (Vec<(f64, f64)>, f64) = match (&self.live, bounds) {
                 (_, Some(b)) => (vec![(b.x, b.y), (b.x + b.w, b.y), (b.x + b.w, b.y + b.h), (b.x, b.y + b.h)], 0.0),
+                // The box of the points: the same region the points themselves would give, or a little more when the page is turned.
+                (Some(Live::Line(l)), None) => {
+                    let (x0, y0, x1, y1) = l.bounds;
+                    (vec![(x0, y0), (x1, y0), (x1, y1), (x0, y1)], l.reach)
+                }
                 (Some(Live::Stroke(shapes)), None) => {
                     // The lines' points, or the shapes' (corners and curve handles), the reflections included.
                     let mut pts: Vec<(f64, f64)> = Vec::new();
@@ -1136,13 +1248,24 @@ impl CanvasView {
                 ((o.0 as i32, o.1 as i32), s)
             });
             let origin = (ox, oy);
-            let mut scene = compose::build_live_scene_through(&frame, &live_doc, origin, size, shift.is_none(), self.lens.as_ref());
+            let mut scene = match &line {
+                Some(l) => compose::build_live_line_scene(&frame, l, origin, size, self.lens.as_ref()),
+                None => compose::build_live_scene_through(&frame, &live_doc, origin, size, shift.is_none(), self.lens.as_ref()),
+            };
             if self.grey {
                 fl_render::filter::greyscale(&mut scene);
             }
             self.live_at = (origin, compose::target_size(self.win, dpr));
             self.stats.live_scene_ms = t0.elapsed().as_secs_f64() * 1000.0;
-            match surface.draw_live(&scene) {
+            let drawn = surface.draw_live(&scene);
+            if self.stats_visible && live_trace() {
+                let n = match &line {
+                    Some(l) => l.input.len(),
+                    None => live_shapes.first().and_then(|sh| sh["points"].as_array().map(Vec::len)).unwrap_or(0),
+                };
+                eprintln!("livetrace: n={n} make={:.3} scene={:.3} draw={:.3} region={}x{}", self.stats.live_make_ms, self.stats.live_scene_ms, surface.live_ms, size.0, size.1);
+            }
+            match drawn {
                 Ok(id) => {
                     self.live_tex = Some(id);
                     self.live_size = (scene.width, scene.height);
@@ -1178,12 +1301,16 @@ impl CanvasView {
                 painter.set_clip_rect(egui::Rect::from_min_max(to_win(page.x0, page.y0), to_win(page.x1, page.y1)).intersect(rect));
             }
             // Laid with the blend straight alpha needs: egui's own image draw would brighten anything see-through (`live_blend`).
-            match self.surface.as_ref().and_then(Surface::live_draw) {
+            // A picture that reaches past the screen (a box zoomed in far) is laid over the part that is on it, with the matching piece of
+            // the picture, since egui cuts the rectangle to the screen and would squeeze the whole picture into what is left.
+            let (at, part) = live_blend::visible_part(at, ui.ctx().content_rect()).unwrap_or((at, live_blend::WHOLE));
+            match self.surface.as_ref().and_then(|s| s.live_draw(part)) {
                 Some(draw) => {
                     painter.add(live_blend::shape(at, draw));
                 }
                 None => {
-                    painter.image(tex, at, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+                    let uv = egui::Rect::from_min_size(egui::pos2(part[0], part[1]), egui::vec2(part[2], part[3]));
+                    painter.image(tex, at, uv, egui::Color32::WHITE);
                 }
             }
         }
@@ -1269,6 +1396,22 @@ pub fn page_of_art(lens: Option<&fl_doc::symbols::Mat>, a: (f64, f64)) -> (f64, 
 
 /// Puts a tile map's cells, as a tile tool has them so far, in a copy of the document: in the drawing the layer shows at `frame`, or in a new one
 /// (with a cel to show it) when the layer has none there yet.
+/// Where the copies of the open tile sit round it in tile mode: each one's offset in document pixels, whether it is flipped across and
+/// down, and the page size (what a copy is clipped to and flipped within). Copies showing another board are left out.
+fn tile_copy_places(doc: &serde_json::Value) -> Vec<((f64, f64), (bool, bool), (f64, f64))> {
+    let size = |k: &str| doc.get(k).and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+    let (w, h) = (size("width"), size("height"));
+    let layout = fl_doc::tiles::slots::layout_of(doc);
+    fl_doc::tiles::slots::NUMBERS
+        .iter()
+        .filter_map(|&n| {
+            let (i, j) = fl_doc::tiles::slots::offset(n)?;
+            let slot = &layout[n as usize - 1];
+            slot.board.is_none().then_some(((i as f64 * w, j as f64 * h), (slot.flip_x, slot.flip_y), (w, h)))
+        })
+        .collect()
+}
+
 fn live_cells(doc: &mut serde_json::Value, layer_id: &str, drawing_id: Option<&str>, frame: f64, columns: i64, rows: i64, cells: &[u32]) {
     use serde_json::json;
     let cells_v = serde_json::Value::Array(cells.iter().map(|c| json!(c)).collect());
@@ -1287,5 +1430,45 @@ fn live_cells(doc: &mut serde_json::Value, layer_id: &str, drawing_id: Option<&s
             cs.push(json!({"id": "live-cel", "start": frame, "length": 1, "drawingId": id}));
             cs.sort_by(|a, b| a["start"].as_f64().partial_cmp(&b["start"].as_f64()).unwrap_or(std::cmp::Ordering::Equal));
         }
+    }
+}
+
+#[cfg(test)]
+mod tile_copy_tests {
+    // While a pixel is being replaced in tile mode the live stroke is drawn into every copy of the open tile, one page along in each way.
+    #[test]
+    fn every_copy_of_the_open_tile_gets_the_live_stroke() {
+        let doc = serde_json::json!({"width": 10, "height": 8, "layers": [], "drawings": {}});
+        let places = super::tile_copy_places(&doc);
+        assert_eq!(places.len(), 8, "the eight copies round the middle");
+        assert!(places.iter().all(|(_, flip, size)| *flip == (false, false) && *size == (10.0, 8.0)));
+        for want in [(-10.0, -8.0), (0.0, -8.0), (10.0, 8.0), (-10.0, 0.0)] {
+            assert!(places.iter().any(|(o, _, _)| *o == want), "a copy at {want:?}");
+        }
+        assert!(!places.iter().any(|(o, _, _)| *o == (0.0, 0.0)), "the middle is the tile itself");
+    }
+}
+
+#[cfg(test)]
+mod text_out_tests {
+    use super::*;
+
+    // Words on a pixel layer being typed into are left off the page: that page has a name of its own, so it is drawn again. Without one the
+    // old picture stayed up, with the old words under the new ones.
+    #[test]
+    fn words_being_typed_into_make_the_page_draw_again_without_them() {
+        let doc = serde_json::json!({"id": "d", "width": 10, "height": 10, "layers": [], "drawings": {"d1": {"id": "d1", "kind": "pixel", "width": 0, "height": 0, "texts": [{"id": "t1", "text": "Hi"}, {"id": "t2", "text": "Yo"}]}}});
+        let store = Store::new(doc);
+        let mut view = CanvasView::new();
+        let plain = view.draw_key(&store, (10, 10), 1.0);
+        let out = |t: &str| Some(Live::TextOut { drawing_id: "d1".into(), text_id: t.into() });
+        view.set_live(out("t1"), 1, &store, None);
+        let without = view.draw_key(&store, (10, 10), 1.0);
+        assert!(without != plain, "the page without the words is another picture");
+        assert_eq!(view.erased_doc.as_ref().unwrap()["drawings"]["d1"]["texts"].as_array().unwrap().len(), 1);
+        view.set_live(out("t2"), 2, &store, None);
+        assert!(view.draw_key(&store, (10, 10), 1.0) != without, "and so is the page without other words");
+        view.set_live(None, 3, &store, None);
+        assert!(view.draw_key(&store, (10, 10), 1.0) == plain, "done typing, the whole page is back");
     }
 }

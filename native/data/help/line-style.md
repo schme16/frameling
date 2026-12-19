@@ -1,6 +1,6 @@
 Make a path on a map, a dotted outline, an arrow on a diagram, or a line that is fat in the middle and thin at the ends. These are all choices for the **outline** of a shape, so they work on lines, rectangles, ellipses, polygons and pen shapes.
 
-**Pick how it looks:** with the **Line**, **Rectangle**, **Ellipse**, **Polygon** or **Pen** tool, open **Dashes, arrows and width** in the tool options. Or press **Ctrl+K** and type **dashed**, **dotted**, **arrow** or **taper**. What you choose is used for the next shapes you draw, and it is put on any shapes you have picked, in one step you can undo.
+**Pick how it looks:** with the **Line**, **Rectangle**, **Ellipse**, **Polygon** or **Pen** tool, open **More** at the end of the tool bar, then **Dashes, arrows and width**. Or press **Ctrl+K** and type **dashed**, **dotted**, **arrow** or **taper**. What you choose is used for the next shapes you draw, and it is put on any shapes you have picked, in one step you can undo.
 
 - **Dashes:** Solid, Dashed, Dotted, or Dash and dot. The dashes are measured in line widths, so a thicker line gets longer dashes and the look stays the same.
 - **Arrow heads:** a **Triangle**, an **Open** arrow, a **Dot** or a **Bar**, on the start, the end, or both, of an open line.
@@ -14,4 +14,4 @@ Make a path on a map, a dotted outline, an arrow on a diagram, or a line that is
 
 **What other programs get:** a picture, video, GIF or PNG shows exactly what you see. **SVG** and **PDF** keep real dashes. **Lottie** and **Illustrator (.ai)** keep dashes as real dashes too. Arrow heads travel as little shapes of their own, in every format. A changing width turns into the filled outline of the line, in SVG, PDF, Lottie and Illustrator: it looks the same, but you can't change the width there. If a gradient line is dashed, PDF cuts the dashes into the gradient's outline.
 
-See also [Fill and stroke colours](help:fill-and-stroke) and [Edit points](help:brush-edit-points).
+See also [Colours A and B](help:fill-and-stroke) and [Edit points](help:brush-edit-points).

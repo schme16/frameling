@@ -10,8 +10,8 @@ use serde_json::Value;
 
 use crate::jv;
 
-/// The deepest nesting: a folder at level 1 is on the stage, level 8 is the deepest allowed.
-pub const MAX_FOLDER_DEPTH: usize = 8;
+/// The deepest nesting: a folder at level 1 is on the stage.
+pub use fl_format::load::MAX_FOLDER_DEPTH;
 
 /// `folders[id]`.
 fn folder<'a>(folders: Option<&'a Value>, id: &str) -> Option<&'a Value> {

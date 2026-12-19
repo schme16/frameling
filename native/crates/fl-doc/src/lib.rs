@@ -41,6 +41,7 @@ pub mod gradient;
 pub mod jv;
 pub mod lost;
 pub mod layer_kinds;
+pub mod layer_picks;
 pub mod motion_path;
 pub mod pose;
 pub mod repeats;
@@ -61,6 +62,7 @@ pub mod slice;
 pub mod tiles;
 pub mod brush_flatten;
 pub mod pixel_slices;
+pub mod transfer;
 
 pub use draft::{Draft, produce};
 pub use store::{Store, UiPatch, UiState, UpdateOpts};

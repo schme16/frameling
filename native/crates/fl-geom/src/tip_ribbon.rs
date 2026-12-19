@@ -9,7 +9,7 @@ use crate::js::{hypot, max, min, round};
 use crate::jsmath::{atan2, cos, sign, sin};
 use crate::outline::stroke_point_list;
 use crate::tip::ResolvedTip;
-use crate::tip_shapes::{Site, closed_path, fill_shape, hash3, r2, round_stroke, stamp_sites, vnoise};
+use crate::tip_shapes::{Site, capped_sites, closed_path, fill_shape, hash3, r2, round_stroke, stamp_sites, vnoise};
 use fl_format::types::{PathPoint, PathShape, Rest, Shape, StrokeShape, SubPath};
 
 type V = [f64; 2];
@@ -29,10 +29,19 @@ fn width_at(p: f64, thinning: f64) -> f64 {
     max(0.15, 2.0 * (0.5 - thinning * (0.5 - p)))
 }
 
-/// How wide the brush is at a point: pressure (when the pen gave any) and the pointy ends. 1 = full size.
-fn width_factor(s: &StrokeShape, q: &Site, ignore_pressure: bool) -> f64 {
+/// Whether nothing about the pressure varied (and no real pen made the line), so every site is full width. Worked out once for a line, not
+/// for each of its sites.
+fn flat_line(s: &StrokeShape) -> bool {
+    s.real_pressure != Some(true) && match &s.points {
+        fl_format::types::Points::Objects(v) => v.iter().all(|p| p.p == 0.5),
+        fl_format::types::Points::Packed(v) => v.chunks_exact(3).all(|c| c[2] == 0.5),
+    }
+}
+
+/// How wide the brush is at a point: pressure (when the pen gave any) and the pointy ends. 1 = full size. `flat` is `flat_line` of the line (or
+/// true to ignore the pressure).
+pub(crate) fn width_factor(s: &StrokeShape, q: &Site, flat: bool) -> f64 {
     let b = &s.brush;
-    let flat = ignore_pressure || (s.real_pressure != Some(true) && stroke_point_list(&s.points).iter().all(|p| p.p == 0.5));
     let mut k = if flat { 1.0 } else { width_at(q.p, b.thinning) };
     if b.taper_start > 0.0 {
         k *= 0.12 + 0.88 * min(1.0, (q.d + b.size * 0.25) / b.taper_start);
@@ -47,11 +56,7 @@ fn width_factor(s: &StrokeShape, q: &Site, ignore_pressure: bool) -> f64 {
 fn sites_for(s: &StrokeShape, step: f64, max_sites: f64) -> Vec<Site> {
     let smooth = round(s.brush.streamline * 3.0);
     let pts = stroke_point_list(&s.points);
-    let mut sites = stamp_sites(&pts, step, smooth);
-    if sites.len() as f64 > max_sites && sites[0].len > 0.0 {
-        sites = stamp_sites(&pts, sites[0].len / (max_sites - 1.0), smooth);
-    }
-    sites
+    capped_sites(&pts, step, smooth, max_sites)
 }
 
 // ---------------------------------------------------------------- the pen nib
@@ -102,6 +107,13 @@ fn oval(x: f64, y: f64, a: f64, b: f64, ang: f64, n: usize) -> Vec<V> {
         .collect()
 }
 
+/// A rectangle at a point: `a` the half of its long way, `b` the half of its short way, turned by `ang`. The corners, clockwise.
+pub fn flat_rect(x: f64, y: f64, a: f64, b: f64, ang: f64) -> Vec<V> {
+    let c = cos(ang);
+    let s = sin(ang);
+    [[-a, -b], [a, -b], [a, b], [-a, b]].iter().map(|p| [x + p[0] * c - p[1] * s, y + p[0] * s + p[1] * c]).collect()
+}
+
 /// The nib's angle at a site: fixed on the page (counting up from flat, anticlockwise), or measured from the way the line runs.
 pub fn nib_rotation(t: &ResolvedTip, line_angle: f64) -> f64 {
     if t.angle.as_str() == "upright" { -rad(t.nib_angle) } else { line_angle + rad(t.nib_angle) }
@@ -117,13 +129,15 @@ pub fn nib_shapes(s: &StrokeShape, t: &ResolvedTip) -> Option<Vec<Shape>> {
     if sites.is_empty() {
         return None;
     }
+    let flat = flat_line(s);
     let mut ovals: Vec<Vec<V>> = Vec::new();
     for q in &sites {
-        let dd = b.size * width_factor(s, q, false);
+        let dd = b.size * width_factor(s, q, flat);
         if dd < 0.3 {
             continue;
         }
-        ovals.push(oval(q.x, q.y, dd / 2.0, max(0.15, (dd / 2.0) * t.roundness), nib_rotation(t, q.ang), 14));
+        let (half, thin, turn) = (dd / 2.0, max(0.15, (dd / 2.0) * t.roundness), nib_rotation(t, q.ang));
+        ovals.push(if t.flat { flat_rect(q.x, q.y, half, thin, turn) } else { oval(q.x, q.y, half, thin, turn, 14) });
     }
     if ovals.is_empty() {
         return None;
@@ -171,6 +185,7 @@ pub fn nib_shapes(s: &StrokeShape, t: &ResolvedTip) -> Option<Vec<Shape>> {
 // ---------------------------------------------------------------- the line as something to measure along
 
 /// Where the line is `d` along it, the way it runs there, how wide it is as a share of full size.
+#[derive(Debug, Clone, Copy)]
 pub struct At {
     /// Across.
     pub x: f64,
@@ -193,19 +208,26 @@ pub struct Spine {
     ks: Vec<f64>,
 }
 
+/// Which two sites `d` along a spine of `n` sites `step` apart lies between (the first of them), and how far past it (0 to 1).
+pub(crate) fn locate(n: usize, step: f64, d: f64) -> (usize, f64) {
+    let f = min((n - 1) as f64, max(0.0, d / step));
+    let i = min((n - 2) as f64, f.floor()) as usize;
+    (i, f - i as f64)
+}
+
+/// The point `u` of the way from site `a` (its width share `ka`) to site `c` (`kc`).
+pub(crate) fn blend(a: &Site, ka: f64, c: &Site, kc: f64, u: f64) -> At {
+    // Blend the direction as a vector, so a turn past a half circle doesn't swing the wrong way.
+    let dx = cos(a.ang) * (1.0 - u) + cos(c.ang) * u;
+    let dy = sin(a.ang) * (1.0 - u) + sin(c.ang) * u;
+    At { x: a.x + (c.x - a.x) * u, y: a.y + (c.y - a.y) * u, ang: atan2(dy, dx), k: ka + (kc - ka) * u }
+}
+
 impl Spine {
     /// The point `d` along the line.
     pub fn at(&self, d: f64) -> At {
-        let sites = &self.sites;
-        let f = min((sites.len() - 1) as f64, max(0.0, d / self.step));
-        let i = min((sites.len() - 2) as f64, f.floor()) as usize;
-        let u = f - i as f64;
-        let a = &sites[i];
-        let c = &sites[i + 1];
-        // Blend the direction as a vector, so a turn past a half circle doesn't swing the wrong way.
-        let dx = cos(a.ang) * (1.0 - u) + cos(c.ang) * u;
-        let dy = sin(a.ang) * (1.0 - u) + sin(c.ang) * u;
-        At { x: a.x + (c.x - a.x) * u, y: a.y + (c.y - a.y) * u, ang: atan2(dy, dx), k: self.ks[i] + (self.ks[i + 1] - self.ks[i]) * u }
+        let (i, u) = locate(self.sites.len(), self.step, d);
+        blend(&self.sites[i], self.ks[i], &self.sites[i + 1], self.ks[i + 1], u)
     }
 }
 
@@ -353,7 +375,8 @@ fn fills_of(s: &StrokeShape, tiles: Vec<Vec<SubPath>>, suffix: &str) -> Option<V
 /// Your drawing down the line: stretched over the whole length, or copies end to end that fit it exactly.
 pub fn along_shapes(s: &StrokeShape, t: &ResolvedTip) -> Option<Vec<Shape>> {
     let tile = tile_of(Some(&t.custom))?;
-    let spine = spine_for(s, |q| width_factor(s, q, false))?;
+    let flat = flat_line(s);
+    let spine = spine_for(s, |q| width_factor(s, q, flat))?;
     let size = s.brush.size;
     let mut tiles: Vec<Vec<SubPath>> = Vec::new();
     if t.fit.as_str() == "repeat" {
@@ -462,7 +485,8 @@ struct Run {
 /// The edged brush: sides repeated to fit, an end drawing at each end and a corner drawing at each corner, where you made them.
 pub fn edged_shapes(s: &StrokeShape, t: &ResolvedTip) -> Option<Vec<Shape>> {
     let side = tile_of(Some(&t.custom))?;
-    let spine = spine_for(s, |q| width_factor(s, q, false))?;
+    let flat = flat_line(s);
+    let spine = spine_for(s, |q| width_factor(s, q, flat))?;
     let size = s.brush.size;
     let start = tile_of(t.pieces.start.as_deref());
     let end = tile_of(t.pieces.end.as_deref());
@@ -560,94 +584,165 @@ pub fn bristle_tones(color: &str, tone: f64) -> Vec<String> {
     vec![mix(color, "#000000", 1.0 - TONE_DARK * tone), color.to_owned(), mix(color, "#ffffff", 1.0 - TONE_LIGHT * tone)]
 }
 
-fn flush(run: &mut Vec<PathPoint>, into: &mut Vec<SubPath>) {
-    if run.len() >= 2 {
-        into.push(open_path(std::mem::take(run)));
-    } else if run.len() == 1 {
-        let p = run[0].clone();
-        into.push(open_path(vec![p.clone(), path_point(p.x + 0.01, p.y)]));
-        run.clear();
+fn open_path(points: Vec<PathPoint>) -> SubPath {
+    sub_path(points, false)
+}
+
+/// The numbers every hair of a bristle line shares.
+pub(crate) struct BristleCfg<'a> {
+    pub s: &'a StrokeShape,
+    pub t: &'a ResolvedTip,
+    /// How many hairs.
+    pub n: f64,
+    /// How fat the hairs are (the coarse ones; the fine ones are thinner still).
+    pub line_w: f64,
+    pub seed: f64,
+    pub floppy: f64,
+    /// The distance between a hair's points.
+    pub step: f64,
+    /// The colours the hairs run in.
+    pub tones: Vec<String>,
+}
+
+impl<'a> BristleCfg<'a> {
+    pub fn new(s: &'a StrokeShape, t: &'a ResolvedTip) -> Self {
+        let b = &s.brush;
+        let n = max(3.0, min(60.0, t.count));
+        // Hairs a little wider than their gap, so the row has body but still shows the lines. `body` fattens them past touching.
+        let line_w = max(0.5, (b.size / n) * (1.2 + t.body * (if t.body > 0.0 { 1.8 } else { 0.8 })));
+        BristleCfg { s, t, n, line_w, seed: t.seed, floppy: 1.0 - t.stiffness, step: max(1.0, min(6.0, b.size * 0.12)), tones: bristle_tones(&s.color, t.tone) }
+    }
+
+    /// The width of a hair's stroke: the coarse ones, then the fine ones.
+    pub fn widths(&self) -> [f64; 2] {
+        [r2(self.line_w * 1.15), r2(self.line_w * 0.7)]
+    }
+
+    /// The shade of hair k at distance d along the line: broad ridges (neighbouring hairs alike, slow along the line).
+    fn shade_at(&self, k: f64, d: f64) -> usize {
+        if self.tones.len() == 1 {
+            return 0;
+        }
+        // About five ridges across the brush however many bristles it has, so they stay broad enough to see at small sizes.
+        let across = (k / self.n) * 5.0;
+        let v = vnoise(d / (self.s.brush.size * 2.2 + 8.0) + across * 0.7, across * 0.9, self.seed + 11.0);
+        if v < 0.3 { 0 } else if v > 0.7 { 2 } else { 1 }
     }
 }
 
-fn open_path(points: Vec<PathPoint>) -> SubPath {
-    sub_path(points, false)
+/// What a hair has put down so far: where it is in the run it is drawing, so a hair can be walked a bit at a time (`Hair::step`).
+#[derive(Clone)]
+pub(crate) struct Hair {
+    k: f64,
+    home: f64,
+    pub fine: bool,
+    shade: usize,
+    /// The points of the run being drawn that are not given out yet; when `anchored`, the first of them is the last point given out.
+    run: Vec<V>,
+    anchored: bool,
+}
+
+impl Hair {
+    pub fn new(cfg: &BristleCfg, k: f64) -> Self {
+        let slot = (k + 0.5) / cfg.n - 0.5;
+        // Each bristle sits a little off its slot, so the row isn't a comb.
+        let home = slot + (hash3(cfg.seed, k, 1.0) - 0.5) * (0.6 / cfg.n);
+        Hair { k, home, fine: hash3(cfg.seed, k, 2.0) < 0.45, shade: 0, run: Vec::new(), anchored: false }
+    }
+
+    /// Gives out the run as it stands (`out(fine, shade, points)`) and starts over. A run of one point is a speck.
+    fn flush(&mut self, out: &mut impl FnMut(bool, usize, &[V])) {
+        if self.run.len() >= 2 {
+            out(self.fine, self.shade, &self.run);
+        } else if self.run.len() == 1 && !self.anchored {
+            let p = self.run[0];
+            out(self.fine, self.shade, &[p, [p[0] + 0.01, p[1]]]);
+        }
+        self.run.clear();
+        self.anchored = false;
+    }
+
+    /// Takes in the hair's point at `dcur` along the line (`c` is where the spine is there); runs that end on the way are given out.
+    pub fn step(&mut self, cfg: &BristleCfg, dcur: f64, c: &At, out: &mut impl FnMut(bool, usize, &[V])) {
+        let (b, t, seed, k) = (&cfg.s.brush, cfg.t, cfg.seed, self.k);
+        // Dry gaps: a slow noise along the bristle, more of it as `amount` goes up and where the pen is light.
+        let dry = t.amount * (0.9 + 0.5 * (1.0 - min(1.0, c.k)));
+        if vnoise(dcur / (b.size * 0.9 + 4.0), k * 9.3, seed + 7.0) < dry * 0.75 {
+            self.flush(out);
+            return;
+        }
+        let wander = cfg.floppy * b.size * 0.16 * (vnoise(dcur / (b.size * 1.6 + 6.0) + k * 5.1, k * 3.7, seed + 3.0) - 0.5) * 2.0;
+        let v = (self.home * b.size + wander) * c.k;
+        let here = [r2(c.x - sin(c.ang) * v), r2(c.y + cos(c.ang) * v)];
+        let want = cfg.shade_at(k, dcur);
+        if want != self.shade && !self.run.is_empty() {
+            // A new shade starts where the last one stopped, so the line carries on without a gap.
+            let last = self.run[self.run.len() - 1];
+            self.run.push(here);
+            self.flush(out);
+            self.shade = want;
+            self.run = vec![last, here];
+            return;
+        }
+        self.shade = if self.run.is_empty() { want } else { self.shade };
+        self.run.push(here);
+    }
+
+    /// The hair's last run is over.
+    pub fn end(&mut self, out: &mut impl FnMut(bool, usize, &[V])) {
+        self.flush(out);
+    }
+
+    /// Gives out the run so far when it has `at_least` new points, and goes on from its last point (so the pieces given out join up).
+    pub fn give_out(&mut self, at_least: usize, out: &mut impl FnMut(bool, usize, &[V])) {
+        let new = self.run.len() - self.anchored as usize;
+        if self.run.len() < 2 || new < at_least {
+            return;
+        }
+        out(self.fine, self.shade, &self.run);
+        let last = self.run[self.run.len() - 1];
+        self.run.clear();
+        self.run.push(last);
+        self.anchored = true;
+    }
 }
 
 /// Many thin lines side by side: they thin to the pen's pressure, wander when floppy and drop out where the brush runs dry.
 /// Two path shapes (finer and coarser hairs) for each colour. `body` fattens the hairs until they close into solid paint, and
 /// `tone` runs them lighter and darker in broad streaks along the line.
 pub fn bristle_shapes(s: &StrokeShape, t: &ResolvedTip) -> Option<Vec<Shape>> {
-    let b = &s.brush;
-    let spine = spine_for(s, |q| width_factor(s, q, false))?;
-    let n = max(3.0, min(60.0, t.count));
-    // Hairs a little wider than their gap, so the row has body but still shows the lines. `body` fattens them past touching.
-    let line_w = max(0.5, (b.size / n) * (1.2 + t.body * (if t.body > 0.0 { 1.8 } else { 0.8 })));
-    let seed = t.seed;
-    let floppy = 1.0 - t.stiffness;
-    let step = max(1.0, min(6.0, b.size * 0.12));
-    let tones = bristle_tones(&s.color, t.tone);
+    let flat = flat_line(s);
+    let spine = spine_for(s, |q| width_factor(s, q, flat))?;
+    let cfg = BristleCfg::new(s, t);
     // One bucket per colour and width (coarse or fine), so each is one shape however many hairs it holds.
-    let mut fine: Vec<Vec<SubPath>> = tones.iter().map(|_| Vec::new()).collect();
-    let mut coarse: Vec<Vec<SubPath>> = tones.iter().map(|_| Vec::new()).collect();
-    // The shade of hair k at distance d along the line: broad ridges (neighbouring hairs alike, slow along the line).
-    let shade_at = |k: f64, d: f64| -> usize {
-        if tones.len() == 1 {
-            return 0;
-        }
-        // About five ridges across the brush however many bristles it has, so they stay broad enough to see at small sizes.
-        let across = (k / n) * 5.0;
-        let v = vnoise(d / (b.size * 2.2 + 8.0) + across * 0.7, across * 0.9, seed + 11.0);
-        if v < 0.3 { 0 } else if v > 0.7 { 2 } else { 1 }
+    let mut fine: Vec<Vec<SubPath>> = cfg.tones.iter().map(|_| Vec::new()).collect();
+    let mut coarse: Vec<Vec<SubPath>> = cfg.tones.iter().map(|_| Vec::new()).collect();
+    let mut put = |is_fine: bool, shade: usize, pts: &[V]| {
+        let into = if is_fine { &mut fine[shade] } else { &mut coarse[shade] };
+        into.push(open_path(pts.iter().map(|p| path_point(p[0], p[1])).collect()));
     };
     let mut k = 0.0;
-    while k < n {
-        let slot = (k + 0.5) / n - 0.5;
-        // Each bristle sits a little off its slot, so the row isn't a comb.
-        let home = slot + (hash3(seed, k, 1.0) - 0.5) * (0.6 / n);
-        let is_fine = hash3(seed, k, 2.0) < 0.45;
-        let mut run: Vec<PathPoint> = Vec::new();
-        let mut shade = 0usize;
+    while k < cfg.n {
+        let mut hair = Hair::new(&cfg, k);
         let mut d = 0.0;
         while d <= spine.len + 1e-6 {
             let dcur = d;
-            d += step;
+            d += cfg.step;
             let c = spine.at(min(dcur, spine.len));
-            // Dry gaps: a slow noise along the bristle, more of it as `amount` goes up and where the pen is light.
-            let dry = t.amount * (0.9 + 0.5 * (1.0 - min(1.0, c.k)));
-            if vnoise(dcur / (b.size * 0.9 + 4.0), k * 9.3, seed + 7.0) < dry * 0.75 {
-                let into = if is_fine { &mut fine[shade] } else { &mut coarse[shade] };
-                flush(&mut run, into);
-                continue;
-            }
-            let wander = floppy * b.size * 0.16 * (vnoise(dcur / (b.size * 1.6 + 6.0) + k * 5.1, k * 3.7, seed + 3.0) - 0.5) * 2.0;
-            let v = (home * b.size + wander) * c.k;
-            let here = path_point(r2(c.x - sin(c.ang) * v), r2(c.y + cos(c.ang) * v));
-            let want = shade_at(k, dcur);
-            if want != shade && !run.is_empty() {
-                // A new shade starts where the last one stopped, so the line carries on without a gap.
-                let last = run[run.len() - 1].clone();
-                run.push(here.clone());
-                let into = if is_fine { &mut fine[shade] } else { &mut coarse[shade] };
-                flush(&mut run, into);
-                shade = want;
-                run = vec![last, here];
-                continue;
-            }
-            shade = if run.is_empty() { want } else { shade };
-            run.push(here);
+            hair.step(&cfg, dcur, &c, &mut put);
         }
-        let into = if is_fine { &mut fine[shade] } else { &mut coarse[shade] };
-        flush(&mut run, into);
+        hair.end(&mut put);
         k += 1.0;
     }
+    let [w_coarse, w_fine] = cfg.widths();
+    let s_id = &s.id;
     let mut out: Vec<Shape> = Vec::new();
     let mut make = |paths: &Vec<SubPath>, w: f64, id: String, color: &str| {
         if paths.is_empty() {
             return;
         }
         out.push(Shape::Path(PathShape {
-            id: format!("{}~{}", s.id, id),
+            id: format!("{}~{}", s_id, id),
             origin: None,
             group: None,
             ext: None,
@@ -655,17 +750,17 @@ pub fn bristle_shapes(s: &StrokeShape, t: &ResolvedTip) -> Option<Vec<Shape>> {
             effects: None,
             paths: paths.clone(),
             fill: None,
-            stroke: Some(round_stroke(color, r2(w))),
+            stroke: Some(round_stroke(color, w)),
             opacity: s.opacity,
             fill_gradient: None,
             stroke_gradient: None,
             rest: Rest::new(),
         }));
     };
-    for (i, color) in tones.iter().enumerate() {
+    for (i, color) in cfg.tones.iter().enumerate() {
         let tag = if i != 0 { i.to_string() } else { String::new() };
-        make(&coarse[i], line_w * 1.15, format!("b0{tag}"), color);
-        make(&fine[i], line_w * 0.7, format!("b1{tag}"), color);
+        make(&coarse[i], w_coarse, format!("b0{tag}"), color);
+        make(&fine[i], w_fine, format!("b1{tag}"), color);
     }
     if out.is_empty() { None } else { Some(out) }
 }

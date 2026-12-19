@@ -5,9 +5,10 @@ use std::rc::Rc;
 
 use fl_doc::boards::rates::mixed_rates;
 use fl_doc::boards::variation_ops::{family_of, source_of};
-use fl_doc::boards::{active_artboard, active_id, artboards_of, has_artboards};
+use fl_doc::boards::{folders, active_artboard, active_id, artboards_of, has_artboards};
 use fl_doc::jv::{has, list, s_or_empty};
 use fl_doc::store::{Store, UiPatch};
+use fl_doc::tl::effects_edit::Node;
 
 use super::{Ask, Boards};
 use crate::app::shell::commands::{CommandTable, Handler};
@@ -112,9 +113,45 @@ pub fn register(table: &mut CommandTable, b: &Rc<Boards>, choices: &fl_doc::choi
         b.ask(Ask::ExportBoards(ids));
     }).enabled(gate(b, Rc::new(has_family))));
 
+    // Folders. They work on the open artboard, or on the folder it is in.
+    let open_folder = |st: &Store| folders::folder_of(st.doc(), &active_id(st.doc()));
+    let foldered = move |st: &Store| top(st) && open_folder(st).is_some();
+    add("artboards.newFolder", run(b, |b| {
+        b.with(|o| o.make_folder(None));
+    }).enabled(gate(b, Rc::new(top))));
+    add("artboards.intoFolder", run(b, |b| {
+        let n = open_node(b);
+        if !b.with(|o| o.nest_node(&n)) {
+            b.say("There is no folder next to this artboard to put it in.");
+        }
+    }).enabled(gate(b, Rc::new(many))));
+    add("artboards.outOfFolder", run(b, |b| {
+        let n = open_node(b);
+        b.with(|o| o.outdent_node(&n));
+    }).enabled(gate(b, Rc::new(foldered))));
+    add("artboards.wrapFolder", run(b, |b| {
+        if let Some(f) = folder_of_open(b) {
+            b.with(|o| o.wrap_folder(&f));
+        }
+    }).enabled(gate(b, Rc::new(foldered))));
+    add("artboards.ungroupFolder", run(b, |b| {
+        if let Some(f) = folder_of_open(b) {
+            b.with(|o| o.ungroup_folder(&f));
+        }
+    }).enabled(gate(b, Rc::new(foldered))));
+
     // Export.
     add("artboards.export", run(b, |b| b.ask(Ask::ExportBoards(Vec::new()))).enabled(gate(b, Rc::new(many))));
     let _ = artboards_of;
+}
+
+fn open_node(b: &Rc<Boards>) -> Node {
+    Node::Layer(active_id(b.store.borrow().doc()))
+}
+
+fn folder_of_open(b: &Rc<Boards>) -> Option<String> {
+    let st = b.store.borrow();
+    folders::folder_of(st.doc(), &active_id(st.doc()))
 }
 
 /// The artboard `by` steps along the list from the open one, round the end.

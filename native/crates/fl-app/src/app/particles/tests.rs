@@ -116,7 +116,14 @@ fn particle_edits_leave_what_todays_leave() {
                 "redo" => store.redo(),
                 other => panic!("step {other}"),
             }
-            same(&snap(&store), &scene["after"][i + 1], &what);
+            let (got, mut want) = (snap(&store), scene["after"][i + 1].clone());
+            // Undo goes back to the layer you were on and Redo to the one it brings back; the app these answers came from could stay on one
+            // that was gone.
+            if st["do"] == "undo" || st["do"] == "redo" {
+                assert!(store.doc()["layers"].as_array().unwrap().iter().any(|l| l["id"] == got["active"]), "{what}: the layer is there");
+                want["active"] = got["active"].clone();
+            }
+            same(&got, &want, &what);
         }
         set_uid_source(None);
     }

@@ -91,27 +91,36 @@ pub fn collect_font_uses(doc: &Value, here: &dyn Fn(&str) -> bool) -> Vec<FontUs
             if s(sh, "type") != Some("text") {
                 continue;
             }
-            let font = s(sh, "font").unwrap_or("");
-            let k = font_key(font);
-            if !uses.contains_key(&k) {
-                order.push(k.clone());
-                let name = if font.trim().is_empty() { font } else { font.trim() };
-                uses.insert(k.clone(), Acc { use_: FontUse { font: name.to_string(), items: 0, sample: String::new(), places: Vec::new(), missing: !here(font) }, seen: HashSet::new(), places: Vec::new() });
-            }
-            let u = uses.get_mut(&k).unwrap();
-            let item = s(sh, "origin").or_else(|| s(sh, "id")).unwrap_or("").to_string();
-            if !u.seen.insert(item.clone()) {
-                continue;
-            }
-            u.use_.items += 1;
-            if u.use_.sample.is_empty() {
-                u.use_.sample = s(sh, "text").unwrap_or("").trim().split('\n').next().unwrap_or("").chars().take(40).collect();
-            }
-            match u.places.iter_mut().find(|(p, _)| *p == place) {
-                Some((_, set)) => {
-                    set.insert(item);
+            // The text's own font, then any a part of it has.
+            let own = crate::parts::of_shape(sh);
+            let mut fonts: Vec<&str> = vec![s(sh, "font").unwrap_or("")];
+            for f in own.iter().filter_map(|p| p.look.font.as_deref()) {
+                if !fonts.iter().any(|g| font_key(g) == font_key(f)) {
+                    fonts.push(f);
                 }
-                None => u.places.push((place.clone(), HashSet::from([item]))),
+            }
+            for font in fonts {
+                let k = font_key(font);
+                if !uses.contains_key(&k) {
+                    order.push(k.clone());
+                    let name = if font.trim().is_empty() { font } else { font.trim() };
+                    uses.insert(k.clone(), Acc { use_: FontUse { font: name.to_string(), items: 0, sample: String::new(), places: Vec::new(), missing: !here(font) }, seen: HashSet::new(), places: Vec::new() });
+                }
+                let u = uses.get_mut(&k).unwrap();
+                let item = s(sh, "origin").or_else(|| s(sh, "id")).unwrap_or("").to_string();
+                if !u.seen.insert(item.clone()) {
+                    continue;
+                }
+                u.use_.items += 1;
+                if u.use_.sample.is_empty() {
+                    u.use_.sample = s(sh, "text").unwrap_or("").trim().split('\n').next().unwrap_or("").chars().take(40).collect();
+                }
+                match u.places.iter_mut().find(|(p, _)| *p == place) {
+                    Some((_, set)) => {
+                        set.insert(item);
+                    }
+                    None => u.places.push((place.clone(), HashSet::from([item]))),
+                }
             }
         }
     }
@@ -166,12 +175,19 @@ pub fn apply_font_swap(d: &mut Draft, plan: &HashMap<String, String>, targets: &
                 continue;
             }
             let font = sh.get("font").and_then(Value::as_str).unwrap_or("").to_string();
+            let mut here = false;
             if let Some(to) = plan.get(&font_key(&font)) {
                 if &font != to {
                     sh["font"] = Value::String(to.clone());
-                    changed += 1;
+                    here = true;
                 }
             }
+            for p in sh.get_mut("parts").and_then(Value::as_array_mut).into_iter().flatten() {
+                let Some(to) = p.get("font").and_then(Value::as_str).and_then(|f| plan.get(&font_key(f)).filter(|t| t.as_str() != f)) else { continue };
+                p["font"] = Value::String(to.clone());
+                here = true;
+            }
+            changed += usize::from(here);
         }
     }
     changed

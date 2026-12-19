@@ -141,6 +141,79 @@ pub fn polygon_mask(width: usize, height: usize, pts: &[(f64, f64)]) -> Mask {
 }
 
 /// The magic wand: pixels the same colour as the one at (x, y). Empty pixels all count as one colour.
+/// Every pixel you can see (any cover at all): what a click with Select picks when it picks the whole layer.
+pub fn seen_mask(pixels: &[u8], width: usize, height: usize) -> Mask {
+    let mut m = Mask::empty(width, height);
+    for p in 0..width * height {
+        m.bits[p] = (pixels[p * 4 + 3] != 0) as u8;
+    }
+    m
+}
+
+/// The piece of seen pixels the one at (x, y) belongs to, corners counting as touching (pixel-art lines run on the slant). Empty when
+/// that pixel is see-through.
+pub fn piece_mask(pixels: &[u8], width: usize, height: usize, x: i64, y: i64) -> Mask {
+    let mut m = Mask::empty(width, height);
+    if x < 0 || y < 0 || x >= width as i64 || y >= height as i64 || pixels[(y as usize * width + x as usize) * 4 + 3] == 0 {
+        return m;
+    }
+    let mut stack = vec![(x, y)];
+    while let Some((px, py)) = stack.pop() {
+        let p = py as usize * width + px as usize;
+        if m.bits[p] != 0 || pixels[p * 4 + 3] == 0 {
+            continue;
+        }
+        m.bits[p] = 1;
+        for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
+            let (nx, ny) = (px + dx, py + dy);
+            if nx >= 0 && ny >= 0 && nx < width as i64 && ny < height as i64 {
+                stack.push((nx, ny));
+            }
+        }
+    }
+    m
+}
+
+#[cfg(test)]
+mod seen_tests {
+    use super::*;
+
+    /// A 4 by 3 grid with these pixels covered.
+    fn grid(on: &[(usize, usize)]) -> Vec<u8> {
+        let mut px = vec![0u8; 4 * 3 * 4];
+        for &(x, y) in on {
+            px[(y * 4 + x) * 4 + 3] = 255;
+        }
+        px
+    }
+
+    fn picked(m: &Mask) -> Vec<(usize, usize)> {
+        (0..m.bits.len()).filter(|&p| m.bits[p] != 0).map(|p| (p % 4, p / 4)).collect()
+    }
+
+    #[test]
+    fn seen_mask_takes_every_covered_pixel() {
+        let px = grid(&[(0, 0), (3, 2)]);
+        assert_eq!(picked(&seen_mask(&px, 4, 3)), vec![(0, 0), (3, 2)]);
+    }
+
+    #[test]
+    fn piece_mask_follows_corners_and_stops_at_gaps() {
+        // (0,0) and (1,1) touch at a corner; (3,0) is on its own.
+        let px = grid(&[(0, 0), (1, 1), (3, 0)]);
+        assert_eq!(picked(&piece_mask(&px, 4, 3, 1, 1)), vec![(0, 0), (1, 1)]);
+        assert_eq!(picked(&piece_mask(&px, 4, 3, 3, 0)), vec![(3, 0)]);
+    }
+
+    #[test]
+    fn piece_mask_of_a_clear_pixel_or_off_the_grid_is_empty() {
+        let px = grid(&[(0, 0)]);
+        assert!(picked(&piece_mask(&px, 4, 3, 2, 2)).is_empty());
+        assert!(picked(&piece_mask(&px, 4, 3, -1, 0)).is_empty());
+        assert!(picked(&piece_mask(&px, 4, 3, 9, 0)).is_empty());
+    }
+}
+
 pub fn wand_mask(pixels: &[u8], width: usize, height: usize, x: i64, y: i64, tolerance: f64, contiguous: bool) -> Mask {
     let mut m = Mask::empty(width, height);
     if x < 0 || y < 0 || x >= width as i64 || y >= height as i64 {

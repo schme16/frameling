@@ -512,7 +512,7 @@ fn modal(sh: &mut Sharing, ctx: &Context, shell: &mut Shell, files: &mut Files, 
                 let target = if let Some(dir) = std::env::var_os("FRAMELING_AUTOMATION_DIR") {
                     Some(std::path::PathBuf::from(dir).join("received.frameling"))
                 } else {
-                    rfd::FileDialog::new().set_title("Save the drawing you received").set_file_name("received.frameling").add_filter("Frameling drawings", &["frameling"]).save_file()
+                    crate::app::files::picker::Picker::new().set_title("Save the drawing you received").set_file_name("received.frameling").add_filter("Frameling drawings", &["frameling"]).save_file()
                 };
                 if let Some(p) = target {
                     match std::fs::write(&p, bytes) {

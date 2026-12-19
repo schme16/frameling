@@ -215,6 +215,28 @@ pub fn build_live_scene_through(f: &CanvasFrame, live_doc: &Value, origin: (i32,
     sc
 }
 
+/// `build_live_scene_through` for a plain line that comes as its outline (`Live::Line`): the same picture, laid straight from the
+/// outline instead of through a document of one stroke. The page is always the line's clip.
+pub fn build_live_line_scene(f: &CanvasFrame, line: &crate::app::draw::live::LiveLine, origin: (i32, i32), size: (u32, u32), lens: Option<&fl_doc::symbols::Mat>) -> Scene {
+    let (m, page, to_view) = doc_to_window(f);
+    let m = lens.map_or(m, |l| m * Affine::new(*l));
+    let shift = Affine::translate((-(origin.0 as f64), -(origin.1 as f64)));
+    let scene_view = SceneView { width: size.0, height: size.1, transform: (shift * m).as_coeffs() };
+    let mut sc = Scene { width: size.0, height: size.1, ..Default::default() };
+    let page_path = polygon(&[(page.x0, page.y0), (page.x1, page.y0), (page.x1, page.y1), (page.x0, page.y1)], &(shift * to_view));
+    sc.ops.push(Op::PushLayer { clip: Some(page_path), blend: BlendMode::default(), alpha: 1.0 });
+    let (color, opacity) = (line.meta["color"].as_str().unwrap_or("#000000"), line.meta["opacity"].as_f64().unwrap_or(1.0));
+    for l in line.all() {
+        match (&l.stamps, &l.bristles) {
+            (Some(stamps), _) => sc.ops.extend(fl_render::stamp_ops(&mut stamps.borrow_mut(), color, opacity, &scene_view)),
+            (None, Some(hairs)) => sc.ops.extend(fl_render::bristle_ops(&mut hairs.borrow_mut(), opacity, &scene_view, RenderOptions::default().flatten)),
+            (None, None) => sc.ops.extend(fl_render::plain_stroke_op_grown(&l.outline, l.layout.as_ref(), &mut l.flat.borrow_mut(), color, opacity, &scene_view, RenderOptions::default().flatten)),
+        }
+    }
+    sc.ops.push(Op::PopLayer);
+    sc
+}
+
 /// The whole picture of the canvas for one frame.
 pub fn build_canvas_scene(f: &CanvasFrame) -> Scene {
     let (tw, th) = target_size(f.window, f.dpr);

@@ -4,7 +4,7 @@ Prefer it another way? **Preferences**, **General**, **Right side** offers **Rai
 
 ## What shows
 
-- **Colours** are always at the top, so your fill and stroke are in the same place whatever you pick. **Tool options** come just below.
+- **Colours** are always at the top, so colours A and B are in the same place whatever you pick. **Tool options** come just below, a bigger view of the options in the tool bar along the top of the canvas.
 - Click a clip on the timeline and its **Clip** settings lead, until you press on the canvas or pick another layer or tool. Properties follows what you picked last.
 - Select anything and **Position and size** and **Align and space out** show, with **Effects** for its layer. Select a **symbol** and its fade, colour wash and in-betweens (**Symbol and motion**) join them. What is about your pick comes straight after Colours.
 - Rather have what you picked lead, with Colours below it? Change **What leads the Properties panel** in **Preferences > Behaviour**.

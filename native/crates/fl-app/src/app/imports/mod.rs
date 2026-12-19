@@ -289,7 +289,7 @@ impl Imports {
         let (title, folder, multi) = (title.to_string(), cmd == Cmd::SequenceFolder, cmd == Cmd::SequenceFiles || cmd == Cmd::Reference);
         let filters: Vec<(String, Vec<String>)> = filters.into_iter().map(|(n, e)| (n.to_string(), e.into_iter().map(String::from).collect())).collect();
         std::thread::spawn(move || {
-            let mut d = rfd::FileDialog::new().set_title(&title);
+            let mut d = crate::app::files::picker::Picker::new().set_title(&title);
             for (n, e) in &filters {
                 d = d.add_filter(n, e);
             }
@@ -742,7 +742,10 @@ impl Imports {
                 self.say(shell, report);
             }
             Done::Palette { palette, label, report } => {
-                self.store.borrow_mut().update(&label, |d| { d.set(&[], "palette", palette.clone()); }, Default::default());
+                match fl_pixel::palette::Palette::from_json(&palette) {
+                    Some(p) => crate::app::palette::ops::switch_palette(&mut self.store.borrow_mut(), &p, &label),
+                    None => self.store.borrow_mut().update(&label, |d| { d.set(&[], "palette", palette.clone()); }, Default::default()),
+                }
                 self.say(shell, report);
             }
             Done::Picture { name, picture, into, companion } => {

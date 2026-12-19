@@ -261,7 +261,7 @@ impl Reviewer {
         let target = if let Some(dir) = std::env::var_os("FRAMELING_AUTOMATION_DIR") {
             Some(std::path::PathBuf::from(dir).join("review-picture.png"))
         } else {
-            rfd::FileDialog::new().set_title("Save this picture").set_file_name("review-picture.png").add_filter("PNG picture", &["png"]).save_file()
+            crate::app::files::picker::Picker::new().set_title("Save this picture").set_file_name("review-picture.png").add_filter("PNG picture", &["png"]).save_file()
         };
         if let Some(p) = target {
             match std::fs::write(&p, out) {
@@ -597,7 +597,7 @@ pub fn show(sh: &mut Sharing, ctx: &Context, shell: &mut Shell) {
                     egui::Frame::new().fill(pal.panel).stroke(Stroke::new(1.0, pal.line)).corner_radius(cr(m.radius)).shadow(pal.shadow_small.egui()).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
                         ui.set_width(240.0);
                         let resp = ui.add(egui::TextEdit::multiline(&mut text).desired_rows(3).hint_text("Say what you see...").desired_width(240.0));
-                        resp.request_focus();
+                        crate::app::controls::focus_when_opened(ui, &resp);
                         if resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.shift) {
                             send = true;
                         }

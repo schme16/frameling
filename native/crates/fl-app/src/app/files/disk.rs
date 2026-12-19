@@ -28,6 +28,51 @@ pub fn write_atomic(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
     result
 }
 
+static LATER: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<PathBuf, Vec<u8>>>> = std::sync::OnceLock::new();
+static WRITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn later() -> std::sync::MutexGuard<'static, std::collections::HashMap<PathBuf, Vec<u8>>> {
+    LATER.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// `write_atomic` off the frame: the disk is made to finish the write (`sync_all`), which on a busy one takes tens of milliseconds, and
+/// a frame is 16. The bytes are queued and a thread writes them; a file written again before its turn is only written once, with the
+/// newest bytes. `flush_later` waits for them (when the program ends). Tests write at once, so they can read the file back.
+pub fn write_atomic_later(file: PathBuf, bytes: Vec<u8>) {
+    use std::sync::atomic::Ordering::{AcqRel, Acquire, Release};
+    if cfg!(test) {
+        let _ = write_atomic(&file, &bytes);
+        return;
+    }
+    later().insert(file, bytes);
+    if WRITING.compare_exchange(false, true, AcqRel, Acquire).is_ok() {
+        std::thread::spawn(|| loop {
+            let batch: Vec<(PathBuf, Vec<u8>)> = later().drain().collect();
+            if batch.is_empty() {
+                WRITING.store(false, Release);
+                // Something may have been queued between taking the batch and saying so.
+                if !later().is_empty() && WRITING.compare_exchange(false, true, AcqRel, Acquire).is_ok() {
+                    continue;
+                }
+                break;
+            }
+            for (f, b) in batch {
+                let _ = write_atomic(&f, &b);
+            }
+        });
+    }
+}
+
+/// Waits (a couple of seconds at most) for what `write_atomic_later` queued to reach the disk.
+pub fn flush_later() {
+    for _ in 0..2000 {
+        if !WRITING.load(std::sync::atomic::Ordering::Acquire) && later().is_empty() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
 /// Writes text through `write_atomic`, making the folder first.
 pub fn write_text(file: &Path, text: &str) -> std::io::Result<()> {
     if let Some(dir) = file.parent() {

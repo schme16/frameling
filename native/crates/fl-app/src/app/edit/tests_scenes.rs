@@ -100,6 +100,8 @@ fn repeat_edit(a: &Value) -> RepeatEdit {
 
 #[test]
 fn the_placing_commands_make_the_same_steps_as_todays() {
+    // The recorded answers predate `axes`: turned shapes stay upright here, as they were when these were recorded.
+    fl_doc::shape_geom::remember_axes(false);
     let scenes = scenes();
     assert!(scenes.len() > 15);
     for sc in &scenes {

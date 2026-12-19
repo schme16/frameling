@@ -32,6 +32,18 @@ impl Files {
                 None => self.unsaved = Some(q),
             }
         }
+        if let Some(mut q) = self.quit_sheet.take() {
+            let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
+            match dialogs::quit_sheet(ctx, &mut cx, &mut q) {
+                None => self.quit_sheet = Some(q),
+                Some(dialogs::QuitAnswer::Cancel) => {}
+                Some(dialogs::QuitAnswer::Go(list)) => {
+                    self.quit_run = Some(list);
+                    ctx.request_repaint();
+                }
+            }
+        }
+        self.tabs_list_show(ctx, shell);
         if let Some(mut a) = self.ask.take() {
             let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
             match dialogs::ask_choice(ctx, &mut cx, &mut a, Qx { on, here: on && !sheet_open && !unsaved_open, q: &self.quill }, self.choices.current_choice(crate::app::ask::sheet::BACKDROP_CHOICE).as_deref()) {
@@ -59,7 +71,7 @@ impl Files {
                 }
             }
         }
-        let blocked = self.unsaved.is_some() || self.ask.is_some() || self.remove_template.is_some();
+        let blocked = self.unsaved.is_some() || self.quit_sheet.is_some() || self.ask.is_some() || self.remove_template.is_some();
         self.modal_closed = false;
         let mut modal = std::mem::replace(&mut self.modal, Modal::None);
         match &mut modal {

@@ -28,6 +28,7 @@ pub mod page;
 pub mod pen_page;
 pub mod perf_page;
 mod tablet_section;
+mod wheel_section;
 pub mod pages;
 pub mod plugins_link;
 pub mod plugins_page;

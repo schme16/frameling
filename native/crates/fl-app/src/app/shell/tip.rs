@@ -121,11 +121,27 @@ fn with_state<R>(ctx: &Context, f: impl FnOnce(&mut TipState) -> R) -> R {
 /// Says what the pointer is over, so the tip for it shows once the pointer has stayed a moment. Nothing shows while a button is down
 /// (a press or a drag has begun). `resp` is the thing the tip is about.
 pub fn tip(resp: &Response, title: &str, desc: Option<&str>, keys: &[String]) -> Response {
-    if resp.hovered() && !resp.ctx.input(|i| i.pointer.any_down()) {
+    if resp.hovered() && !resp.ctx.input(|i| i.pointer.any_down()) && !menu_open(&resp.ctx) {
         let seen = (resp.id, resp.rect, TipContent { title: title.to_string(), desc: desc.map(str::to_string), keys: keys.to_vec() });
         with_state(&resp.ctx, |s| s.seen = Some(seen));
     }
     resp.clone()
+}
+
+fn menu_id() -> Id {
+    Id::NULL.with("menu-open-at")
+}
+
+/// A menu is showing this frame: tips keep out of its way (a tip over its first rows hides what you came to pick).
+pub fn menu_shown(ctx: &Context) {
+    let n = ctx.cumulative_pass_nr();
+    ctx.data_mut(|d| d.insert_temp(menu_id(), n));
+}
+
+/// Was a menu showing this frame or the last?
+pub fn menu_open(ctx: &Context) -> bool {
+    let n = ctx.cumulative_pass_nr();
+    ctx.data(|d| d.get_temp::<u64>(menu_id())).is_some_and(|at| at + 1 >= n)
 }
 
 /// The same, as a call on the response: `ui.interact(..).tip("Back one frame")`.

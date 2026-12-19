@@ -6,6 +6,8 @@ pub fn release_memory() {
     unsafe { libmimalloc_sys::mi_collect(true) };
 }
 
+#[cfg(test)]
+mod bless;
 pub mod about;
 pub mod more6;
 pub mod boards;
@@ -62,9 +64,11 @@ pub mod stream;
 pub mod tablet;
 pub mod status;
 pub mod tiles;
+pub mod wheel;
 pub mod timelapse;
 pub mod timers;
 // Parts of the timeline ported ahead for phase 5 (editing) are tested against goldens but not called yet.
 #[allow(dead_code)]
+pub mod tabs;
 pub mod timeline;
 pub mod tool_options;

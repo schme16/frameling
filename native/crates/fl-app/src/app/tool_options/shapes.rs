@@ -1,7 +1,7 @@
 //! The options of the shape tools (`src/tools/options/ShapeOptions.tsx`, `PolyStarOptions.tsx`, `LineStyleOptions.tsx`), the paint bucket
 //! (`src/tools/fill-options.ts`) and the eyedropper (`EyedropperOptions.tsx`), reading and writing the fields today's do: the tool settings
 //! (`shapeStroke`, `cornerRadius`, `polygonSides`, `starPoints`, `starInner`, `lineDash`, `lineWidth`, `arrowStart`, `arrowEnd`,
-//! `pickActiveLayerOnly`) and the bucket's options. The fill and outline boxes and the kinds of paint are in the Colours panel here, where
+//! `pickActiveLayerOnly`) and the bucket's options. Colours A and B (the inside and the outline) and the kinds of paint are in the Colours panel here, where
 //! today's repeat them in each tool's options. Dashes, arrows and width also restyle the picked shapes (today's
 //! `styleSelected`, `draw/restyle.rs`). Left for later: the plane a shape lies on (perspective guides) and mirror drawing.
 
@@ -53,10 +53,8 @@ impl super::ToolOptionsPanel {
 
     /// Rectangle, ellipse, line, polygon and star.
     pub(super) fn shapes(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, w: f64, h: f64, tool: &str) {
-        let (stroke_on, _) = {
-            let st = cx.store.borrow();
-            (st.ui().stroke_on, ())
-        };
+        // The outline is colour B, so its options show when B is on.
+        let stroke_on = fl_doc::colour::colour_b(cx.store.borrow().ui()).is_some();
         let is_line = tool == "line" || tool == "pen";
         let (settings, range) = (self.state.borrow().settings.clone(), t::brush_range(w, h, 1.0));
         self.merge_switch(ui, cx, s);
@@ -107,7 +105,7 @@ impl super::ToolOptionsPanel {
             self.plane_options(ui, cx, s);
         }
         self.mirror_options(ui, s, w, h);
-        controls::tip(ui, s, "The fill and outline colours are in the Colours panel.");
+        controls::tip(ui, s, "A fills the shape and B outlines it. Both are in the Colours panel.");
         ui.add_space(4.0);
         controls::tip(
             ui,

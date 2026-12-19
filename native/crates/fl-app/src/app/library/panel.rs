@@ -240,9 +240,9 @@ fn row(ui: &mut Ui, cx: &mut PanelCx<'_>, sk: Skin, r: &Row, tex: Option<&Textur
             let te = egui::TextEdit::singleline(text).id(Id::unique(("lib-name", &r.id))).font(font(sk.look, 600, m.fs)).text_color(sk.pal.text).desired_width(text_w);
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(name_r));
             let resp = child.add(te);
-            resp.request_focus();
+            crate::app::controls::focus_when_opened(&child, &resp);
             let (enter, esc) = ui.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape)));
-            if esc {
+            if esc || (!enter && resp.lost_focus() && !crate::app::controls::away_keeps()) {
                 *renaming = None;
             } else if enter || resp.lost_focus() {
                 acts.push(Act::Rename(r.id.clone(), text.clone()));

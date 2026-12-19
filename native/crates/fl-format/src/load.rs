@@ -11,6 +11,7 @@ pub mod img;
 pub mod js;
 pub mod read;
 mod shapes;
+pub use shapes::MAX_FOLDER_DEPTH;
 pub mod variations;
 
 use serde_json::Value;

@@ -216,6 +216,16 @@ fn plain_letter(c: char) -> Option<&'static str> {
 
 /// Lowercase, hyphenated: for paths inside game projects, where spaces and capitals only cause trouble.
 pub fn slug(name: &str, fallback: &str) -> String {
+    game_safe(name, fallback, false)
+}
+
+/// What a sprite sheet is called after its drawing: like `slug`, but an underscore is no trouble, so `ss_meals` stays `ss_meals`. (Sprites
+/// inside a sheet keep `slug`, so a game that already loads `hero-run-0.tres` still finds it.)
+pub fn sheet_name(name: &str, fallback: &str) -> String {
+    game_safe(name, fallback, true)
+}
+
+fn game_safe(name: &str, fallback: &str, underscores: bool) -> String {
     let mut plain = String::new();
     for c in name.to_lowercase().chars() {
         match plain_letter(c) {
@@ -227,16 +237,43 @@ pub fn slug(name: &str, fallback: &str) -> String {
     let mut gap = false;
     for c in plain.chars() {
         if c.is_ascii_alphanumeric() {
-            if gap && !out.is_empty() {
+            if gap && !out.is_empty() && !out.ends_with('_') {
                 out.push('-');
             }
             gap = false;
             out.push(c);
+        } else if underscores && c == '_' && !gap && !out.is_empty() {
+            out.push('_');
         } else {
             gap = true;
         }
     }
     if out.is_empty() { fallback.to_string() } else { out }
+}
+
+/// The name typed for the export, safe for a file and without the ending it gets anyway, or None when the drawing's own name is used.
+pub fn typed_name(st: &ExportSettings) -> Option<String> {
+    let mut name = file_safe(st.name.as_deref()?, "");
+    let extra: &[&str] = match st.format.as_str() {
+        "jpeg" => &["jpeg"],
+        "lottie" => &["json", "lottie"],
+        "sheet" => &["png"],
+        _ => &[],
+    };
+    let ending = std::iter::once(extension_of(st)).chain(extra.iter().copied()).find(|e| {
+        let at = name.len().checked_sub(e.len() + 1);
+        at.is_some_and(|i| name.is_char_boundary(i) && name[i..].starts_with('.') && name[i + 1..].eq_ignore_ascii_case(e))
+    });
+    if let Some(e) = ending {
+        name.truncate(name.len() - e.len() - 1);
+    }
+    let name = name.trim_end().to_string();
+    (!name.is_empty()).then_some(name)
+}
+
+/// What the export goes by: the name typed for it, else the drawing's.
+pub fn out_name(doc: &Value, st: &ExportSettings) -> String {
+    typed_name(st).unwrap_or_else(|| file_safe(doc_name(doc), "Untitled"))
 }
 
 /// Pictures to look at keep the direction but hold each frame once, however often the clip repeats; the rest bake the whole run.
@@ -311,6 +348,10 @@ pub fn plan_export(doc: &Value, st: &ExportSettings, current_frame: usize) -> Pl
             name += &format!("-frames-{}-{}", range.start + 1, range.end + 1);
         }
     }
+    // A name typed by hand is used just as it was typed.
+    if let Some(typed) = typed_name(st) {
+        name = typed;
+    }
     let problem = if !(st.scale > 0.0) {
         Some("Pick a size first.".to_string())
     } else if width > MAX_SIDE || height > MAX_SIDE {
@@ -361,6 +402,28 @@ mod tests {
 
     fn doc() -> Value {
         json!({"name": "My: hero?", "width": 100, "height": 60, "length": 10, "fps": 12, "background": null, "layers": [], "clips": [{"id": "c1", "name": "Run", "start": 2, "end": 5, "loop": false, "direction": "pingpong", "repeat": 2}]})
+    }
+
+    #[test]
+    fn a_game_name_is_lower_case_with_dashes_and_keeps_its_underscores() {
+        for (name, want) in [("ss_meals", "ss_meals"), ("My Hero!", "my-hero"), ("walk_ cycle", "walk_cycle"), ("a _ b", "a-b"), ("___", "x"), ("Café_01", "cafe_01")] {
+            assert_eq!(sheet_name(name, "x"), want, "{name}");
+        }
+        assert_eq!(slug("run_0", "x"), "run-0");
+    }
+
+    #[test]
+    fn a_typed_name_is_used_just_as_typed_and_the_drawings_own_until_then() {
+        let mut st = ExportSettings { format: "gif".into(), range: RangeKind::Clip, clip_id: Some("c1".into()), ..Default::default() };
+        assert_eq!(plan_export(&doc(), &st, 0).name, "My hero-Run");
+        for (typed, want) in [("Walk cycle", "Walk cycle"), (" final.GIF ", "final"), ("v1.2", "v1.2"), ("a/b:c", "abc"), ("  ", "My hero-Run"), (".gif", "gif"), ("\u{e9}t\u{e9}", "\u{e9}t\u{e9}")] {
+            st.name = Some(typed.into());
+            assert_eq!(plan_export(&doc(), &st, 0).name, want, "{typed:?}");
+        }
+        st.name = Some("shot.jpeg".into());
+        st.format = "jpeg".into();
+        assert_eq!(plan_export(&doc(), &st, 3).name, "shot", "no frame number after a typed name");
+        assert_eq!(out_name(&doc(), &ExportSettings::default()), "My hero");
     }
 
     #[test]

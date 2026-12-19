@@ -99,6 +99,54 @@
   "hasChecked": true
  },
  {
+  "id": "select.handles",
+  "label": "Transform handles on the Select tool",
+  "category": "Select",
+  "description": "Show the Transform handles round what the Select tool has picked, so you can move, stretch, squash, slant and turn it without changing tools. Turn it off and Select keeps its own corner and round handles.",
+  "help": "select-handles",
+  "keywords": [
+   "select",
+   "transform",
+   "handles",
+   "resize",
+   "rotate",
+   "turn",
+   "skew",
+   "slant",
+   "squash",
+   "stretch",
+   "scale",
+   "pivot",
+   "bounding box"
+  ],
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": true
+ },
+ {
+  "id": "select.autoLayer",
+  "label": "Select picks what you can see, on any layer",
+  "category": "Select",
+  "description": "A click with the Select tool picks the topmost thing under the pointer, whichever layer it is on, and the layer list moves to that layer. Hidden layers are skipped. Turn it off to pick only from the layer you are on.",
+  "help": "select-auto-layer",
+  "keywords": [
+   "select",
+   "pick",
+   "layer",
+   "any layer",
+   "auto select",
+   "auto layer",
+   "topmost",
+   "click",
+   "locked",
+   "hidden",
+   "active layer"
+  ],
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": true
+ },
+ {
   "id": "draw.toggleMerge",
   "label": "Merge shapes on this layer",
   "category": "Draw",
@@ -2489,39 +2537,19 @@
   "hasChecked": true
  },
  {
-  "id": "layers.draw.pixel",
-  "label": "Draw pixels (Pixels)",
-  "category": "Layers",
-  "description": "The same as pressing Pixels on the tool rail. Your next stroke is pixels: it goes on a pixel layer next to this one, made for you if there is not one yet. You stay where you are until you draw.",
-  "help": "draw-anywhere",
-  "keywords": [
-   "draw anywhere",
-   "switch",
-   "toggle",
-   "pair",
-   "sibling",
-   "other half",
-   "pixels",
-   "vectors",
-   "drawing mode",
-   "layer kind",
-   "pixel"
-  ],
-  "hasEnabled": false,
-  "hasReason": false,
-  "hasChecked": true
- },
- {
   "id": "layers.go.pixel",
   "label": "Go to a pixel layer",
   "category": "Layers",
-  "description": "Picks the top pixel layer, which is where the Shade, Dither and Spray tools work, or offers to make one.",
+  "description": "Picks this layer's pixel half, else the top pixel layer, which is where the Shade, Dither and Spray tools work, or offers to make one.",
   "help": "drawing-mode",
   "keywords": [
    "layer",
    "pick",
    "tools missing",
    "tools gone",
+   "draw pixels",
+   "switch",
+   "toggle",
    "drawing mode",
    "layer kind",
    "pixels",
@@ -2531,41 +2559,21 @@
   "hasEnabled": false,
   "hasReason": false,
   "hasChecked": false
- },
- {
-  "id": "layers.draw.vector",
-  "label": "Draw vectors (Vectors)",
-  "category": "Layers",
-  "description": "The same as pressing Vectors on the tool rail. Your next stroke is vectors: it goes on a vector layer next to this one, made for you if there is not one yet. You stay where you are until you draw.",
-  "help": "draw-anywhere",
-  "keywords": [
-   "draw anywhere",
-   "switch",
-   "toggle",
-   "pair",
-   "sibling",
-   "other half",
-   "pixels",
-   "vectors",
-   "drawing mode",
-   "layer kind",
-   "vector"
-  ],
-  "hasEnabled": false,
-  "hasReason": false,
-  "hasChecked": true
  },
  {
   "id": "layers.go.vector",
   "label": "Go to a vector layer",
   "category": "Layers",
-  "description": "Picks the top vector layer, which is where the Text, Gradient and curve tools work, or offers to make one.",
+  "description": "Picks this layer's vector half, else the top vector layer, which is where the Edit points and Shape builder tools work, or offers to make one.",
   "help": "drawing-mode",
   "keywords": [
    "layer",
    "pick",
    "tools missing",
    "tools gone",
+   "draw vectors",
+   "switch",
+   "toggle",
    "drawing mode",
    "layer kind",
    "pixels",
@@ -2577,22 +2585,22 @@
   "hasChecked": false
  },
  {
-  "id": "layers.draw.swap",
-  "label": "Swap Pixels and Vectors",
+  "id": "layers.go.other",
+  "label": "Go to the other kind of layer (pixels or vectors)",
   "category": "Layers",
   "keys": [
    "Mod+Alt+X"
   ],
-  "description": "Flips the switch on the tool rail to the other side: if your next stroke is vectors it becomes pixels, and the other way round. You stay where you are until you draw.",
-  "help": "draw-anywhere",
+  "description": "From a vector layer to pixels, or from a pixel layer to vectors: the other half of this layer if it has one, else the top layer of that kind. The tools change with the layer. With no layer of that kind, offers to make one.",
+  "help": "drawing-mode",
   "keywords": [
-   "draw anywhere",
+   "swap",
    "switch",
    "toggle",
    "flip",
    "pixels",
    "vectors",
-   "other kind",
+   "other half",
    "drawing mode"
   ],
   "hasEnabled": false,
@@ -2899,7 +2907,7 @@
   "id": "colors.matchColours",
   "label": "Make picked colours match the first",
   "category": "Colours",
-  "description": "Give every picked shape the fill or outline colour of the first picked shape, for the box in front.",
+  "description": "Give every picked shape the fill (colour A) or outline (colour B) of the first picked shape, for the box in front.",
   "help": "fill-and-stroke",
   "keywords": [
    "colour",
@@ -2918,20 +2926,24 @@
  },
  {
   "id": "colors.toggleWell",
-  "label": "Switch between fill and stroke colour",
+  "label": "Switch between colour A and colour B to edit",
   "category": "Colours",
   "keys": [
-   "X"
+   "Shift+X"
   ],
   "description": "Bring the other colour box to the front, so the picker and swatches change it.",
   "help": "fill-and-stroke",
   "keywords": [
+   "colour a",
+   "colour b",
    "fill",
    "stroke",
    "outline",
    "colour",
    "color",
-   "well"
+   "well",
+   "main colour",
+   "second colour"
   ],
   "hasEnabled": false,
   "hasReason": false,
@@ -2939,18 +2951,25 @@
  },
  {
   "id": "colors.swap",
-  "label": "Swap fill and stroke colours",
+  "label": "Swap colours A and B",
   "category": "Colours",
   "keys": [
-   "Shift+X"
+   "X"
   ],
-  "description": "The fill colour becomes the stroke colour, and the other way round.",
+  "description": "Colour A becomes colour B, and the other way round. The brush paints with A, so this flips what you draw with.",
   "help": "fill-and-stroke",
   "keywords": [
    "swap",
    "exchange",
+   "flip",
+   "colour a",
+   "colour b",
    "fill",
-   "stroke"
+   "stroke",
+   "main colour",
+   "second colour",
+   "foreground",
+   "background"
   ],
   "hasEnabled": false,
   "hasReason": false,
@@ -2958,12 +2977,12 @@
  },
  {
   "id": "colors.reset",
-  "label": "Default colours (theme fill, black stroke)",
+  "label": "Default colours (dark A, theme highlight B)",
   "category": "Colours",
   "keys": [
    "Shift+D"
   ],
-  "description": "Go back to the theme's fill colour and a black stroke.",
+  "description": "Go back to a dark colour A and the theme's highlight colour for B.",
   "help": "fill-and-stroke",
   "keywords": [
    "default",
@@ -2984,7 +3003,7 @@
   "keys": [
    "/"
   ],
-  "description": "Shapes get no fill, or no outline, depending on which box is in front.",
+  "description": "Colour A of none means shapes get no fill. Colour B of none means they get no outline.",
   "help": "fill-and-stroke",
   "keywords": [
    "none",
@@ -4727,7 +4746,7 @@
   "keys": [
    "Shift+B"
   ],
-  "description": "Switch to the dither brush: paints a pattern of the stroke and fill colours.",
+  "description": "Switch to the dither brush: paints a pattern of colours A and B.",
   "help": "tool-dither",
   "keywords": [
    "tool",
@@ -4903,6 +4922,29 @@
   "description": "Make a copy of the selection, just beside it.",
   "help": "duplicate-delete",
   "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "edit.copyToDrawing",
+  "label": "Copy selection to another drawing...",
+  "category": "Edit",
+  "description": "Put a copy of what you selected into another drawing you have open, on the drawing you're on there.",
+  "help": "send-to-drawing",
+  "keywords": [
+   "another drawing",
+   "other drawing",
+   "other file",
+   "copy to file",
+   "send to drawing",
+   "between drawings",
+   "tab",
+   "transfer",
+   "drag to tab",
+   "copy shapes",
+   "copy objects"
+  ],
+  "hasEnabled": false,
   "hasReason": false,
   "hasChecked": false
  },
@@ -5278,7 +5320,7 @@
   "id": "settings.forgetDrawing",
   "label": "Put the brush, colours, onion skin and looping back to the start",
   "category": "Draw",
-  "description": "Forgets what Frameling remembered about your brush, stroke and fill colours, loop playback and onion skin, and goes back to the starting values.",
+  "description": "Forgets what Frameling remembered about your brush, colours A and B, loop playback and onion skin, and goes back to the starting values.",
   "help": "remembered-settings",
   "keywords": [
    "reset",
@@ -5381,7 +5423,7 @@
   "id": "pixel.outline",
   "label": "Add outline (outside)",
   "category": "Pixel",
-  "description": "Draws a one pixel outline round everything on this frame, in the stroke colour.",
+  "description": "Draws a one pixel outline round everything on this frame, in colour A.",
   "help": "pixel-outline",
   "keywords": [
    "outline",
@@ -5398,7 +5440,7 @@
   "id": "pixel.outlineInside",
   "label": "Add outline (inside the edge)",
   "category": "Pixel",
-  "description": "Repaints the outer edge pixels of the drawing in the stroke colour, so it keeps its size.",
+  "description": "Repaints the outer edge pixels of the drawing in colour A, so it keeps its size.",
   "help": "pixel-outline",
   "keywords": [
    "outline",
@@ -5548,10 +5590,10 @@
  },
  {
   "id": "pixel.swapPaintBack",
-  "label": "Swap Paint and Back colours",
+  "label": "Swap colours A and B (pixel art)",
   "category": "Pixel",
-  "description": "Paint and Back trade places. In the Pixel workspace X does this too, and a right-click paints with Back.",
-  "help": "pixel-wells",
+  "description": "A and B trade places, the same as X. In pixel art a right-click paints with colour B.",
+  "help": "fill-and-stroke",
   "keywords": [
    "paint",
    "back",
@@ -5560,7 +5602,13 @@
    "swap",
    "colours",
    "wells",
-   "x"
+   "x",
+   "secondary colour",
+   "secondary color",
+   "second colour",
+   "primary colour",
+   "right-click",
+   "right click"
   ],
   "hasEnabled": true,
   "hasReason": false,
@@ -5991,6 +6039,26 @@
    "tilt"
   ],
   "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "palette.recent",
+  "label": "Switch to a recent palette...",
+  "category": "Pixel",
+  "description": "Swap back to a palette you used lately, from a list with each one's colours.",
+  "help": "palette",
+  "keywords": [
+   "palette",
+   "recent",
+   "last",
+   "previous",
+   "swap",
+   "switch",
+   "history",
+   "colours"
+  ],
+  "hasEnabled": false,
   "hasReason": false,
   "hasChecked": false
  },
@@ -7697,6 +7765,57 @@
   "hasChecked": false
  },
  {
+  "id": "view.toolWheel",
+  "label": "Tool wheel",
+  "category": "View",
+  "keys": [
+   "`"
+  ],
+  "description": "A ring of twelve places round your pointer: tools, swap colours, bigger, smaller, undo and redo. Hold the key and flick toward one, or tap it and click one.",
+  "help": "tool-wheel",
+  "keywords": [
+   "ring",
+   "radial",
+   "pie menu",
+   "quick menu",
+   "flick",
+   "switch tool",
+   "pen button",
+   "barrel",
+   "backtick"
+  ],
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "view.colourWheel",
+  "label": "Colour wheel",
+  "category": "View",
+  "keys": [
+   "Shift+`"
+  ],
+  "description": "A ring of your colours round your pointer: the ones you used lately, then your drawing's own. Hold the keys and flick toward one, or tap them and click one.",
+  "help": "colour-wheel",
+  "keywords": [
+   "ring",
+   "radial",
+   "pie menu",
+   "quick menu",
+   "flick",
+   "swatches",
+   "recent colours",
+   "palette",
+   "pick a colour",
+   "pen button",
+   "barrel",
+   "backtick"
+  ],
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
   "id": "pen.eraserEnd",
   "label": "Pen eraser end erases",
   "category": "Tools",
@@ -7729,6 +7848,84 @@
    "pull string"
   ],
   "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": true
+ },
+ {
+  "id": "pencil.tip",
+  "label": "Pencil tip: next shape (round, square, chisel)",
+  "category": "Tools",
+  "description": "Change the shape of the pencil's point to the next one. On a pixel layer it flips between square and round.",
+  "help": "tool-pencil",
+  "keywords": [
+   "tip",
+   "nib",
+   "point",
+   "shape",
+   "square",
+   "round",
+   "chisel",
+   "pencil",
+   "brush shape"
+  ],
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "pencil.tipRound",
+  "label": "Pencil tip: round",
+  "category": "Tools",
+  "description": "The usual pencil point: a round line.",
+  "help": "tool-pencil",
+  "keywords": [
+   "tip",
+   "nib",
+   "point",
+   "shape",
+   "round",
+   "pencil"
+  ],
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": true
+ },
+ {
+  "id": "pencil.tipSquare",
+  "label": "Pencil tip: square",
+  "category": "Tools",
+  "description": "A square pencil point: square ends and corners on a vector layer, a full block of pixels on a pixel layer.",
+  "help": "tool-pencil",
+  "keywords": [
+   "tip",
+   "nib",
+   "point",
+   "shape",
+   "square",
+   "block",
+   "pencil"
+  ],
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": true
+ },
+ {
+  "id": "pencil.tipChisel",
+  "label": "Pencil tip: chisel (vector layers)",
+  "category": "Tools",
+  "description": "A flat chisel point held at an angle, thick one way and thin the other, like calligraphy. For vector layers.",
+  "help": "tool-pencil",
+  "keywords": [
+   "tip",
+   "nib",
+   "point",
+   "shape",
+   "chisel",
+   "flat",
+   "calligraphy",
+   "pencil"
+  ],
+  "hasEnabled": false,
   "hasReason": false,
   "hasChecked": true
  },
@@ -8219,7 +8416,7 @@
   "keys": [
    "="
   ],
-  "description": "Show this drawing for one more frame. Everything after it moves along. Every layer or just this one, as you chose; hold Alt for the other.",
+  "description": "Show this drawing for one more frame. Everything after it moves along. With several drawings picked, each one gets a frame. Otherwise every layer or just this one, as you chose; hold Alt for the other.",
   "help": "timeline-frames",
   "keywords": [
    "insert",
@@ -8250,7 +8447,7 @@
   "keys": [
    "-"
   ],
-  "description": "Take one frame out. Everything after it moves back. Every layer or just this one, as you chose; hold Alt for the other.",
+  "description": "Take one frame out. Everything after it moves back. With several drawings picked, each one loses a frame. Otherwise every layer or just this one, as you chose; hold Alt for the other.",
   "help": "timeline-frames",
   "keywords": [
    "delete frame",
@@ -8433,12 +8630,153 @@
   "hasChecked": false
  },
  {
+  "id": "layers.mergeDown",
+  "label": "Merge down",
+  "category": "Layers",
+  "description": "Merge the layer you're drawing on into the one below it, frame by frame. With several layers picked, it merges those instead.",
+  "help": "layers-merge",
+  "keys": [
+   "Mod+Alt+M"
+  ],
+  "keywords": [
+   "merge",
+   "flatten",
+   "combine",
+   "join layers"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "layers.merge",
+  "label": "Merge picked layers",
+  "category": "Layers",
+  "description": "Merge every layer you've picked (Ctrl or Shift and a click in the layer list) into one, frame by frame.",
+  "help": "layers-merge",
+  "keywords": [
+   "merge",
+   "merge layers",
+   "flatten",
+   "combine"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "layers.pickAll",
+  "label": "Pick every layer",
+  "category": "Layers",
+  "description": "Pick all the layers at once, so hiding, locking, moving, duplicating, deleting or merging does them all.",
+  "help": "layers-pick-several",
+  "keys": [
+   "Mod+Alt+Shift+A"
+  ],
+  "keywords": [
+   "select all layers",
+   "pick layers",
+   "several layers",
+   "multiple layers"
+  ],
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
   "id": "layers.duplicate",
   "label": "Duplicate layer",
   "category": "Layers",
   "description": "Make a copy of this layer with all its drawings.",
   "help": "timeline-layers",
   "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "layers.copyToArtboard",
+  "label": "Copy layer to artboard...",
+  "category": "Layers",
+  "description": "Put a copy of this layer, with its drawings, on top of another artboard's layers.",
+  "help": "layer-to-artboard",
+  "keywords": [
+   "artboard",
+   "another artboard",
+   "send layer",
+   "copy layer",
+   "move layer",
+   "other board",
+   "shot",
+   "sprite",
+   "between artboards",
+   "transfer",
+   "duplicate"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "layers.moveToArtboard",
+  "label": "Move layer to artboard...",
+  "category": "Layers",
+  "description": "Take this layer off this artboard and put it on top of another one's layers.",
+  "help": "layer-to-artboard",
+  "keywords": [
+   "artboard",
+   "another artboard",
+   "send layer",
+   "copy layer",
+   "move layer",
+   "other board",
+   "shot",
+   "sprite",
+   "between artboards",
+   "transfer",
+   "cut"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "layers.copyToDrawing",
+  "label": "Copy layer to another drawing...",
+  "category": "Layers",
+  "description": "Put a copy of the picked layers, with their drawings, into another drawing you have open. You can also drag a layer onto that drawing's tab.",
+  "help": "send-to-drawing",
+  "keywords": [
+   "another drawing",
+   "other drawing",
+   "other file",
+   "copy to file",
+   "send to drawing",
+   "between drawings",
+   "tab",
+   "transfer",
+   "drag to tab",
+   "copy layer"
+  ],
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "layers.exportPicked",
+  "label": "Export picked layers...",
+  "category": "Layers",
+  "description": "Opens the Export window with just the layers you've picked: together as one picture or animation, or each as its own file.",
+  "help": "export-items",
+  "keywords": [
+   "export layer",
+   "selected layers",
+   "export selection",
+   "only these layers",
+   "save layer",
+   "png",
+   "layer"
+  ],
+  "hasEnabled": true,
   "hasReason": false,
   "hasChecked": false
  },
@@ -9056,6 +9394,27 @@
   "hasChecked": false
  },
  {
+  "id": "layers.settings",
+  "label": "Layer settings...",
+  "category": "Layers",
+  "description": "Open a window for this layer: its name, how see-through it is, how it blends, and its effects with their settings. Double-click a layer to open it too.",
+  "help": "layer-settings",
+  "keywords": [
+   "layer effects",
+   "layer style",
+   "layer properties",
+   "effects",
+   "opacity",
+   "blend",
+   "glow",
+   "shadow",
+   "outline"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
   "id": "layers.clipToBelow",
   "label": "Clip to the layer below",
   "category": "Effects",
@@ -9246,12 +9605,28 @@
   "id": "layers.folderIntoFolder",
   "label": "Put this folder in the folder next to it",
   "category": "Effects",
-  "description": "Makes the active layer's folder a folder inside the one just above it (or below). The folders can go up to 8 levels deep.",
+  "description": "Makes the active layer's folder a folder inside the one just above it (or below). Folders can go as deep as you like.",
   "help": "layer-folders",
   "keywords": [
    "nest folder",
    "folder in folder",
    "subfolder"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "layers.wrapFolder",
+  "label": "Put this folder in a new folder",
+  "category": "Effects",
+  "description": "Makes a new folder round the active layer's folder, so you can put more beside it. Folders can go as deep as you like.",
+  "help": "layer-folders",
+  "keywords": [
+   "subfolder",
+   "nest",
+   "parent folder",
+   "group"
   ],
   "hasEnabled": true,
   "hasReason": false,
@@ -10904,6 +11279,102 @@
   "hasChecked": false
  },
  {
+  "id": "artboards.newFolder",
+  "label": "Put artboard in a new folder",
+  "category": "Artboards",
+  "description": "Makes a folder in the Artboards panel with this artboard in it. Drag more artboards in. On an artboard already in a folder, it makes a folder inside that one.",
+  "help": "artboard-folders",
+  "keywords": [
+   "group",
+   "folder",
+   "artboard folder",
+   "tidy",
+   "organise"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "artboards.intoFolder",
+  "label": "Put artboard in the folder next to it",
+  "category": "Artboards",
+  "description": "Moves the artboard into the folder just above it in the list (or just below, if there is none above).",
+  "help": "artboard-folders",
+  "keywords": [
+   "group",
+   "folder"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "artboards.outOfFolder",
+  "label": "Take artboard out of its folder",
+  "category": "Artboards",
+  "description": "Moves the artboard to just above the folder it is in.",
+  "help": "artboard-folders",
+  "keywords": [
+   "ungroup",
+   "folder"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "artboards.wrapFolder",
+  "label": "Put this artboard folder in a new folder",
+  "category": "Artboards",
+  "description": "Makes a new folder round the open artboard's folder, so you can put more beside it.",
+  "help": "artboard-folders",
+  "keywords": [
+   "subfolder",
+   "nest",
+   "parent folder"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "artboards.ungroupFolder",
+  "label": "Take artboards out of this folder",
+  "category": "Artboards",
+  "description": "Removes the folder the open artboard is in. Its artboards stay where they are.",
+  "help": "artboard-folders",
+  "keywords": [
+   "ungroup",
+   "remove folder"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "artboards.copyToDrawing",
+  "label": "Copy artboard to another drawing...",
+  "category": "Artboards",
+  "description": "Put a copy of this artboard, with everything on it, into another drawing you have open.",
+  "help": "send-to-drawing",
+  "keywords": [
+   "another drawing",
+   "other drawing",
+   "other file",
+   "copy to file",
+   "send to drawing",
+   "between drawings",
+   "tab",
+   "transfer",
+   "drag to tab",
+   "copy artboard"
+  ],
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
   "id": "artboards.delete",
   "label": "Delete artboard",
   "category": "Artboards",
@@ -11258,7 +11729,7 @@
   "keys": [
    "Mod+W"
   ],
-  "description": "Put this drawing away and go back to the start screen. It asks about anything unsaved first.",
+  "description": "Close this drawing's tab. It asks about anything unsaved first. Close the last one and you are back at the start screen.",
   "help": "saving-and-opening",
   "keywords": [
    "put away",
@@ -11266,9 +11737,76 @@
    "start screen",
    "welcome",
    "back to start",
-   "shut"
+   "shut",
+   "tab",
+   "close tab"
   ],
   "global": true,
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "tabs.next",
+  "label": "Next drawing",
+  "category": "File",
+  "keys": [
+   "Mod+Tab"
+  ],
+  "description": "Go to the next open drawing in the row of tabs. After the last one it goes round to the first.",
+  "help": "tabs",
+  "keywords": [
+   "tab",
+   "switch",
+   "next tab",
+   "drawings",
+   "window",
+   "page",
+   "ctrl tab"
+  ],
+  "global": true,
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "tabs.prev",
+  "label": "Previous drawing",
+  "category": "File",
+  "keys": [
+   "Mod+Shift+Tab"
+  ],
+  "description": "Go back to the open drawing before this one. From the first it goes round to the last.",
+  "help": "tabs",
+  "keywords": [
+   "tab",
+   "switch",
+   "previous tab",
+   "back",
+   "drawings",
+   "window",
+   "page"
+  ],
+  "global": true,
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "tabs.list",
+  "label": "Open drawings...",
+  "category": "File",
+  "description": "See every drawing that is open in a list, and jump to one.",
+  "help": "tabs",
+  "keywords": [
+   "tabs",
+   "switch",
+   "drawings",
+   "windows",
+   "pick a tab",
+   "list of tabs",
+   "overflow"
+  ],
   "hasEnabled": false,
   "hasReason": false,
   "hasChecked": false
@@ -11880,6 +12418,28 @@
    "batch",
    "every format",
    "again"
+  ],
+  "global": true,
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "file.exportLayers",
+  "label": "Export layers...",
+  "category": "File",
+  "description": "Exports each layer as its own file, or every layer as a sprite on one sheet. Tick the layers you want and give the files a name.",
+  "help": "export-items",
+  "keywords": [
+   "layer",
+   "separate layers",
+   "each layer",
+   "split layers",
+   "parts",
+   "cutout",
+   "batch export",
+   "png",
+   "zip"
   ],
   "global": true,
   "hasEnabled": false,
@@ -14501,7 +15061,7 @@
   "id": "text.pixelType",
   "label": "Type pixel text",
   "category": "Pixel",
-  "description": "Picks the Text tool for a pixel layer: click, type, and the words land on the pixel grid in a pixel font, in the Paint colour, with no smoothing.",
+  "description": "Picks the Text tool for a pixel layer: click, type, and the words land on the pixel grid in a pixel font, in colour A, with no smoothing.",
   "help": "pixel-text",
   "keywords": [
    "pixel text",
@@ -14557,7 +15117,7 @@
   "id": "text.pixelBold",
   "label": "Pixel text: bold",
   "category": "Pixel",
-  "description": "Turns bold on or off for new pixel text: every pixel gets one more beside it.",
+  "description": "Turns bold on or off for new pixel text: in a built-in pixel font every pixel gets one more beside it, any other font uses its bold.",
   "help": "pixel-text",
   "keywords": [
    "pixel text",
@@ -14573,7 +15133,7 @@
   "id": "text.pixelBigger",
   "label": "Pixel text: bigger",
   "category": "Pixel",
-  "description": "Makes new pixel text one whole step bigger (each font pixel becomes a bigger block).",
+  "description": "Makes new pixel text one step bigger: a built-in pixel font's pixels become bigger blocks, any other font grows a pixel or more.",
   "help": "pixel-text",
   "keywords": [
    "pixel text",
@@ -14591,13 +15151,33 @@
   "id": "text.pixelSmaller",
   "label": "Pixel text: smaller",
   "category": "Pixel",
-  "description": "Makes new pixel text one whole step smaller.",
+  "description": "Makes new pixel text one step smaller.",
   "help": "pixel-text",
   "keywords": [
    "pixel text",
    "smaller",
    "size",
    "scale"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "text.pixelBake",
+  "label": "Turn pixel text into pixels",
+  "category": "Pixel",
+  "description": "Paints the words on this pixel layer into its pixels for good, as one undo step. Until then they stay words you can click and type into; after, you can paint and erase over them like any pixels.",
+  "help": "pixel-text",
+  "keywords": [
+   "pixel text",
+   "rasterize text",
+   "rasterise",
+   "flatten text",
+   "bake text",
+   "merge text",
+   "text to pixels",
+   "stamp text"
   ],
   "hasEnabled": true,
   "hasReason": false,
@@ -14626,7 +15206,7 @@
  },
  {
   "id": "tiles.addLayer",
-  "label": "Add a tilemap layer",
+  "label": "New tile layer",
   "category": "Layers",
   "description": "A layer you paint with tiles from the Tileset panel, for game levels.",
   "help": "tilemaps",
@@ -14640,6 +15220,48 @@
   ],
   "hasEnabled": false,
   "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "tiles.moveToLayer",
+  "label": "Move tiles to layer...",
+  "category": "Layers",
+  "description": "Take the picked tiles off this tile layer and put them on another one, in the same cells.",
+  "help": "tile-select",
+  "keywords": [
+   "tiles",
+   "tilemap",
+   "level",
+   "layer",
+   "send tiles",
+   "move tiles",
+   "other layer",
+   "transfer",
+   "cut"
+  ],
+  "hasEnabled": true,
+  "hasReason": true,
+  "hasChecked": false
+ },
+ {
+  "id": "tiles.copyToLayer",
+  "label": "Copy tiles to layer...",
+  "category": "Layers",
+  "description": "Put a copy of the picked tiles on another tile layer, in the same cells.",
+  "help": "tile-select",
+  "keywords": [
+   "tiles",
+   "tilemap",
+   "level",
+   "layer",
+   "send tiles",
+   "copy tiles",
+   "other layer",
+   "transfer",
+   "duplicate"
+  ],
+  "hasEnabled": true,
+  "hasReason": true,
   "hasChecked": false
  },
  {
@@ -14727,8 +15349,37 @@
   "id": "tiles.duplicate",
   "label": "Duplicate tile",
   "category": "Tiles",
-  "description": "A copy of the tile, to make a variation (grass with flowers, a cracked wall).",
+  "description": "A copy of the tile, to make a variation (grass with flowers, a cracked wall). With several tiles chosen, a copy of each.",
   "help": "tileset",
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "tiles.selectAll",
+  "label": "Choose all tiles",
+  "category": "Tiles",
+  "description": "Chooses every tile in the tileset, so Duplicate, Flip and Delete work on all of them at once.",
+  "help": "tileset",
+  "keywords": [
+   "select all tiles",
+   "choose every tile",
+   "multiple tiles"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "tiles.selectNone",
+  "label": "Choose one tile only",
+  "category": "Tiles",
+  "description": "Goes back to the one tile you paint with, after choosing several.",
+  "help": "tileset",
+  "keywords": [
+   "deselect tiles",
+   "clear tile selection"
+  ],
   "hasEnabled": true,
   "hasReason": false,
   "hasChecked": false
@@ -14737,7 +15388,7 @@
   "id": "tiles.delete",
   "label": "Delete tile",
   "category": "Tiles",
-  "description": "Removes the tile. Places in your maps that used it become empty (Undo brings them back).",
+  "description": "Removes the tile. Places in your maps that used it become empty (Undo brings them back). With several tiles chosen, removes them all.",
   "help": "tileset",
   "hasEnabled": true,
   "hasReason": false,
@@ -15017,6 +15668,141 @@
   "hasEnabled": true,
   "hasReason": false,
   "hasChecked": true
+ },
+ {
+  "id": "tiles.coverMine",
+  "label": "Tiles in the way: use my preference",
+  "category": "Tiles",
+  "description": "This drawing does what Preferences says about moved, pasted or sent tiles that land on other tiles.",
+  "help": "tile-select",
+  "keywords": [
+   "overwrite",
+   "replace",
+   "cover",
+   "paste",
+   "move",
+   "tiles in the way",
+   "preference"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": true
+ },
+ {
+  "id": "tiles.coverReplace",
+  "label": "Tiles in the way: always replace them (this drawing)",
+  "category": "Tiles",
+  "description": "In this drawing, moved, pasted or sent tiles take the place of the tiles they land on. Undo puts them back.",
+  "help": "tile-select",
+  "keywords": [
+   "overwrite",
+   "replace",
+   "cover",
+   "paste",
+   "move",
+   "tiles in the way"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": true
+ },
+ {
+  "id": "tiles.coverKeep",
+  "label": "Tiles in the way: always keep what's there (this drawing)",
+  "category": "Tiles",
+  "description": "In this drawing, moved, pasted or sent tiles only go into empty cells and never cover another tile.",
+  "help": "tile-select",
+  "keywords": [
+   "overwrite",
+   "keep",
+   "cover",
+   "paste",
+   "move",
+   "tiles in the way"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": true
+ },
+ {
+  "id": "tiles.coverAsk",
+  "label": "Tiles in the way: ask me each time (this drawing)",
+  "category": "Tiles",
+  "description": "In this drawing, you are asked every time tiles would land on other tiles, whatever Preferences says.",
+  "help": "tile-select",
+  "keywords": [
+   "overwrite",
+   "ask",
+   "cover",
+   "paste",
+   "move",
+   "tiles in the way"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": true
+ },
+ {
+  "id": "tiles.slotsPick",
+  "label": "Tile mode: choose the tiles round this one",
+  "category": "Tiles",
+  "description": "Turns tile mode on. Right-click any of the eight copies round your drawing to show another artboard there, or to flip it.",
+  "help": "tile-neighbours",
+  "keywords": [
+   "neighbours",
+   "neighbors",
+   "slots",
+   "3 x 3",
+   "surrounding",
+   "adjacent",
+   "next to",
+   "bench",
+   "set of tiles",
+   "other tile",
+   "which tile"
+  ],
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "tiles.slotsReset",
+  "label": "Tile mode: show this tile in every slot again",
+  "category": "Tiles",
+  "description": "Puts all eight copies round your drawing back to showing this tile, as tile mode does to start with.",
+  "help": "tile-neighbours",
+  "keywords": [
+   "neighbours",
+   "neighbors",
+   "slots",
+   "reset",
+   "same as this one",
+   "clear",
+   "repeat"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "tiles.slotsShare",
+  "label": "Tile mode: use this layout for every artboard",
+  "category": "Tiles",
+  "description": "Gives every other artboard the same eight neighbours you picked for this one, so a whole set of tiles shows the same way.",
+  "help": "tile-neighbours",
+  "keywords": [
+   "neighbours",
+   "neighbors",
+   "slots",
+   "share",
+   "set of tiles",
+   "every tile",
+   "all artboards",
+   "copy layout"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
  },
  {
   "id": "tiles.export",
@@ -18316,9 +19102,9 @@
  },
  {
   "id": "brush.pick.starter:px-to-fill",
-  "label": "Brush: Fades to the fill colour",
+  "label": "Brush: Fades to colour B",
   "category": "Draw",
-  "description": "Draw with the Fades to the fill colour brush that comes with Frameling.",
+  "description": "Draw with the Fades to colour B brush that comes with Frameling.",
   "help": "brush-presets",
   "keywords": [
    "brush",
@@ -19174,7 +19960,9 @@
    "color",
    "flood",
    "fill in",
-   "bucket"
+   "bucket",
+   "fill all of a colour",
+   "every pixel of a colour"
   ],
   "layers": [
    "vector",
@@ -19208,6 +19996,37 @@
   "layers": [
    "vector",
    "pixel"
+  ],
+  "hasEnabled": true,
+  "hasReason": true,
+  "hasChecked": true
+ },
+ {
+  "id": "tools.lasso-fill",
+  "label": "Lasso fill",
+  "category": "Tools",
+  "keys": [
+   "Alt+Shift+L"
+  ],
+  "description": "Switch to lasso fill: draw a loop and the inside fills with Paint.",
+  "help": "lasso-fill",
+  "layers": [
+   "pixel"
+  ],
+  "keywords": [
+   "tool",
+   "lasso",
+   "fill",
+   "lasso fill",
+   "fill shape",
+   "freehand fill",
+   "loop",
+   "polygon fill",
+   "aseprite",
+   "procreate",
+   "colour in",
+   "block in",
+   "bucket"
   ],
   "hasEnabled": true,
   "hasReason": true,
@@ -19818,6 +20637,38 @@
    "flip",
    "rotate",
    "grid"
+  ],
+  "layers": [
+   "tilemap"
+  ],
+  "hasEnabled": true,
+  "hasReason": true,
+  "hasChecked": true
+ },
+ {
+  "id": "tools.tile-select",
+  "label": "Select",
+  "category": "Tools",
+  "keys": [
+   "v"
+  ],
+  "description": "Switch to the select tool.",
+  "help": "tile-select",
+  "keywords": [
+   "tool",
+   "tilemap",
+   "tile map",
+   "level",
+   "select tiles",
+   "pick tiles",
+   "move tiles",
+   "marquee",
+   "box select",
+   "cut tiles",
+   "copy tiles",
+   "paste tiles",
+   "nudge tiles",
+   "selection"
   ],
   "layers": [
    "tilemap"

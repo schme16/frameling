@@ -164,6 +164,53 @@ pub fn pixel_drawing_cached(d: &Value, blobs: &Blobs, pixel_size: f64, m: &Affin
     Some((bmp, place))
 }
 
+// ---------------------------------------------------------------- pixel text kept as words
+
+/// The pixel text a pixel drawing keeps as words (`texts`), each turned into hard-edged pixels in its font and laid over the drawing's
+/// own pixels, later ones on top. `leave` names texts not to draw (the one being typed into, which the Text tool draws itself). Each
+/// text's pixels are kept in the caches by what it says, so a text is turned into pixels again only when it changes.
+pub fn pixel_texts_cached(d: &Value, pixel_size: f64, m: &Affine, view: (f64, f64), mut cache: Option<(&Reader, &mut Fresh)>, leave: &dyn Fn(&str) -> bool) -> Vec<Placed> {
+    let mut out = Vec::new();
+    for v in list(d, "texts") {
+        let Some(k) = fl_text::pixel::KeptText::from_json(v) else { continue };
+        if leave(&k.id) || k.text.trim().is_empty() {
+            continue;
+        }
+        let l = k.layout();
+        let (mut x0, mut y0, mut x1, mut y1) = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
+        for r in &l.rects {
+            x0 = x0.min(r.x);
+            y0 = y0.min(r.y);
+            x1 = x1.max(r.x + r.w);
+            y1 = y1.max(r.y + r.h);
+        }
+        if x1 <= x0 || y1 <= y0 {
+            continue;
+        }
+        let t = *m * Affine::translate(((k.x + x0) as f64 * pixel_size, (k.y + y0) as f64 * pixel_size)) * Affine::scale(pixel_size);
+        if visible(&t, (x1 - x0) as u32, (y1 - y0) as u32, view).is_none() {
+            continue;
+        }
+        let mut hs = Hasher::default();
+        hs.str("pixel text");
+        hs.value(v, &[]);
+        let key = hs.key();
+        if let Some((reader, _)) = &cache {
+            if let Some(b) = reader.bitmap(key) {
+                out.push((b, t));
+                continue;
+            }
+        }
+        let Some((_, _, w, h, px)) = fl_text::pixel::block_of(&l, &k.color) else { continue };
+        let bmp = Arc::new(Bitmap::new(w, h, px));
+        if let Some((_, fresh)) = cache.as_mut() {
+            fresh.bitmap(key, bmp.clone());
+        }
+        out.push((bmp, t));
+    }
+    out
+}
+
 // ---------------------------------------------------------------- tilemaps
 
 /// A tile's orientation as `[a, b, c, d]`, acting on centred coordinates: (u, v) -> (a u + c v, b u + d v). The diagonal

@@ -413,7 +413,7 @@ fn the_right_side_is_one_group_so_a_layout_with_two_is_made_one_and_nothing_drop
     let mut r = right_in_two_groups();
     let l = r.layout();
     assert_eq!(groups_of(&l[Zone::Right]).len(), 1, "Top and Bottom groups are joined");
-    assert!(l[Zone::Right].tabs.iter().any(|t| t == "palette") && l[Zone::Right].tabs.iter().any(|t| t == "tool-options"), "nothing was lost: {:?}", l[Zone::Right].tabs);
+    assert!(l[Zone::Right].tabs.iter().any(|t| t == "palette") && l[Zone::Right].tabs.iter().any(|t| t == "layers"), "nothing was lost: {:?}", l[Zone::Right].tabs);
     // Anywhere over the right side, edges and heading included, a drop joins the group: no edge makes a new one.
     let area = right_rect(&r);
     for y in [4.0, 20.0, 50.0, area.height() / 2.0, area.height() - 50.0, area.height() - 6.0] {

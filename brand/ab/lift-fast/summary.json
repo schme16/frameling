@@ -1,0 +1,1231 @@
+{
+ "mirror/after": [
+  [
+   1,
+   {
+    "doc": 25.9,
+    "page": 6.0,
+    "lift": 31.9,
+    "median": 4.2,
+    "p95": 7.0,
+    "longest": 33.5,
+    "pics": 833.0,
+    "spans": {
+     "dock.show": 8.4,
+     "draw.apply": 25.9,
+     "edit.finish": 0.0,
+     "edit.submit": 5.8,
+     "files.frame": 0.0,
+     "live.make+set": 0.4,
+     "live.rebuild": 6.4,
+     "overlay": 0.0,
+     "picture.draw": 2.3,
+     "picture.rebuild": 6.0,
+     "picture.scene": 3.7,
+     "pre": 26.1,
+     "quill.notice": 0.1,
+     "windows": 0.1
+    },
+    "windows": 0.1,
+    "scene": 3.7,
+    "live": {
+     "0": 0.8373145539906103,
+     "1": 1.6794078212290502,
+     "2": 2.5994767441860467,
+     "3": 3.4015207100591716,
+     "4": 4.075762295081967
+    }
+   }
+  ],
+  [
+   2,
+   {
+    "doc": 27.1,
+    "page": 4.9,
+    "lift": 32.0,
+    "median": 4.0,
+    "p95": 6.6,
+    "longest": 33.8,
+    "pics": 886.0,
+    "spans": {
+     "dock.show": 7.4,
+     "draw.apply": 27.1,
+     "edit.finish": 0.0,
+     "edit.submit": 6.1,
+     "files.frame": 0.0,
+     "live.make+set": 0.5,
+     "live.rebuild": 5.6,
+     "overlay": 0.0,
+     "picture.draw": 1.8,
+     "picture.rebuild": 4.9,
+     "picture.scene": 3.1,
+     "pre": 27.3,
+     "quill.notice": 0.1,
+     "windows": 0.1
+    },
+    "windows": 0.1,
+    "scene": 3.1,
+    "live": {
+     "0": 0.7455201793721973,
+     "1": 1.5045641025641026,
+     "2": 2.4327085714285714,
+     "3": 3.15640350877193,
+     "4": 3.6943006993006993
+    }
+   }
+  ],
+  [
+   3,
+   {
+    "doc": 27.2,
+    "page": 6.0,
+    "lift": 33.2,
+    "median": 4.2,
+    "p95": 6.3,
+    "longest": 34.8,
+    "pics": 754.0,
+    "spans": {
+     "dock.show": 9.4,
+     "draw.apply": 27.2,
+     "edit.finish": 0.0,
+     "edit.submit": 6.0,
+     "files.frame": 0.0,
+     "live.make+set": 0.3,
+     "live.rebuild": 7.0,
+     "overlay": 0.0,
+     "picture.draw": 2.4,
+     "picture.rebuild": 6.0,
+     "picture.scene": 3.6,
+     "pre": 27.4,
+     "quill.notice": 0.1,
+     "windows": 0.1
+    },
+    "windows": 0.1,
+    "scene": 3.6,
+    "live": {
+     "0": 0.844625,
+     "1": 1.7445961538461539,
+     "2": 2.5544466666666668,
+     "3": 3.152958904109589,
+     "4": 3.900521739130435
+    }
+   }
+  ],
+  [
+   4,
+   {
+    "doc": 27.8,
+    "page": 6.3,
+    "lift": 34.1,
+    "median": 3.7,
+    "p95": 5.6,
+    "longest": 36.0,
+    "pics": 766.0,
+    "spans": {
+     "dock.show": 7.5,
+     "draw.apply": 27.8,
+     "edit.finish": 0.0,
+     "edit.submit": 6.8,
+     "files.frame": 0.0,
+     "live.make+set": 0.3,
+     "live.rebuild": 5.9,
+     "overlay": 0.1,
+     "picture.draw": 2.2,
+     "picture.rebuild": 6.3,
+     "picture.scene": 4.1,
+     "pre": 28.2,
+     "quill.notice": 0.1,
+     "windows": 0.1
+    },
+    "windows": 0.1,
+    "scene": 4.1,
+    "live": {
+     "0": 0.8432242990654205,
+     "1": 1.6570506329113923,
+     "2": 2.3579294871794874,
+     "3": 3.0686216216216216,
+     "4": 3.831902654867257
+    }
+   }
+  ],
+  [
+   5,
+   {
+    "doc": 36.2,
+    "page": 6.6,
+    "lift": 42.800000000000004,
+    "median": 3.7,
+    "p95": 5.8,
+    "longest": 45.2,
+    "pics": 755.0,
+    "spans": {
+     "dock.show": 8.5,
+     "draw.apply": 36.2,
+     "edit.finish": 0.0,
+     "edit.submit": 7.6,
+     "files.frame": 0.0,
+     "live.make+set": 0.3,
+     "live.rebuild": 5.6,
+     "overlay": 0.0,
+     "picture.draw": 2.4,
+     "picture.rebuild": 6.7,
+     "picture.scene": 4.3,
+     "pre": 36.4,
+     "quill.notice": 0.1,
+     "windows": 0.1
+    },
+    "windows": 0.1,
+    "scene": 4.3,
+    "live": {
+     "0": 0.8312258064516129,
+     "1": 1.6525,
+     "2": 2.3640533333333336,
+     "3": 3.100833333333333,
+     "4": 3.7739035087719297
+    }
+   }
+  ]
+ ],
+ "plain/after": [
+  [
+   1,
+   {
+    "doc": 8.2,
+    "page": 2.5,
+    "lift": 10.7,
+    "median": 2.5,
+    "p95": 3.9,
+    "longest": 12.3,
+    "pics": 838.0,
+    "spans": {
+     "dock.show": 1.1,
+     "draw.apply": 0.0,
+     "files.frame": 0.0,
+     "pre": 0.2,
+     "quill.notice": 0.0,
+     "windows": 0.0
+    },
+    "windows": 0.0,
+    "scene": null,
+    "live": {
+     "0": 0.5587828054298642,
+     "1": 0.7877185628742515,
+     "2": 0.9547267441860465,
+     "3": 1.2199573170731708,
+     "4": 1.2982627737226278
+    }
+   }
+  ],
+  [
+   2,
+   {
+    "doc": 7.3,
+    "page": 1.5,
+    "lift": 8.8,
+    "median": 2.4,
+    "p95": 3.9,
+    "longest": 10.5,
+    "pics": 949.0,
+    "spans": {
+     "dock.show": 5.6,
+     "draw.apply": 7.3,
+     "edit.finish": 0.0,
+     "edit.submit": 3.2,
+     "files.frame": 0.0,
+     "live.make+set": 0.2,
+     "live.rebuild": 2.9,
+     "overlay": 0.0,
+     "picture.draw": 0.7,
+     "picture.rebuild": 1.5,
+     "picture.scene": 0.8,
+     "pre": 7.4,
+     "quill.notice": 0.1,
+     "windows": 0.1
+    },
+    "windows": 0.1,
+    "scene": 0.8,
+    "live": {
+     "0": 0.4865371179039301,
+     "1": 0.8244324324324325,
+     "2": 0.8281111111111111,
+     "3": 1.13434375,
+     "4": 1.2241320754716982
+    }
+   }
+  ],
+  [
+   3,
+   {
+    "doc": 6.8,
+    "page": 1.6,
+    "lift": 8.4,
+    "median": 2.5,
+    "p95": 3.4,
+    "longest": 10.0,
+    "pics": 891.0,
+    "spans": {
+     "dock.show": 3.9,
+     "draw.apply": 6.8,
+     "edit.finish": 0.0,
+     "edit.submit": 3.1,
+     "files.frame": 0.0,
+     "live.make+set": 0.2,
+     "live.rebuild": 1.9,
+     "overlay": 0.0,
+     "picture.draw": 0.7,
+     "picture.rebuild": 1.6,
+     "picture.scene": 0.9,
+     "pre": 6.9,
+     "quill.notice": 0.1,
+     "windows": 0.1
+    },
+    "windows": 0.1,
+    "scene": 0.9,
+    "live": {
+     "0": 0.5712175925925926,
+     "1": 0.7840755813953488,
+     "2": 0.9686742857142857,
+     "3": 1.0530597826086956,
+     "4": 1.0947678571428572
+    }
+   }
+  ],
+  [
+   4,
+   {
+    "doc": 8.3,
+    "page": 1.5,
+    "lift": 9.8,
+    "median": 2.4,
+    "p95": 3.8,
+    "longest": 11.5,
+    "pics": 940.0,
+    "spans": {
+     "dock.show": 4.8,
+     "draw.apply": 8.3,
+     "edit.finish": 0.0,
+     "edit.submit": 2.9,
+     "files.frame": 0.0,
+     "live.make+set": 0.3,
+     "live.rebuild": 2.6,
+     "overlay": 0.0,
+     "picture.draw": 0.7,
+     "picture.rebuild": 1.6,
+     "picture.scene": 0.8,
+     "pre": 8.4,
+     "quill.notice": 0.1,
+     "windows": 0.1
+    },
+    "windows": 0.1,
+    "scene": 0.8,
+    "live": {
+     "0": 0.4940748898678414,
+     "1": 0.7700315789473684,
+     "2": 0.8823622448979592,
+     "3": 1.0775287958115183,
+     "4": 1.2875911949685535
+    }
+   }
+  ],
+  [
+   5,
+   {
+    "doc": 11.0,
+    "page": 20.4,
+    "lift": 31.4,
+    "median": 10.9,
+    "p95": 20.8,
+    "longest": 33.4,
+    "pics": 385.0,
+    "spans": {
+     "dock.show": 23.4,
+     "draw.apply": 11.0,
+     "edit.finish": 0.0,
+     "edit.submit": 4.4,
+     "files.frame": 0.0,
+     "live.make+set": 0.3,
+     "live.rebuild": 21.0,
+     "overlay": 0.1,
+     "picture.draw": 19.5,
+     "picture.rebuild": 20.3,
+     "picture.scene": 0.9,
+     "pre": 11.2,
+     "quill.notice": 0.1,
+     "windows": 0.2
+    },
+    "windows": 0.2,
+    "scene": 0.9,
+    "live": {
+     "0": 2.3906300000000003,
+     "1": 6.435459770114942,
+     "2": 10.398569620253165,
+     "3": 14.382364864864865,
+     "4": 18.146982142857144
+    }
+   }
+  ],
+  [
+   6,
+   {
+    "doc": 8.1,
+    "page": 1.7000000000000002,
+    "lift": 9.8,
+    "median": 2.9,
+    "p95": 4.4,
+    "longest": 11.6,
+    "pics": 875.0,
+    "spans": {
+     "dock.show": 4.8,
+     "draw.apply": 8.1,
+     "edit.finish": 0.0,
+     "edit.submit": 3.2,
+     "files.frame": 0.0,
+     "live.make+set": 0.2,
+     "live.rebuild": 2.7,
+     "overlay": 0.0,
+     "picture.draw": 0.9,
+     "picture.rebuild": 1.7,
+     "picture.scene": 0.8,
+     "pre": 8.3,
+     "quill.notice": 0.1,
+     "windows": 0.1
+    },
+    "windows": 0.1,
+    "scene": 0.8,
+    "live": {
+     "0": 0.5752780487804878,
+     "1": 0.7492459893048128,
+     "2": 0.9811290322580645,
+     "3": 1.3064127906976744,
+     "4": 1.3479387755102041
+    }
+   }
+  ],
+  [
+   7,
+   {
+    "doc": 17.5,
+    "page": 2.2,
+    "lift": 19.7,
+    "median": 3.0,
+    "p95": 4.4,
+    "longest": 23.3,
+    "pics": 870.0,
+    "spans": {
+     "dock.show": 7.3,
+     "draw.apply": 17.5,
+     "edit.finish": 0.0,
+     "edit.submit": 7.7,
+     "files.frame": 0.0,
+     "live.make+set": 0.2,
+     "live.rebuild": 4.6,
+     "overlay": 0.0,
+     "picture.draw": 1.1,
+     "picture.rebuild": 2.2,
+     "picture.scene": 1.1,
+     "pre": 17.8,
+     "quill.notice": 0.1,
+     "windows": 0.2
+    },
+    "windows": 0.2,
+    "scene": 1.1,
+    "live": {
+     "0": 0.70095,
+     "1": 0.7909027027027027,
+     "2": 1.1402383720930231,
+     "3": 1.1524239130434784,
+     "4": 1.41088
+    }
+   }
+  ]
+ ],
+ "tip/after": [
+  [
+   1,
+   {
+    "doc": 5.1,
+    "page": 122.60000000000001,
+    "lift": 127.7,
+    "median": 90.3,
+    "p95": 119.2,
+    "longest": 147.2,
+    "pics": 217.0,
+    "spans": {
+     "dock.show": 141.7,
+     "draw.apply": 5.1,
+     "edit.finish": 0.0,
+     "edit.submit": 2.5,
+     "files.frame": 0.0,
+     "live.make+set": 7.8,
+     "live.rebuild": 139.2,
+     "overlay": 0.0,
+     "picture.draw": 2.0,
+     "picture.rebuild": 122.8,
+     "picture.scene": 120.7,
+     "pre": 8.1,
+     "quill.notice": 0.1,
+     "windows": 0.1
+    },
+    "windows": 0.1,
+    "scene": 120.7,
+    "live": {
+     "0": 21.47949090909091,
+     "1": 89.44280555555555,
+     "2": 98.59823529411764,
+     "3": 103.5426875,
+     "4": 110.85848
+    }
+   }
+  ],
+  [
+   2,
+   {
+    "doc": 4.5,
+    "page": 109.1,
+    "lift": 113.6,
+    "median": 91.2,
+    "p95": 115.0,
+    "longest": 146.3,
+    "pics": 218.0,
+    "spans": {
+     "dock.show": 1.1,
+     "draw.apply": 0.0,
+     "files.frame": 0.0,
+     "pre": 0.1,
+     "quill.notice": 0.0,
+     "windows": 0.0
+    },
+    "windows": 0.0,
+    "scene": null,
+    "live": {
+     "0": 21.2989009009009,
+     "1": 88.8553888888889,
+     "2": 97.92905882352942,
+     "3": 103.30134375,
+     "4": 110.91811538461539
+    }
+   }
+  ],
+  [
+   3,
+   {
+    "doc": 4.4,
+    "page": 112.80000000000001,
+    "lift": 117.20000000000002,
+    "median": 92.5,
+    "p95": 117.2,
+    "longest": 141.6,
+    "pics": 217.0,
+    "spans": {
+     "dock.show": 1.1,
+     "draw.apply": 0.0,
+     "files.frame": 0.0,
+     "pre": 0.1,
+     "quill.notice": 0.0,
+     "windows": 0.0
+    },
+    "windows": 0.0,
+    "scene": null,
+    "live": {
+     "0": 21.728272727272728,
+     "1": 89.378,
+     "2": 97.95966666666666,
+     "3": 103.8719696969697,
+     "4": 110.30376
+    }
+   }
+  ],
+  [
+   4,
+   {
+    "doc": 5.3,
+    "page": 132.2,
+    "lift": 137.5,
+    "median": 93.8,
+    "p95": 126.6,
+    "longest": 195.6,
+    "pics": 215.0,
+    "spans": {
+     "dock.show": 186.3,
+     "draw.apply": 5.3,
+     "edit.finish": 0.0,
+     "edit.submit": 2.1,
+     "files.frame": 0.0,
+     "live.make+set": 8.7,
+     "live.rebuild": 182.8,
+     "overlay": 0.0,
+     "picture.draw": 1.7,
+     "picture.rebuild": 132.3,
+     "picture.scene": 130.5,
+     "pre": 9.1,
+     "quill.notice": 0.1,
+     "windows": 0.1
+    },
+    "windows": 0.1,
+    "scene": 130.5,
+    "live": {
+     "0": 23.761869158878504,
+     "1": 95.08330555555555,
+     "2": 101.51138235294118,
+     "3": 106.31151515151515,
+     "4": 117.3056
+    }
+   }
+  ],
+  [
+   5,
+   {
+    "doc": 4.6,
+    "page": 114.0,
+    "lift": 118.6,
+    "median": 94.0,
+    "p95": 132.1,
+    "longest": 167.5,
+    "pics": 217.0,
+    "spans": {
+     "dock.show": 159.9,
+     "draw.apply": 4.6,
+     "edit.finish": 0.0,
+     "edit.submit": 2.2,
+     "files.frame": 0.0,
+     "live.make+set": 8.4,
+     "live.rebuild": 157.6,
+     "overlay": 0.1,
+     "picture.draw": 1.7,
+     "picture.rebuild": 114.1,
+     "picture.scene": 112.3,
+     "pre": 8.7,
+     "quill.notice": 0.1,
+     "windows": 0.2
+    },
+    "windows": 0.2,
+    "scene": 112.3,
+    "live": {
+     "0": 22.714614678899082,
+     "1": 92.42067567567568,
+     "2": 102.53017647058823,
+     "3": 110.35593548387097,
+     "4": 119.15684
+    }
+   }
+  ]
+ ],
+ "mirror/base": [
+  [
+   1,
+   {
+    "doc": 23.2,
+    "page": 15.1,
+    "lift": 38.3,
+    "median": 19.4,
+    "p95": 47.2,
+    "longest": 64.2,
+    "pics": 491.0,
+    "spans": {
+     "dock.show": 41.8,
+     "draw.apply": 23.2,
+     "edit.finish": 0.0,
+     "edit.submit": 7.8,
+     "files.frame": 0.0,
+     "live.make+set": 17.0,
+     "live.rebuild": 35.8,
+     "overlay": 0.0,
+     "picture.draw": 2.1,
+     "picture.rebuild": 15.1,
+     "picture.scene": 13.0,
+     "pre": 24.4,
+     "windows": 5.9
+    },
+    "windows": 5.9,
+    "scene": 13.0,
+    "live": {
+     "0": 3.953900552486188,
+     "1": 13.118034782608696,
+     "2": 22.478099999999998,
+     "3": 30.16348,
+     "4": 39.79944230769231
+    }
+   }
+  ],
+  [
+   2,
+   {
+    "doc": 25.7,
+    "page": 15.200000000000001,
+    "lift": 40.9,
+    "median": 21.8,
+    "p95": 52.3,
+    "longest": 73.2,
+    "pics": 470.0,
+    "spans": {
+     "dock.show": 45.7,
+     "draw.apply": 25.7,
+     "edit.finish": 0.0,
+     "edit.submit": 8.8,
+     "files.frame": 0.0,
+     "live.make+set": 23.2,
+     "live.rebuild": 38.2,
+     "overlay": 0.0,
+     "picture.draw": 2.0,
+     "picture.rebuild": 15.2,
+     "picture.scene": 13.3,
+     "pre": 27.0,
+     "windows": 5.6
+    },
+    "windows": 5.6,
+    "scene": 13.3,
+    "live": {
+     "0": 4.436759776536313,
+     "1": 15.037146788990826,
+     "2": 24.689734939759035,
+     "3": 33.22275,
+     "4": 43.7986875
+    }
+   }
+  ],
+  [
+   3,
+   {
+    "doc": 27.6,
+    "page": 19.1,
+    "lift": 46.7,
+    "median": 21.5,
+    "p95": 54.3,
+    "longest": 70.8,
+    "pics": 465.0,
+    "spans": {
+     "dock.show": 47.5,
+     "draw.apply": 27.6,
+     "edit.finish": 0.0,
+     "edit.submit": 8.5,
+     "files.frame": 0.0,
+     "live.make+set": 22.7,
+     "live.rebuild": 37.8,
+     "overlay": 0.0,
+     "picture.draw": 2.5,
+     "picture.rebuild": 19.1,
+     "picture.scene": 16.6,
+     "pre": 28.8,
+     "windows": 5.4
+    },
+    "windows": 5.4,
+    "scene": 16.6,
+    "live": {
+     "0": 4.570151685393259,
+     "1": 14.776271028037383,
+     "2": 24.807305882352942,
+     "3": 34.108642857142854,
+     "4": 45.02006382978723
+    }
+   }
+  ],
+  [
+   4,
+   {
+    "doc": 23.6,
+    "page": 14.8,
+    "lift": 38.400000000000006,
+    "median": 20.4,
+    "p95": 48.0,
+    "longest": 60.5,
+    "pics": 459.0,
+    "spans": {
+     "dock.show": 43.3,
+     "draw.apply": 23.6,
+     "edit.finish": 0.0,
+     "edit.submit": 7.8,
+     "files.frame": 0.0,
+     "live.make+set": 16.4,
+     "live.rebuild": 37.1,
+     "overlay": 0.1,
+     "picture.draw": 2.3,
+     "picture.rebuild": 14.9,
+     "picture.scene": 12.5,
+     "pre": 24.8,
+     "windows": 5.9
+    },
+    "windows": 5.9,
+    "scene": 12.5,
+    "live": {
+     "0": 4.258357954545454,
+     "1": 14.071287128712871,
+     "2": 22.064670588235295,
+     "3": 31.383057971014495,
+     "4": 39.52051020408163
+    }
+   }
+  ],
+  [
+   5,
+   {
+    "doc": 22.9,
+    "page": 15.7,
+    "lift": 38.599999999999994,
+    "median": 18.2,
+    "p95": 46.8,
+    "longest": 62.1,
+    "pics": 470.0,
+    "spans": {
+     "dock.show": 40.1,
+     "draw.apply": 23.0,
+     "edit.finish": 0.0,
+     "edit.submit": 7.6,
+     "files.frame": 0.0,
+     "live.make+set": 21.5,
+     "live.rebuild": 34.2,
+     "overlay": 0.0,
+     "picture.draw": 2.3,
+     "picture.rebuild": 15.8,
+     "picture.scene": 13.4,
+     "pre": 24.1,
+     "windows": 6.1
+    },
+    "windows": 6.1,
+    "scene": 13.4,
+    "live": {
+     "0": 3.855032608695652,
+     "1": 13.178913461538462,
+     "2": 21.509453488372092,
+     "3": 30.073357142857144,
+     "4": 39.2055918367347
+    }
+   }
+  ]
+ ],
+ "plain/base": [
+  [
+   1,
+   {
+    "doc": 10.4,
+    "page": 5.199999999999999,
+    "lift": 15.6,
+    "median": 3.6,
+    "p95": 5.1,
+    "longest": 23.4,
+    "pics": 762.0,
+    "spans": {
+     "dock.show": 7.0,
+     "draw.apply": 10.4,
+     "edit.finish": 0.0,
+     "edit.submit": 4.3,
+     "files.frame": 0.0,
+     "live.make+set": 0.3,
+     "live.rebuild": 4.1,
+     "overlay": 0.1,
+     "picture.draw": 1.1,
+     "picture.rebuild": 5.3,
+     "picture.scene": 4.1,
+     "pre": 10.7,
+     "windows": 5.7
+    },
+    "windows": 5.7,
+    "scene": 4.1,
+    "live": {
+     "0": 0.6580824175824176,
+     "1": 1.010483870967742,
+     "2": 1.1944601226993865,
+     "3": 1.523613924050633,
+     "4": 1.8316829268292683
+    }
+   }
+  ],
+  [
+   2,
+   {
+    "doc": 6.4,
+    "page": 4.2,
+    "lift": 10.600000000000001,
+    "median": 2.5,
+    "p95": 3.8,
+    "longest": 18.3,
+    "pics": 939.0,
+    "spans": {
+     "dock.show": 5.5,
+     "draw.apply": 6.4,
+     "edit.finish": 0.0,
+     "edit.submit": 2.9,
+     "files.frame": 0.0,
+     "live.make+set": 0.3,
+     "live.rebuild": 2.0,
+     "overlay": 0.0,
+     "picture.draw": 0.8,
+     "picture.rebuild": 4.2,
+     "picture.scene": 3.4,
+     "pre": 6.7,
+     "windows": 6.0
+    },
+    "windows": 6.0,
+    "scene": 3.4,
+    "live": {
+     "0": 0.5726529680365297,
+     "1": 0.7207614213197969,
+     "2": 0.8761083743842365,
+     "3": 1.1865597826086955,
+     "4": 1.226012658227848
+    }
+   }
+  ],
+  [
+   3,
+   {
+    "doc": 8.4,
+    "page": 4.3,
+    "lift": 12.7,
+    "median": 2.5,
+    "p95": 4.0,
+    "longest": 19.9,
+    "pics": 939.0,
+    "spans": {
+     "dock.show": 5.5,
+     "draw.apply": 8.4,
+     "edit.finish": 0.0,
+     "edit.submit": 3.0,
+     "files.frame": 0.0,
+     "live.make+set": 0.3,
+     "live.rebuild": 2.5,
+     "overlay": 0.0,
+     "picture.draw": 0.9,
+     "picture.rebuild": 4.3,
+     "picture.scene": 3.5,
+     "pre": 8.6,
+     "windows": 5.7
+    },
+    "windows": 5.7,
+    "scene": 3.5,
+    "live": {
+     "0": 0.5236741071428571,
+     "1": 0.706704433497537,
+     "2": 0.9351822916666667,
+     "3": 1.1026891191709844,
+     "4": 1.4067852348993288
+    }
+   }
+  ],
+  [
+   4,
+   {
+    "doc": 6.3,
+    "page": 4.7,
+    "lift": 11.0,
+    "median": 2.5,
+    "p95": 3.9,
+    "longest": 18.4,
+    "pics": 940.0,
+    "spans": {
+     "dock.show": 6.2,
+     "draw.apply": 6.3,
+     "edit.finish": 0.0,
+     "edit.submit": 3.0,
+     "files.frame": 0.0,
+     "live.make+set": 0.3,
+     "live.rebuild": 2.0,
+     "overlay": 0.0,
+     "picture.draw": 0.8,
+     "picture.rebuild": 4.7,
+     "picture.scene": 3.9,
+     "pre": 6.5,
+     "windows": 5.8
+    },
+    "windows": 5.8,
+    "scene": 3.9,
+    "live": {
+     "0": 0.5062690582959641,
+     "1": 0.806878947368421,
+     "2": 0.8683463414634146,
+     "3": 1.1485454545454545,
+     "4": 1.2113962264150944
+    }
+   }
+  ],
+  [
+   5,
+   {
+    "doc": 6.8,
+    "page": 5.1000000000000005,
+    "lift": 11.9,
+    "median": 2.6,
+    "p95": 3.7,
+    "longest": 19.4,
+    "pics": 876.0,
+    "spans": {
+     "dock.show": 6.4,
+     "draw.apply": 6.8,
+     "edit.finish": 0.0,
+     "edit.submit": 3.3,
+     "files.frame": 0.0,
+     "live.make+set": 0.2,
+     "live.rebuild": 2.1,
+     "overlay": 0.0,
+     "picture.draw": 0.9,
+     "picture.rebuild": 5.1,
+     "picture.scene": 4.1,
+     "pre": 7.0,
+     "windows": 5.9
+    },
+    "windows": 5.9,
+    "scene": 4.1,
+    "live": {
+     "0": 0.5129288888888889,
+     "1": 0.7546871794871794,
+     "2": 1.0541812865497076,
+     "3": 1.141396449704142,
+     "4": 1.2744710144927536
+    }
+   }
+  ],
+  [
+   6,
+   {
+    "doc": 6.7,
+    "page": 5.3,
+    "lift": 12.0,
+    "median": 3.0,
+    "p95": 4.4,
+    "longest": 19.6,
+    "pics": 877.0,
+    "spans": {
+     "dock.show": 6.9,
+     "draw.apply": 6.7,
+     "edit.finish": 0.0,
+     "edit.submit": 3.2,
+     "files.frame": 0.0,
+     "live.make+set": 0.3,
+     "live.rebuild": 3.0,
+     "overlay": 0.0,
+     "picture.draw": 0.9,
+     "picture.rebuild": 5.4,
+     "picture.scene": 4.5,
+     "pre": 6.8,
+     "windows": 5.8
+    },
+    "windows": 5.8,
+    "scene": 4.5,
+    "live": {
+     "0": 0.5810926829268293,
+     "1": 0.7968524590163935,
+     "2": 1.0242989130434783,
+     "3": 1.2244943181818182,
+     "4": 1.3826026490066226
+    }
+   }
+  ],
+  [
+   7,
+   {
+    "doc": 8.1,
+    "page": 24.2,
+    "lift": 32.3,
+    "median": 11.5,
+    "p95": 21.0,
+    "longest": 36.4,
+    "pics": 382.0,
+    "spans": {
+     "dock.show": 25.9,
+     "draw.apply": 8.1,
+     "edit.finish": 0.0,
+     "edit.submit": 3.2,
+     "files.frame": 0.0,
+     "live.make+set": 0.4,
+     "live.rebuild": 20.4,
+     "overlay": 0.1,
+     "picture.draw": 19.9,
+     "picture.rebuild": 24.2,
+     "picture.scene": 4.3,
+     "pre": 8.2,
+     "windows": 2.2
+    },
+    "windows": 2.2,
+    "scene": 4.3,
+    "live": {
+     "0": 2.13319298245614,
+     "1": 6.620481927710843,
+     "2": 10.508884615384616,
+     "3": 14.429246575342466,
+     "4": 18.222272727272728
+    }
+   }
+  ]
+ ],
+ "tip/base": [
+  [
+   1,
+   {
+    "doc": 6.6,
+    "page": 110.6,
+    "lift": 117.19999999999999,
+    "median": 92.1,
+    "p95": 121.6,
+    "longest": 141.6,
+    "pics": 217.0,
+    "spans": {
+     "dock.show": 139.7,
+     "draw.apply": 6.6,
+     "edit.finish": 0.0,
+     "edit.submit": 2.4,
+     "files.frame": 0.0,
+     "live.make+set": 2.8,
+     "live.rebuild": 137.4,
+     "overlay": 0.0,
+     "picture.draw": 2.0,
+     "picture.rebuild": 110.8,
+     "picture.scene": 108.6,
+     "pre": 7.1,
+     "windows": 6.4
+    },
+    "windows": 6.4,
+    "scene": 108.6,
+    "live": {
+     "0": 21.71400909090909,
+     "1": 90.69358333333334,
+     "2": 99.47921212121211,
+     "3": 104.8818125,
+     "4": 111.48012
+    }
+   }
+  ],
+  [
+   2,
+   {
+    "doc": 4.4,
+    "page": 122.10000000000001,
+    "lift": 126.50000000000001,
+    "median": 91.2,
+    "p95": 117.5,
+    "longest": 144.5,
+    "pics": 217.0,
+    "spans": {
+     "dock.show": 140.6,
+     "draw.apply": 4.4,
+     "edit.finish": 0.0,
+     "edit.submit": 2.0,
+     "files.frame": 0.0,
+     "live.make+set": 8.4,
+     "live.rebuild": 138.6,
+     "overlay": 0.0,
+     "picture.draw": 3.2,
+     "picture.rebuild": 122.4,
+     "picture.scene": 118.9,
+     "pre": 8.6,
+     "windows": 7.9
+    },
+    "windows": 7.9,
+    "scene": 118.9,
+    "live": {
+     "0": 21.786572727272727,
+     "1": 90.2593611111111,
+     "2": 98.73178787878788,
+     "3": 104.6045,
+     "4": 108.4791923076923
+    }
+   }
+  ],
+  [
+   3,
+   {
+    "doc": 6.6,
+    "page": 110.6,
+    "lift": 117.19999999999999,
+    "median": 92.4,
+    "p95": 121.9,
+    "longest": 145.7,
+    "pics": 216.0,
+    "spans": {
+     "dock.show": 139.3,
+     "draw.apply": 6.6,
+     "edit.finish": 0.0,
+     "edit.submit": 2.4,
+     "files.frame": 0.0,
+     "live.make+set": 7.9,
+     "live.rebuild": 132.5,
+     "overlay": 0.0,
+     "picture.draw": 2.0,
+     "picture.rebuild": 110.8,
+     "picture.scene": 108.6,
+     "pre": 8.2,
+     "windows": 2.5
+    },
+    "windows": 2.5,
+    "scene": 108.6,
+    "live": {
+     "0": 22.175462264150944,
+     "1": 92.20925,
+     "2": 97.68354545454545,
+     "3": 103.70242424242424,
+     "4": 108.51916
+    }
+   }
+  ],
+  [
+   4,
+   {
+    "doc": 4.5,
+    "page": 113.7,
+    "lift": 118.2,
+    "median": 93.2,
+    "p95": 126.8,
+    "longest": 154.0,
+    "pics": 218.0,
+    "spans": {
+     "dock.show": 151.3,
+     "draw.apply": 4.5,
+     "edit.finish": 0.0,
+     "edit.submit": 2.0,
+     "files.frame": 0.0,
+     "live.make+set": 2.5,
+     "live.rebuild": 148.1,
+     "overlay": 0.0,
+     "picture.draw": 1.7,
+     "picture.rebuild": 113.8,
+     "picture.scene": 112.0,
+     "pre": 5.0,
+     "windows": 6.3
+    },
+    "windows": 6.3,
+    "scene": 112.0,
+    "live": {
+     "0": 22.927009174311927,
+     "1": 91.53964864864865,
+     "2": 100.78329411764706,
+     "3": 107.25460606060606,
+     "4": 115.3
+    }
+   }
+  ],
+  [
+   5,
+   {
+    "doc": 4.3,
+    "page": 111.3,
+    "lift": 115.6,
+    "median": 95.7,
+    "p95": 133.5,
+    "longest": 175.2,
+    "pics": 215.0,
+    "spans": {
+     "dock.show": 154.2,
+     "draw.apply": 4.4,
+     "edit.finish": 0.0,
+     "edit.submit": 2.0,
+     "files.frame": 0.0,
+     "live.make+set": 7.6,
+     "live.rebuild": 151.6,
+     "overlay": 0.1,
+     "picture.draw": 1.8,
+     "picture.rebuild": 111.5,
+     "picture.scene": 109.5,
+     "pre": 7.9,
+     "windows": 5.9
+    },
+    "windows": 5.9,
+    "scene": 109.5,
+    "live": {
+     "0": 22.34076146788991,
+     "1": 96.17877777777778,
+     "2": 105.37533333333333,
+     "3": 110.793125,
+     "4": 113.9706
+    }
+   }
+  ]
+ ]
+}

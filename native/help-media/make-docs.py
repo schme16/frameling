@@ -3,7 +3,7 @@
 
   native/help-media/make-docs.py <outDir>
 """
-import base64, gzip, io, json, os, sys, zipfile
+import base64, gzip, io, json, os, subprocess, sys, zipfile
 from PIL import Image
 
 root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -46,6 +46,24 @@ for t in templates:
     write(t["id"], doc, lift(doc))
 print(len(templates), "drawings in", out)
 
+# The road set the tile neighbours picture is made on (Crossing open, its eight slots picked).
+subprocess.check_call([sys.executable, os.path.join(root, "native/scripts/tile-slots-doc.py"), os.path.join(out, "tile-neighbours.frameling")])
+subprocess.check_call([sys.executable, os.path.join(root, "native/scripts/tile-slots-doc.py"), os.path.join(out, "tile-neighbours-plain.frameling"), "--plain"])
+
+
+# Pixel text kept as words, in a built-in pixel font and in other fonts, for the pixel text topic.
+_texts = [
+    {"id": "t1", "text": "Classic, the built-in\npixel font", "x": 12, "y": 10, "color": "#2b2d42", "style": {"font": "classic", "scale": 1}},
+    {"id": "t2", "text": "Inter at 16 pixels", "x": 12, "y": 40, "color": "#d62828", "style": {"font": "Inter", "size": 16}},
+    {"id": "t3", "text": "Nunito, bold", "x": 12, "y": 66, "color": "#1d7874", "style": {"font": "Nunito", "size": 18, "bold": True}},
+    {"id": "t4", "text": "TINY LABEL", "x": 12, "y": 100, "color": "#7b2cbf", "style": {"font": "tiny", "scale": 2}},
+    {"id": "t5", "text": "BIG", "x": 196, "y": 86, "color": "#f77f00", "style": {"font": "Inter", "size": 48, "bold": True}},
+]
+write("pixel-text", {"format": "frameling", "version": 5, "id": "dpixeltext", "name": "Pixel text", "width": 640, "height": 280, "fps": 12, "length": 1,
+                     "background": "#fdf6e3", "layers": [{"id": "lpx", "name": "Words", "kind": "pixel", "pixelSize": 2, "visible": True, "locked": False,
+                                                          "opacity": 1, "cels": [{"id": "c1", "start": 0, "drawingId": "p1", "length": 1}]}],
+                     "drawings": {"p1": {"id": "p1", "kind": "pixel", "width": 0, "height": 0, "pixels": "", "texts": _texts}}}, {})
+
 
 # Sample files for the import topics: an SVG with named groups and a layered OpenRaster picture.
 open(os.path.join(out, "scene.svg"), "w").write("""<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500">
@@ -77,6 +95,21 @@ with zipfile.ZipFile(os.path.join(out, "layers.ora"), "w") as z:
     for n, f in _layers:
         z.writestr(f"data/{n}.png", _png(f))
     z.writestr("mergedimage.png", _png(lambda d: [f(d) for _, f in _layers]))
+
+
+# A picture with a few families of colour, for the "take the colours from a picture" topic: a sunset over water.
+_sun = Image.new("RGB", (480, 300))
+_d = ImageDraw.Draw(_sun)
+for _y in range(180):
+    _t = _y / 179
+    _d.line([(0, _y), (479, _y)], fill=(int(40 + 215 * _t), int(30 + 140 * _t ** 1.5), int(110 - 50 * _t)))
+_d.ellipse([190, 120, 290, 220], fill=(255, 222, 120))
+_d.rectangle([0, 180, 479, 299], fill=(30, 60, 110))
+for _y in range(184, 300, 9):
+    _d.line([(240 - (_y - 180) // 2, _y), (240 + (_y - 180) // 2, _y)], fill=(255, 196, 110), width=3)
+_d.polygon([(0, 180), (70, 120), (130, 180)], fill=(30, 22, 50))
+_d.polygon([(330, 180), (400, 100), (479, 180)], fill=(26, 18, 44))
+_sun.save(os.path.join(out, "sunset.png"))
 
 
 # A voice-like sound for the sound topics: syllables of a rising and falling hum, so the waveform on the timeline has a shape.

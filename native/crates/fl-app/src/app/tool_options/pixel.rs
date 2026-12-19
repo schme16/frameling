@@ -39,7 +39,7 @@ impl ToolOptionsPanel {
             "pencil" => self.pixel_pencil(ui, cx, s, grid),
             "eraser" => {
                 let size = self.state.borrow().pixel.eraser_size;
-                let o = slider(ui, s, "px-eraser-size", "Size", size, &SliderSpec::new(1.0, 24.0), &px_words(size), true);
+                let o = slider(ui, s, "px-eraser-size", "Size", size, &SliderSpec::new(1.0, 24.0 * self.ps), &px_words(size), true);
                 if let Some(v) = o.value {
                     self.state.borrow_mut().set_pixel(|p| p.eraser_size = v.round());
                 }
@@ -67,14 +67,14 @@ impl ToolOptionsPanel {
             "dither" => self.pixel_dither(ui, cx, s, grid),
             "spray" => {
                 let size = self.state.borrow().pixel.spray_size;
-                let o = slider(ui, s, "px-spray-size", "Size", size, &SliderSpec::new(2.0, 32.0), &format!("{} pixels across", fmt(size)), true);
+                let o = slider(ui, s, "px-spray-size", "Size", size, &SliderSpec::new(2.0, 32.0 * self.ps), &format!("{} pixels across", fmt(size)), true);
                 if let Some(v) = o.value {
                     self.state.borrow_mut().set_pixel(|p| p.spray_size = v.round());
                 }
                 ui.add_space(GAP);
                 self.pixel_mirror(ui, s, grid);
                 ui.add_space(4.0);
-                controls::tip(ui, s, "A sprinkle of the Paint colour. Drag slowly to build it up, or quickly to keep it light.");
+                controls::tip(ui, s, "A sprinkle of colour A. Drag slowly to build it up, or quickly to keep it light.");
                 ui.add_space(GAP);
                 self.pen_options(ui, cx, s, "spray", true, false, true);
             }
@@ -83,7 +83,7 @@ impl ToolOptionsPanel {
                     let o = &self.state.borrow().pixel;
                     (o.jumble_size, o.jumble_strength, o.jumble_empty)
                 };
-                let o = slider(ui, s, "px-jumble-size", "Size", size, &SliderSpec::new(2.0, fl_pixel::jumble::MAX_SIZE), &format!("{} pixels across", fmt(size)), true);
+                let o = slider(ui, s, "px-jumble-size", "Size", size, &SliderSpec::new(2.0, fl_pixel::jumble::MAX_SIZE * self.ps), &format!("{} pixels across", fmt(size)), true);
                 if let Some(v) = o.value {
                     self.state.borrow_mut().set_pixel(|p| p.jumble_size = v.round());
                 }
@@ -109,7 +109,7 @@ impl ToolOptionsPanel {
         true
     }
 
-    /// The Gradient tool on a pixel layer (`src/pixel/GradientOptions.tsx`): a strip showing what Paint to Back makes, how it steps, which colours
+    /// The Gradient tool on a pixel layer (`src/pixel/GradientOptions.tsx`): a strip showing what A to B makes, how it steps, which colours
     /// it uses, its shape, and whether it covers empty pixels.
     fn pixel_gradient(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin) {
         use fl_pixel::gradient::{GradientColours, GradientShape};
@@ -146,7 +146,7 @@ impl ToolOptionsPanel {
         controls::tip(ui, s, GradientColours::ALL.iter().find(|g| g.0 == colours).map_or("", |g| g.3));
         if colours == GradientColours::Palette {
             ui.add_space(4.0);
-            controls::tip(ui, s, "It runs from Paint to Back through your palette.");
+            controls::tip(ui, s, "It runs from colour A to colour B through your palette.");
         }
         ui.add_space(GAP);
         if colours != GradientColours::Blend {
@@ -196,17 +196,23 @@ impl ToolOptionsPanel {
     }
 
     fn pixel_size_and_perfect(&mut self, ui: &mut Ui, s: Skin, grid: (f64, f64)) {
-        let (size, perfect) = {
+        let (size, perfect, shape) = {
             let st = self.state.borrow();
-            (st.pixel.brush_size, st.pixel.perfect)
+            (st.pixel.brush_size, st.pixel.perfect, st.pixel.brush_shape)
         };
-        let range = t::brush_range(grid.0, grid.1, 1.0);
+        let range = t::brush_range(grid.0 * self.ps, grid.1 * self.ps, 1.0);
         let spec = SliderSpec::new(1.0, range.max).curved(range.typed_max).step(1.0);
         let o = slider(ui, s, "px-size", "Size", size, &spec, &px_words(size), true);
         if let Some(v) = o.value {
             let v = t::typed_size(v, true).round().max(1.0);
             self.state.borrow_mut().set_pixel(|p| p.brush_size = v);
         }
+        ui.add_space(GAP);
+        if let Some(i) = controls::choice(ui, s, "px-tip", "Tip", &["Square", "Round"], usize::from(shape == fl_pixel::px::BrushShape::Round), true) {
+            self.state.borrow_mut().set_pixel(|p| p.brush_shape = if i == 1 { fl_pixel::px::BrushShape::Round } else { fl_pixel::px::BrushShape::Square });
+        }
+        ui.add_space(4.0);
+        controls::tip(ui, s, "The shape of the pencil's point. Square paints a full block of pixels, Round rounds off the corners of a bigger size.");
         ui.add_space(GAP);
         if controls::toggle(ui, s, "px-perfect", "Pixel perfect", perfect, true) {
             self.state.borrow_mut().set_pixel(|p| p.perfect = !perfect);
@@ -268,7 +274,7 @@ impl ToolOptionsPanel {
             self.state.borrow_mut().set_pixel(|o| o.dither_pattern = p);
         }
         ui.add_space(GAP);
-        let o = slider(ui, s, "px-dither-size", "Size", size, &SliderSpec::new(1.0, 32.0), &px_words(size), true);
+        let o = slider(ui, s, "px-dither-size", "Size", size, &SliderSpec::new(1.0, 32.0 * self.ps), &px_words(size), true);
         if let Some(v) = o.value {
             self.state.borrow_mut().set_pixel(|p| p.dither_size = v.round());
         }
@@ -277,7 +283,7 @@ impl ToolOptionsPanel {
         ui.add_space(GAP);
         self.pen_options(ui, cx, s, "dither", true, false, false);
         ui.add_space(GAP);
-        controls::tip(ui, s, "The dark squares take the stroke colour, the light ones the fill.");
+        controls::tip(ui, s, "The dark squares take colour A, the light ones colour B.");
     }
 
     fn pixel_shapes(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, tool: &str, grid: (f64, f64), stroke_on: bool) {
@@ -317,9 +323,9 @@ impl ToolOptionsPanel {
             ui,
             s,
             if wells {
-                "Shapes are drawn in Paint, as an outline, or filled when Filled is on."
+                "Shapes are drawn in colour A, as an outline, or filled when Filled is on."
             } else {
-                "On a pixel layer, shapes have a one pixel outline unless you turn on Thicker outline: the stroke colour round the edge and the fill colour inside (set either to none to leave it out). Hold Shift for a square, a circle or a clean line."
+                "On a pixel layer, shapes have a one pixel outline unless you turn on Thicker outline: colour B round the edge and colour A inside (set either to none to leave it out). Hold Shift for a square, a circle or a clean line."
             },
         );
     }
@@ -345,7 +351,7 @@ impl ToolOptionsPanel {
             self.state.borrow_mut().set_fill(|f| f.smooth = !o.smooth);
         }
         ui.add_space(GAP);
-        controls::tip(ui, s, "Click to pour the fill colour in. Mirror drawing makes the same fill on the other side too.");
+        controls::tip(ui, s, "Click to pour colour A in. Mirror drawing makes the same fill on the other side too.");
     }
 
     /// Mirror drawing: off, left and right, top and bottom or both ways, and where the mirror lines sit (in art pixels).
@@ -472,7 +478,7 @@ impl ToolOptionsPanel {
         let set = |me: &mut Self, k: &str, v: Value| me.state.borrow_mut().set_brush_fields(&[(k, v)]);
         let picture = brush.get("tip").and_then(Value::as_str) == Some("picture");
         // Size: a plain hard brush may be as wide as the canvas; the Pixel brush's stays as it was.
-        let max = if plain { t::brush_range(grid.0, grid.1, 1.0).max.min(300.0) } else { 120.0 };
+        let max = if plain { t::brush_range(grid.0 * self.ps, grid.1 * self.ps, 1.0).max.min(300.0 * self.ps) } else { 120.0 * self.ps };
         let size = num("size", 6.0);
         let o = slider(ui, s, "px-brush-size", "Size", size, &SliderSpec::new(1.0, max).curved(300.0), &format!("{}px", fmt(size)), true);
         if let Some(v) = o.value {
@@ -598,6 +604,10 @@ impl ToolOptionsPanel {
             ui.add_space(4.0);
             controls::tip(ui, s, "The most paint any pixel can get in one stroke.");
         });
+        if !plain {
+            ui.add_space(GAP);
+            self.pen_speed_fade(ui, s);
+        }
         ui.add_space(GAP);
         self.pixel_mirror(ui, s, grid);
         ui.add_space(GAP);
@@ -790,7 +800,7 @@ fn step_swatches(ui: &mut Ui, s: Skin, steps: &[[u8; 4]]) {
     }
 }
 
-/// A small picture of what the gradient makes from Paint to Back, as the tool would paint it: 48 pixels by 8, each drawn 4 wide.
+/// A small picture of what the gradient makes from A to B, as the tool would paint it: 48 pixels by 8, each drawn 4 wide.
 fn gradient_strip(ui: &mut Ui, from: [u8; 4], to: [u8; 4], palette: Vec<String>, colours: fl_pixel::gradient::GradientColours, dither: fl_pixel::dither::GradientDither) {
     use fl_pixel::gradient::{GradientLine, GradientShape, GradientSpec};
     const W: usize = 48;

@@ -63,63 +63,68 @@ fn quad(r: Rect, tl: Color32, tr: Color32, br: Color32, bl: Color32) -> Mesh {
 
 // ---------------------------------------------------------------- the boxes
 
+/// The two boxes, colour A at the top left and colour B behind it at the bottom right; the one in front is the one the picker changes.
+/// `a` and `b` are None when that box is set to none. `well` is the id of the box in front: "stroke" is A and "fill" is B (the old ids).
 #[allow(clippy::too_many_arguments)]
-pub fn wells(ui: &mut Ui, s: Skin, stack: Rect, fill: Option<&str>, stroke: Option<&str>, well: &str, acts: &mut Vec<Act>, icons: &mut Icons) {
-    let fill_r = Rect::from_min_size(stack.min, vec2(38.0, 38.0));
-    let stroke_r = Rect::from_min_size(stack.min + vec2(20.0, 20.0), vec2(38.0, 38.0));
-    let order = if well == "fill" { [("stroke", stroke_r), ("fill", fill_r)] } else { [("fill", fill_r), ("stroke", stroke_r)] };
-    let front_none = if well == "fill" { fill.is_none() } else { stroke.is_none() };
+pub fn wells(ui: &mut Ui, s: Skin, stack: Rect, a: Option<&str>, b: Option<&str>, well: &str, acts: &mut Vec<Act>, icons: &mut Icons) {
+    let a_r = Rect::from_min_size(stack.min, vec2(38.0, 38.0));
+    let b_r = Rect::from_min_size(stack.min + vec2(20.0, 20.0), vec2(38.0, 38.0));
+    let a_front = well != c::WELL_B;
+    let order = if a_front { [(c::WELL_B, b_r), (c::WELL_A, a_r)] } else { [(c::WELL_A, a_r), (c::WELL_B, b_r)] };
     for (which, r) in order {
-        let front = which == well;
-        let colour = if which == "fill" { fill } else { stroke };
-        let resp = ui.interact(r, Id::unique(("well", which)), Sense::click()).hand();
-        if resp.clicked() {
-            acts.push(Act::Well(if which == "fill" { "fill" } else { "stroke" }));
+        let is_a = which == c::WELL_A;
+        let front = is_a == a_front;
+        let colour = if is_a { a } else { b };
+        let resp = ui.interact(r, Id::unique(("well", which)), Sense::click_and_drag()).hand();
+        // A box carried to the page opens the colour wheel to be pinned on a place.
+        if let Some(c) = colour {
+            crate::app::wheel::edit::source(&resp, || crate::app::wheel::edit::Payload::Colour(c.to_string()));
         }
-        let name = if which == "fill" { "Fill colour" } else { "Stroke colour" };
+        if resp.clicked() {
+            acts.push(Act::Well(if is_a { c::WELL_A } else { c::WELL_B }));
+        }
+        let name = if is_a { "Colour A" } else { "Colour B" };
+        let job = if is_a { "It paints with the brush and the bucket, and fills new shapes." } else { "It outlines new shapes, and a right-click in pixel art paints with it." };
         let words = colour.unwrap_or("none");
-        resp.tip(if front { format!("{name}: {words}. This is the one the picker and swatches change. X switches to the other.") } else { format!("{name}: {words}. Click to change this one instead (X switches).") });
+        resp.tip(if front { format!("{name}: {words}. {job} The picker and swatches change this one. X swaps A and B.") } else { format!("{name}: {words}. {job} Click to change this one instead.") });
         let r = if front { Rect::from_center_size(r.center(), r.size() * 1.05) } else { r };
         let p = ui.painter().clone();
         if front {
             // A little shadow, then the bold ring of the chosen colour with a gap inside it.
-            for (grow, a) in [(4.0, 0.06), (3.0, 0.08), (2.0, 0.10)] {
-                p.rect_filled(r.translate(vec2(0.0, 3.0)).expand(grow - 2.0), rad(s), Color32::from_black_alpha((255.0 * a) as u8));
+            for (grow, al) in [(4.0, 0.06), (3.0, 0.08), (2.0, 0.10)] {
+                p.rect_filled(r.translate(vec2(0.0, 3.0)).expand(grow - 2.0), rad(s), Color32::from_black_alpha((255.0 * al) as u8));
             }
             p.rect_stroke(r.expand(2.0 + 1.5), CornerRadius::same(rad(s).nw + 3), Stroke::new(3.0, s.pal.chosen_bg), StrokeKind::Middle);
         }
         let edge = Stroke::new(1.0, with_alpha(s.pal.text, 0.25));
-        // The box in front with nothing on it is see-through, so what is behind it is cut away where they overlap.
-        if which == "stroke" && !front && front_none {
-            // Drawn in full; the hole is made when the front box is painted.
-        }
-        match (which, colour) {
-            (_, None) => {
-                if which == "stroke" {
-                    p.rect_filled(r, rad(s), s.pal.panel);
-                }
+        let letter_on = match colour {
+            None => {
+                p.rect_filled(r, rad(s), s.pal.panel);
                 p.rect_stroke(r, rad(s), edge, StrokeKind::Inside);
                 let slash = [pos2(r.left() + 2.0, r.bottom() - 2.0), pos2(r.right() - 2.0, r.top() + 2.0)];
                 p.with_clip_rect(r).line_segment(slash, Stroke::new(3.0, s.pal.danger));
+                s.pal.text
             }
-            ("fill", Some(hex)) => {
+            Some(hex) => {
                 paint_chip(&p, r, rad(s), rgba(hex), s.pal);
                 p.rect_stroke(r, rad(s), edge, StrokeKind::Inside);
+                let rgb = rgba(hex);
+                // A see-through colour shows the panel behind it, so judge the letter by what is really under it.
+                let al = rgb[3] as f32 / 255.0;
+                let mix = |ch: u8, back: u8| ch as f32 * al + back as f32 * (1.0 - al);
+                let back = s.pal.panel;
+                let lum = 0.299 * mix(rgb[0], back.r()) + 0.587 * mix(rgb[1], back.g()) + 0.114 * mix(rgb[2], back.b());
+                if lum > 150.0 { Color32::from_black_alpha(200) } else { Color32::from_white_alpha(230) }
             }
-            (_, Some(hex)) => {
-                // The stroke box is a ring: its colour round the edge, the panel showing through the middle.
-                p.rect_filled(r, rad(s), s.pal.panel);
-                paint_chip(&p.with_clip_rect(r), r, rad(s), rgba(hex), s.pal);
-                p.rect_filled(r.shrink(9.0), CornerRadius::same(rad(s).nw.saturating_sub(2)), s.pal.panel);
-                p.rect_stroke(r.shrink(9.0), CornerRadius::same(rad(s).nw.saturating_sub(2)), edge, StrokeKind::Inside);
-                p.rect_stroke(r, rad(s), edge, StrokeKind::Inside);
-            }
-        }
+        };
+        // The letter sits in the corner that stays uncovered: top left for A, bottom right for B.
+        let (at, anchor) = if is_a { (r.left_top() + vec2(5.0, 3.0), egui::Align2::LEFT_TOP) } else { (r.right_bottom() - vec2(5.0, 3.0), egui::Align2::RIGHT_BOTTOM) };
+        p.text(at, anchor, if is_a { "A" } else { "B" }, font(s.look, 800, 12.0), letter_on);
     }
     // The corner buttons: swap at the top right, the default pair at the bottom left.
     let swap = Rect::from_min_size(pos2(stack.right() - 17.0, stack.top() - 9.0), vec2(26.0, 26.0));
     let dflt = Rect::from_min_size(pos2(stack.left() - 9.0, stack.bottom() - 17.0), vec2(26.0, 26.0));
-    for (r, id, tip, is_swap) in [(swap, "swap", "Swap fill and stroke (Shift+X)", true), (dflt, "default", "Default colours: the theme's fill and a black stroke (Shift+D)", false)] {
+    for (r, id, tip, is_swap) in [(swap, "swap", "Swap colours A and B (X)", true), (dflt, "default", "Default colours: a dark A and the theme's highlight for B (Shift+D)", false)] {
         let resp = ui.interact(r, Id::unique(("well-corner", id)), Sense::click()).hand();
         if resp.hovered() {
             ui.painter().rect_filled(r, rad(s), s.pal.hover_bg);
@@ -164,7 +169,7 @@ fn swap_arrow(p: &Painter, centre: Pos2, size: f32, color: Color32) {
 // ---------------------------------------------------------------- what the box is made of
 
 const KINDS: [(&str, &str, &str); 6] = [
-    ("none", "None", "No colour: the fill or outline is left off"),
+    ("none", "None", "No colour: this box is left off, so nothing is filled or outlined with it"),
     ("solid", "Solid", "One colour"),
     ("linear", "Linear", "Colours blending along a straight line (linear gradient)"),
     ("radial", "Radial", "Colours blending out from the middle in a circle (radial gradient)"),
@@ -185,7 +190,7 @@ pub fn kinds(ui: &mut Ui, s: Skin, colour: &str, none: bool, kind: &str, pixel_w
     for (i, (id, label, tip)) in KINDS.iter().enumerate() {
         let (cx, cy) = (i % cols, i / cols);
         let r = Rect::from_min_size(area.min + vec2(cx as f32 * (tile_w + gap), cy as f32 * (tile_h + gap)), vec2(tile_w, tile_h));
-        // Gradients are for the colour boxes; the Pixel workspace's Paint and Back wells are plain.
+        // Gradients are for the colour boxes; the Pixel workspace's boxes are plain.
         let enabled = !pixel_wells || matches!(*id, "none" | "solid");
         let on = if *id == "none" { none } else { !none && *id == kind };
         let resp = ui.interact(r, Id::unique(("kind", *id)), if enabled { Sense::click() } else { Sense::hover() });
@@ -203,7 +208,7 @@ pub fn kinds(ui: &mut Ui, s: Skin, colour: &str, none: bool, kind: &str, pixel_w
         kind_picture(&p, s, pic, id, &base, fade);
         let g = layout(&p, label, font(s.look, 700, 10.0), with_alpha(if on || resp.hovered() { s.pal.text } else { s.pal.muted }, fade));
         p.galley(pos2(r.center().x - g.size().x / 2.0, r.bottom() - 4.0 - g.size().y), g, Color32::PLACEHOLDER);
-        let tip = if enabled { tip.to_string() } else { format!("{tip}. The Paint and Back wells are plain colours; gradients are for the Fill and Stroke boxes.") };
+        let tip = if enabled { tip.to_string() } else { format!("{tip}. The Pixel workspace boxes are plain colours; gradients are for the vector colour boxes.") };
         let resp = resp.tip(tip);
         if enabled && resp.clicked() {
             if *id == "none" {
@@ -335,7 +340,9 @@ pub fn swatch_grid(ui: &mut Ui, s: Skin, swatches: &[Value], colour: &str, has: 
             let sw = &swatches[i];
             let (hex, name, id) = (sw.get("color").and_then(Value::as_str).unwrap_or("#000000"), sw.get("name").and_then(Value::as_str).unwrap_or(""), sw.get("id").and_then(Value::as_str).unwrap_or(""));
             let on = hex.eq_ignore_ascii_case(colour);
-            let resp = ui.interact(r, Id::unique(("swatch", id)), Sense::click()).hand();
+            let resp = ui.interact(r, Id::unique(("swatch", id)), Sense::click_and_drag()).hand();
+            // Carried to the page, it opens the colour wheel to be pinned on a place.
+            crate::app::wheel::edit::source(&resp, || crate::app::wheel::edit::Payload::Colour(hex.to_string()));
             let rr = if resp.hovered() { Rect::from_center_size(r.center(), r.size() * 1.12) } else { r };
             chip_box(ui.painter(), s, rr, hex, on);
             if resp.clicked() {
@@ -372,7 +379,8 @@ pub fn recent_grid(ui: &mut Ui, s: Skin, recent: &[String], colour: &str, acts: 
     for (i, hex) in recent.iter().enumerate() {
         let r = Rect::from_min_size(area.min + vec2((i % per) as f32 * (SW + SW_GAP), (i / per) as f32 * (SW + SW_GAP)), vec2(SW, SW));
         let on = hex.eq_ignore_ascii_case(colour);
-        let resp = ui.interact(r, Id::unique(("recent", i)), Sense::click()).hand();
+        let resp = ui.interact(r, Id::unique(("recent", i)), Sense::click_and_drag()).hand();
+        crate::app::wheel::edit::source(&resp, || crate::app::wheel::edit::Payload::Colour(hex.clone()));
         let rr = if resp.hovered() { Rect::from_center_size(r.center(), r.size() * 1.12) } else { r };
         chip_box(ui.painter(), s, rr, hex, on);
         if resp.clicked() {

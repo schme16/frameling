@@ -7,9 +7,12 @@ use crate::contact::Sheet;
 use crate::icons::{build_icns, build_ico, favicon_html, favicon_manifest, favicon_readme, fit_of, fit_rect, plan_favicon, plan_icons};
 use crate::engines::{build_sheet_files, SheetJob};
 use crate::gif::{build_palette, sample_frames, GifOptions, GifWriter};
-use crate::plan::{frame_number, plan_export, plan_frames, slug, Plan, MAX_SHEET_SIDE};
+use crate::layer_export::LayerSet;
+use crate::plan::{frame_number, plan_export, plan_frames, slug, typed_name, Plan, MAX_SHEET_SIDE};
 use crate::pngio::encode_png;
-use crate::settings::{format_info, ExportSettings, RangeKind};
+use crate::settings::{format_info, ExportSettings, RangeKind, SheetSettings};
+use crate::sheet::{crop_image, Rect};
+use crate::visible::{even_box, union, visible_box_of, CORNER};
 use crate::stills::{build_animated_webp, encode_jpeg, encode_webp_still, jpeg_quality_of, webp_delays, webp_lossless_of, webp_quality_of, WebpFrameIn, WebpOut};
 use crate::svg::{frame_svg_export, SvgOptions};
 use anyhow::{anyhow, Result};
@@ -106,6 +109,9 @@ fn export_doc(doc: &Value, back: Back) -> Value {
 
 struct Drawer<'a> {
     doc: Value,
+    /// Layers as the pictures: picture N is layer N on its own, so `doc` is only looked at for the page.
+    layers: Option<&'a LayerSet<'a>>,
+    back: Back,
     blobs: &'a Blobs,
     opts: RenderOptions,
     scale: f64,
@@ -113,16 +119,58 @@ struct Drawer<'a> {
     size: (u32, u32),
     cpu: CpuOptions,
     notes: std::sync::Mutex<Vec<String>>,
+    /// Every picture is cut to this box (the one that fits every frame of an animation, from "Trim to what's visible").
+    crop: Option<Rect>,
 }
 
 impl Drawer<'_> {
     fn draw(&self, frame: usize) -> Result<Image> {
-        self.draw_view(frame, &View { width: self.size.0, height: self.size.1, transform: [self.scale, 0.0, 0.0, self.scale, 0.0, 0.0] })
+        let img = self.draw_view(frame, &self.full_view())?;
+        Ok(match self.crop {
+            Some(r) => crop_image(&img, r),
+            None => img,
+        })
+    }
+
+    fn full_view(&self) -> View {
+        View { width: self.size.0, height: self.size.1, transform: [self.scale, 0.0, 0.0, self.scale, 0.0, 0.0] }
+    }
+
+    /// The whole frame, and the box around its art. The art is judged on the layers that are showing with no page behind them, so a painted
+    /// background never counts as something to keep.
+    fn draw_with_box(&self, frame: usize) -> Result<(Image, Option<Rect>)> {
+        let view = self.full_view();
+        let img = self.draw_view(frame, &view)?;
+        let art = if self.back == Back::None { visible_box_of(&img) } else { visible_box_of(&self.render(frame, &view, &RenderOptions { background: false, ..self.opts })?) };
+        Ok((img, art))
+    }
+
+    /// The frame cut to the box around its own art. A frame with nothing visible comes out as one pixel, and says so.
+    fn draw_own(&self, frame: usize, label: &str) -> Result<Image> {
+        let (img, art) = self.draw_with_box(frame)?;
+        if art.is_none() {
+            self.note(format!("{label} has nothing visible in it, so it came out as a 1 pixel picture."));
+        }
+        Ok(crop_image(&img, art.unwrap_or(CORNER)))
+    }
+
+    fn note(&self, line: String) {
+        let mut n = self.notes.lock().unwrap();
+        if !n.contains(&line) {
+            n.push(line);
+        }
     }
 
     /// The frame drawn into any view: a small picture on a contact sheet, or an icon's size.
     fn draw_view(&self, frame: usize, view: &View) -> Result<Image> {
-        let scene = build_scene_blobs(&self.doc, self.blobs, frame as f64, &self.opts, view);
+        self.render(frame, view, &self.opts)
+    }
+
+    fn render(&self, frame: usize, view: &View, opts: &RenderOptions) -> Result<Image> {
+        let scene = match self.layers {
+            Some(set) => build_scene_blobs(&export_doc(&set.doc_of(frame), self.back), self.blobs, set.frame as f64, opts, view),
+            None => build_scene_blobs(&self.doc, self.blobs, frame as f64, opts, view),
+        };
         if !scene.unsupported.is_empty() {
             let mut n = self.notes.lock().unwrap();
             for u in &scene.unsupported {
@@ -194,12 +242,22 @@ impl Drop for Relax {
 
 /// Runs the export the settings ask for.
 pub fn run_export(ctx: &RunCtx) -> Result<Made, Stop> {
+    run_with(ctx, None)
+}
+
+/// The same with a set of layers as the pictures, one each: `ctx.doc` is the set's own `strip`.
+pub(crate) fn run_layers(ctx: &RunCtx, set: &LayerSet) -> Result<Made, Stop> {
+    run_with(ctx, Some(set))
+}
+
+fn run_with(ctx: &RunCtx, layers: Option<&LayerSet>) -> Result<Made, Stop> {
     let _relax = Relax;
     let st = ctx.settings;
-    let plan = plan_export(ctx.doc, st, ctx.current_frame);
+    let mut plan = plan_export(ctx.doc, st, ctx.current_frame);
     if let Some(p) = &plan.problem {
         return Err(Stop::Problem(p.clone()));
     }
+    let count = plan.count;
     let info = format_info(&st.format);
     // A WebM can only be see-through when this computer has a codec that carries it.
     if st.format == "prores" {
@@ -212,7 +270,7 @@ pub fn run_export(ctx: &RunCtx) -> Result<Made, Stop> {
     };
     let alpha_ok = video_support.as_ref().map_or(info.alpha, |v| st.format == "webm" && v.alpha);
     let back = background_for(ctx.doc, st.transparent, alpha_ok);
-    let step = |done: usize, label: String| (ctx.progress)(Progress { done, total: plan.count, label });
+    let step = |done: usize, label: String| (ctx.progress)(Progress { done, total: count, label });
     match st.format.as_str() {
         "svg" => {
             step(0, "Writing the drawing".into());
@@ -304,16 +362,41 @@ pub fn run_export(ctx: &RunCtx) -> Result<Made, Stop> {
         "png" | "pngseq" | "gif" | "apng" | "sheet" | "jpeg" | "webp" | "contact" | "icons" | "favicon" | "stickers" | "mp4" | "webm" | "prores" => {}
         other => return Err(Stop::Problem(format!("Frameling can't make {} here.", format_info(other).title))),
     }
-    let drawer = Drawer {
+    let mut drawer = Drawer {
         doc: export_doc(ctx.doc, back),
+        layers,
+        back,
         blobs: ctx.blobs,
         opts: RenderOptions { background: back != Back::None, ..RenderOptions::default() },
         scale: st.scale,
         size: (plan.width, plan.height),
         cpu: CpuOptions { threads: ctx.threads, quality: true },
         notes: Default::default(),
+        crop: None,
     };
     let frames = plan_frames(&plan);
+    // Trimming an animation: one box that fits every frame, so nothing jumps. Videos need it even.
+    if st.trims() && matches!(st.format.as_str(), "gif" | "apng" | "webp" | "mp4" | "webm" | "prores") {
+        let mut art: Option<Rect> = None;
+        let mut seen = std::collections::HashSet::new();
+        for (i, f) in frames.iter().enumerate() {
+            check(ctx.cancel)?;
+            if !seen.insert(*f) {
+                continue;
+            }
+            step(i, "Finding what's visible".into());
+            art = union(art, drawer.draw_with_box(*f)?.1);
+        }
+        if art.is_none() {
+            drawer.note("Nothing is visible in any frame, so the picture is as small as it can be.".into());
+        }
+        let mut r = art.unwrap_or(CORNER);
+        if info.video {
+            r = even_box(r, plan.width, plan.height);
+        }
+        (plan.width, plan.height) = (r.w, r.h);
+        drawer.crop = Some(r);
+    }
     if st.format == "prores" {
         let output = make_prores(ctx, &plan, &frames, &drawer, back, &step)?;
         return Ok(Made { output, notes: drawer.notes.into_inner().unwrap() });
@@ -334,6 +417,8 @@ pub struct RawFrame {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+    /// The box around the art, when the settings trim (None = nothing is visible, or trimming is off).
+    pub art: Option<Rect>,
 }
 
 /// Every frame the settings choose, as plain pictures drawn the way an export draws them, in plain order whatever a clip's own play settings are
@@ -350,20 +435,23 @@ pub fn draw_frames(ctx: &RunCtx) -> Result<(Plan, Vec<RawFrame>), Stop> {
     let back = background_for(ctx.doc, st.transparent, true);
     let drawer = Drawer {
         doc: export_doc(ctx.doc, back),
+        layers: None,
+        back,
         blobs: ctx.blobs,
         opts: RenderOptions { background: back != Back::None, ..RenderOptions::default() },
         scale: st.scale,
         size: (plan.width, plan.height),
         cpu: CpuOptions { threads: ctx.threads, quality: true },
         notes: Default::default(),
+        crop: None,
     };
     let mut out = Vec::with_capacity(plan.count);
     for i in 0..plan.count {
         check(ctx.cancel)?;
         (ctx.progress)(Progress { done: i, total: plan.count, label: "Drawing the frames".into() });
         let frame = plan.range.start + i;
-        let img = drawer.draw(frame)?;
-        out.push(RawFrame { frame, width: img.width, height: img.height, rgba: img.rgba });
+        let (img, art) = if st.trims() { drawer.draw_with_box(frame)? } else { (drawer.draw(frame)?, None) };
+        out.push(RawFrame { frame, width: img.width, height: img.height, rgba: img.rgba, art });
     }
     Ok((plan, out))
 }
@@ -472,11 +560,23 @@ fn make_video(ctx: &RunCtx, plan: &Plan, frames: &[usize], drawer: &Drawer, back
 fn make(ctx: &RunCtx, plan: &Plan, frames: &[usize], drawer: &Drawer, back: Back, step: &dyn Fn(usize, String)) -> Result<Output, Stop> {
     let st = ctx.settings;
     let fps = f_or(ctx.doc, "fps", 12.0);
+    // One picture of a frame, cut to its own art when "Trim to what's visible" is on.
+    let trims = st.trims();
+    let pic = |i: usize, f: usize| -> Result<Image> {
+        if !trims {
+            return drawer.draw(f);
+        }
+        let label = match drawer.layers {
+            Some(set) => format!("The layer {}", set.names[i]),
+            None => format!("Frame {}", f + 1),
+        };
+        drawer.draw_own(f, &label)
+    };
     match st.format.as_str() {
         "png" => {
             step(0, "Drawing the picture".into());
             check(ctx.cancel)?;
-            let img = drawer.draw(frames[0])?;
+            let img = pic(0, frames[0])?;
             Ok(Output::File { name: format!("{}.png", plan.name), bytes: encode_png(&img)? })
         }
         "pngseq" => {
@@ -485,8 +585,9 @@ fn make(ctx: &RunCtx, plan: &Plan, frames: &[usize], drawer: &Drawer, back: Back
             for (i, f) in frames.iter().enumerate() {
                 check(ctx.cancel)?;
                 step(i, format!("Drawing frame {} of {}", i + 1, plan.count));
-                let img = drawer.draw(*f)?;
-                zip.start_file(format!("{}-{}.png", plan.name, frame_number(i, plan.count)), o).map_err(|e| anyhow!("zip: {e}"))?;
+                let img = pic(i, *f)?;
+                let tail = drawer.layers.map_or_else(|| frame_number(i, plan.count), |set| set.names[i].clone());
+                zip.start_file(format!("{}-{tail}.png", plan.name), o).map_err(|e| anyhow!("zip: {e}"))?;
                 zip.write_all(&encode_png(&img)?).map_err(|e| anyhow!("zip: {e}"))?;
             }
             step(plan.count, "Packing the zip".into());
@@ -532,22 +633,36 @@ fn make(ctx: &RunCtx, plan: &Plan, frames: &[usize], drawer: &Drawer, back: Back
         }
         "sheet" => {
             let mut imgs = Vec::with_capacity(plan.count);
+            // Each frame is cut to its own art, and the engine files say where it sat.
+            let mut boxes: Vec<Rect> = Vec::new();
+            let mut blank = 0;
             for (i, f) in frames.iter().enumerate() {
                 check(ctx.cancel)?;
                 step(i, format!("Drawing frame {} of {}", i + 1, plan.count));
-                imgs.push(drawer.draw(*f)?);
+                if trims {
+                    let (img, art) = drawer.draw_with_box(*f)?;
+                    blank += art.is_none() as usize;
+                    boxes.push(art.unwrap_or(CORNER));
+                    imgs.push(img);
+                } else {
+                    imgs.push(drawer.draw(*f)?);
+                }
             }
+            if blank > 0 {
+                drawer.note(format!("{blank} {} nothing visible, so {} a 1 pixel picture on the sheet.", if blank == 1 { "frame has" } else { "frames have" }, if blank == 1 { "it is" } else { "they are" }));
+            }
+            let sheet = SheetSettings { trim: trims, ..st.sheet.clone() };
             step(plan.count, "Packing the sheet".into());
             check(ctx.cancel)?;
-            let slices = crate::slices::slices_for_export(fl_doc::jv::list(ctx.doc, "layers"), st.scale, Some((plan.range.start, plan.range.end)));
-            let out = build_sheet_files(&SheetJob { slices: &slices, doc: ctx.doc, sheet: &st.sheet, frames: imgs, range: (plan.range.start, plan.range.end), whole: st.range == RangeKind::All, clip_id: st.clip_id.as_deref(), scale: st.scale, name: &plan.name, max_side: MAX_SHEET_SIDE, pixel_art: is_crisp(ctx.doc), native_bounce: false })?;
+            let slices = if drawer.layers.is_some() { Vec::new() } else { crate::slices::slices_for_export(fl_doc::jv::list(ctx.doc, "layers"), st.scale, Some((plan.range.start, plan.range.end))) };
+            let out = build_sheet_files(&SheetJob { slices: &slices, doc: ctx.doc, sheet: &sheet, frames: imgs, range: (plan.range.start, plan.range.end), whole: st.range == RangeKind::All, clip_id: st.clip_id.as_deref(), scale: st.scale, name: &plan.name, typed_name: crate::plan::typed_name(st).is_some(), max_side: MAX_SHEET_SIDE, pixel_art: is_crisp(ctx.doc), native_bounce: false, boxes: trims.then_some(boxes) })?;
             let folder = out.main.trim_end_matches(".png").to_string();
             Ok(Output::Files { folder, files: out.files, main: out.main })
         }
         "jpeg" => {
             step(0, "Drawing the picture".into());
             check(ctx.cancel)?;
-            let img = drawer.draw(frames[0])?;
+            let img = pic(0, frames[0])?;
             step(0, "Making the JPEG".into());
             Ok(Output::File { name: format!("{}.jpg", plan.name), bytes: encode_jpeg(&img, jpeg_quality_of(st))? })
         }
@@ -595,7 +710,7 @@ fn make(ctx: &RunCtx, plan: &Plan, frames: &[usize], drawer: &Drawer, back: Back
         }
         "icons" | "favicon" => {
             let fav = st.format == "favicon";
-            let (icons, favicon) = (plan_icons(st.icon_files.unwrap_or_default(), &slug(doc_name_of(ctx.doc), "icon")), plan_favicon());
+            let (icons, favicon) = (plan_icons(st.icon_files.unwrap_or_default(), &typed_name(st).unwrap_or_else(|| slug(doc_name_of(ctx.doc), "icon"))), plan_favicon());
             let sizes = if fav { favicon.sizes.clone() } else { icons.sizes.clone() };
             let fit = fit_of(st);
             let mut pngs: HashMap<u32, Vec<u8>> = HashMap::new();
@@ -638,7 +753,7 @@ fn make(ctx: &RunCtx, plan: &Plan, frames: &[usize], drawer: &Drawer, back: Back
         }
         "stickers" => {
             let services = crate::stickers::sticker_pick(st.sticker_for.as_deref());
-            let base = slug(doc_name_of(ctx.doc), "sticker");
+            let base = typed_name(st).unwrap_or_else(|| slug(doc_name_of(ctx.doc), "sticker"));
             let fit = fit_of(st);
             let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
             let o = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
@@ -673,7 +788,7 @@ fn make(ctx: &RunCtx, plan: &Plan, frames: &[usize], drawer: &Drawer, back: Back
                             b
                         }
                     };
-                    let name = if plan.count == 1 { base.clone() } else { format!("{base}-{}", crate::plan::frame_number(i, plan.count)) };
+                    let name = if let Some(set) = drawer.layers { format!("{base}-{}", set.names[i]) } else if plan.count == 1 { base.clone() } else { format!("{base}-{}", crate::plan::frame_number(i, plan.count)) };
                     zip.start_file(format!("{}/{name}.{}", sv.id, sv.kind.ext()), o).map_err(|e| anyhow!("zip: {e}"))?;
                     zip.write_all(&bytes).map_err(|e| anyhow!("zip: {e}"))?;
                 }

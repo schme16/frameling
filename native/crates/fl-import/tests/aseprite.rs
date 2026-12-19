@@ -16,7 +16,8 @@ fn cases() -> serde_json::Map<String, Value> {
 fn every_file_makes_the_document_today_makes() {
     let mut count = 0;
     for (name, want) in cases() {
-        if name == "add" {
+        // "deep" has its own test: folders go deeper than they did in the app these answers came from.
+        if name == "add" || name == "deep" {
             continue;
         }
         let bytes = std::fs::read(goldens("aseprite").join(format!("{name}.aseprite"))).unwrap();
@@ -32,6 +33,20 @@ fn every_file_makes_the_document_today_makes() {
     }
     fl_doc::doc::set_uid_source(None);
     assert!(count > 20, "{count} files checked");
+}
+
+#[test]
+fn groups_past_eight_levels_stay_folders() {
+    let bytes = std::fs::read(goldens("aseprite").join("deep.aseprite")).unwrap();
+    let file = parse_aseprite(&bytes).unwrap();
+    let made = aseprite_doc(&file, "sprite").unwrap();
+    let groups = file.layers.iter().filter(|l| l.kind == 1).count();
+    let folders = made.doc["folders"].as_object().unwrap();
+    assert!(groups > 8, "the file nests {groups}");
+    assert_eq!(folders.len(), groups);
+    let deepest = folders.keys().map(|id| fl_doc::folders::folder_level(&made.doc, id)).max();
+    assert!(deepest > Some(8), "{deepest:?}");
+    assert!(!json!(made.notes).to_string().contains("levels deep"), "{:?}", made.notes);
 }
 
 #[test]

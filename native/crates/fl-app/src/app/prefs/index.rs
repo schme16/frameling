@@ -202,6 +202,39 @@ pub fn native_rows() -> Vec<PrefRow> {
     };
     vec![
         row("pen.tablet", "Your tablet's buttons and dials", "Teach Frameling what your tablet's buttons, keys and dials send, then say what each does.", &["kamvas", "huion", "wacom", "express keys", "pad", "dial", "wheel", "learn", "driver", "shortcut keys"], "Your tablet's buttons and dials"),
+        PrefRow {
+            id: "pen.wheel".into(),
+            page: Page::Pen,
+            label: "Tool wheel".into(),
+            hint: Some("A ring of twelve places round your pointer, opened by holding the ` key or a pen button. Choose what each place does.".into()),
+            also: ["radial", "pie menu", "quick menu", "ring", "flick", "backtick", "pen button", "barrel", "tools", "swap tools"].iter().map(|s| s.to_string()).collect(),
+            group: Some("Tool wheel".into()),
+            find: Some("Tool wheel".into()),
+            kind: Kind::Setting,
+            command_id: None,
+        },
+        PrefRow {
+            id: "pen.colourwheel".into(),
+            page: Page::Pen,
+            label: "Colour wheel".into(),
+            hint: Some("A ring of your colours round your pointer, opened by holding Shift and the ` key or a pen button. Flick toward one and let go.".into()),
+            also: ["radial", "pie menu", "quick menu", "ring", "flick", "backtick", "pen button", "barrel", "colours", "swatches", "recent colours", "palette"].iter().map(|s| s.to_string()).collect(),
+            group: Some("Colour wheel".into()),
+            find: Some("Colour wheel".into()),
+            kind: Kind::Setting,
+            command_id: None,
+        },
+        PrefRow {
+            id: "general.starting-colours".into(),
+            page: Page::General,
+            label: "Starting colours".into(),
+            hint: Some("The pair of colours A and B you start with, and the pair Shift+D brings back: black and white, or a dark ink and your theme's highlight.".into()),
+            also: ["colour a", "colour b", "default colours", "black and white", "reset colours", "shift d", "stroke", "fill", "ink", "first colours"].iter().map(|s| s.to_string()).collect(),
+            group: None,
+            find: Some("Starting colours".into()),
+            kind: Kind::Setting,
+            command_id: None,
+        },
         row("pen.tablet.also", "Also do what a key normally does", "Keep a tablet key's usual job as well as the action you gave it.", &["tablet key", "pad", "shortcut"], "Also do what a key normally does"),
     ]
 }

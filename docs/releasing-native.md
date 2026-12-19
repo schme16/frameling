@@ -22,8 +22,12 @@ download the new app by hand, and its first start carries their settings over.
 
 ## The files
 
-`<version>` is `version` in `native/Cargo.toml`, without a `v`. Raise it for a build that should count as new: the updater offers a
-release only when its version is higher than the running app's, and reads the version from these names, not from the release's tag.
+`<version>` is `version` in `native/Cargo.toml`, without a `v`. The updater offers a release only when its version is higher than the
+running app's, and reads the version from these names, not from the release's tag. So the build counts up by itself: when Cargo.toml's
+version isn't above the newest published release, the workflow takes the next patch number after that release (0.5.0 published, so
+the next build is 0.5.1) and writes it into Cargo.toml on the runner, so the app's own version matches. Raise Cargo.toml yourself for
+a bigger step (0.6.0). `npm run install-local` counts up too: each build adds one to the patch number in Cargo.toml, to be committed
+with the work. Drafts don't count, so two drafts in a row can share a number until one is published.
 
 | File | What it is |
 | --- | --- |

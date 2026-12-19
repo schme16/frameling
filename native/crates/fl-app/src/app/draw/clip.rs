@@ -76,6 +76,14 @@ pub enum ToolCmd {
     Xform(super::transform::XCmd),
     /// What the Record a move bar and commands asked of the last recording.
     Record(super::gestures::record_tool::RecAct),
+    /// Undo pressed in the middle of a press: call the press off.
+    CancelPress,
+    /// Undo while pasted or moved pixels float: they go back, and the drawing is left as it was.
+    PutBackPixels,
+    /// Turn the pixel text kept as words on this layer's drawing into pixels (`text.pixelBake`).
+    BakePixelText,
+    /// What the Select tool on a tilemap layer has besides the shared commands (`tile/select.rs`).
+    Tiles(super::tile::select::TileCmd),
 }
 
 #[derive(Default)]
@@ -201,6 +209,13 @@ impl Draw {
     }
 
     pub fn run_cmd(&mut self, c: ToolCmd, cx: &mut Cx) {
+        // Undo, or Escape, while a press is still in hand calls the press off and does nothing else.
+        if matches!(c, ToolCmd::CancelPress | ToolCmd::SelectNone) && self.cancel_press(cx) {
+            return;
+        }
+        if c == ToolCmd::CancelPress {
+            return;
+        }
         // The Collision tool takes Backspace and Delete first: a corner back, or the picked shape.
         if matches!(c, ToolCmd::Delete) && cx.store.ui().tool == "tile-shape" && self.tile_key("Backspace", cx) {
             return;
@@ -214,6 +229,10 @@ impl Draw {
                     return;
                 }
             }
+        }
+        // On a tilemap layer the Select tool's pick has the shared commands.
+        if self.tile_cmd(&c, cx) {
+            return;
         }
         // The Transform tool takes Escape and the arrow keys while it is in hand.
         if self.xf_intercept(&c, cx) {
@@ -255,11 +274,13 @@ impl Draw {
             ToolCmd::Style(req) => self.style_selected(cx, &req),
             ToolCmd::Edit(c) => self.run_edit(c, cx),
             ToolCmd::TypeInto(id) => self.type_into(cx, &id),
+            ToolCmd::BakePixelText => self.pixel_text_bake(cx),
             ToolCmd::Clone(c) => self.clone_cmd(c, cx),
             ToolCmd::Flatten => self.flatten_brush(cx),
             ToolCmd::Gest(a) => self.gest_act(a, cx),
             ToolCmd::Xform(x) => self.xf_cmd(x, cx),
             ToolCmd::Record(a) => self.record_act(a, cx),
+            ToolCmd::CancelPress => {}
             ToolCmd::Flip { horizontal } => {
                 let sel = self.selected_now(cx.store);
                 let parts = self.current_parts_now(cx.store);
@@ -293,6 +314,10 @@ impl Draw {
             }
             ToolCmd::Invert | ToolCmd::PixelOp(_) => {}
             ToolCmd::Nudge { dx, dy } => self.transform_selected(cx, "Nudge", MatrixFor::All(translate(dx, dy)), Some("nudge")),
+            // Off a pixel layer there is nothing floating to put back, unless the layer changed under it.
+            ToolCmd::PutBackPixels => self.cancel_floating(),
+            // Off a tilemap layer there is nothing picked to send.
+            ToolCmd::Tiles(_) => {}
         }
     }
 
@@ -316,6 +341,9 @@ impl Draw {
         self.set_clip_flag(super::commands::HAS_PIXELS, self.px.clip.is_some());
         self.set_clip_flag(super::commands::HAS_PIXEL_SELECTION, self.px.sel.is_some() || self.px.float.is_some());
         self.set_clip_flag(super::commands::XFORM_DIRTY, self.xf_dirty());
+        let (picked, copied) = self.tile.sel_flags();
+        self.set_clip_flag(super::commands::HAS_TILE_SELECTION, picked);
+        self.set_clip_flag(super::commands::HAS_TILES, copied);
     }
 
     fn copy_selected(&mut self, store: &Store) {
