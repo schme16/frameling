@@ -73,6 +73,14 @@ use theme::{Look, Mode, Palette, Themes};
 /// What a greyed command that needs frames says (`ADD_ANIMATION_FIRST`).
 pub const ADD_ANIMATION_FIRST: &str = "This drawing has no animation yet. Add animation first, from the Animate menu or by searching \"animation\".";
 
+/// Does this command change the layers, the frames or the artboards, or make something new of the whole drawing? What is still being moved
+/// or typed has to be down first, or it would be lost with no way to bring it back.
+pub fn needs_landing(id: &str) -> bool {
+    const GROUPS: [&str; 15] = ["layers.", "timeline.", "artboards.", "animation.", "symbols.", "tween.", "motion.", "effects.", "convert.", "camera.", "rig.", "repeat.", "trim.", "document.", "flow."];
+    const ONES: [&str; 12] = ["pixel.changeWay", "pixel.makeItMove", "pixel.framesToBoards", "pixel.boardsToFrames", "pixel.shareLayers", "pixel.unshareLayers", "pixel.rotate", "colors.recolourAll", "colors.recolourLayer", "colors.recolourFrame", "text.toShapes", "file.save"];
+    GROUPS.iter().any(|g| id.starts_with(g)) || ONES.contains(&id)
+}
+
 /// What Copy and Cut leave on the computer's clipboard, so that Ctrl+V reaches the app (see `run_now`).
 pub const CLIPBOARD_NOTE: &str = "Frameling shapes";
 
@@ -141,6 +149,10 @@ pub struct Shell {
     /// The interface size the window was last given.
     zoom: f32,
     queue: Vec<String>,
+    /// Pixels being moved, a transform or words being typed are still in the air: a command that changes layers, frames or artboards waits in
+    /// `held` until they are put down (`land_then_run`).
+    pub loose: bool,
+    held: Vec<String>,
     /// The commands that ran, for the quests to notice (`take_ran`).
     ran: Vec<String>,
     /// Quill, for the toasts he stands in.
@@ -233,6 +245,8 @@ impl Shell {
             help: crate::app::help::Help::new(),
             zoom: 1.0,
             queue: Vec::new(),
+            loose: false,
+            held: Vec::new(),
             ran: Vec::new(),
             quill: crate::app::files::quill::Quill::new(),
             space_held: false,
@@ -376,10 +390,28 @@ impl Shell {
         self.notice = Some((msg, Instant::now()));
     }
 
+    /// The commands that waited for what was in the air.
+    pub fn has_held(&self) -> bool {
+        !self.held.is_empty()
+    }
+
+    /// Runs the commands that waited, now that everything is down.
+    pub fn run_held(&mut self, ctx: &Context) {
+        self.loose = false;
+        for id in std::mem::take(&mut self.held) {
+            self.run_now(ctx, &id);
+        }
+    }
+
     fn run_now(&mut self, ctx: &Context, id: &str) {
         let Some(c) = self.registry.get_command(id) else { return };
         if !self.enabled(&c) {
             self.explain(&c);
+            return;
+        }
+        if self.loose && needs_landing(id) {
+            self.held.push(id.to_string());
+            ctx.request_repaint();
             return;
         }
         self.ran.push(id.to_string());
@@ -649,6 +681,7 @@ impl Shell {
                     self.space_held = false;
                     None
                 }
+                Event::Key { key: Key::Escape, pressed: true, .. } if row_menu_up(ctx) => None,
                 Event::Key { key, pressed: true, .. } if focused && !typing && control_key(*key) => None,
                 Event::Key { key, physical_key, pressed: true, modifiers, .. } => Some(keyboard::key_event(*key, *physical_key, *modifiers)),
                 // Ctrl+C, X and V arrive as clipboard events, not as keys: outside a text box they are the Copy, Cut and Paste commands.
@@ -1283,7 +1316,26 @@ pub fn command(shell: &Shell, id: &str) -> Option<Rc<Command>> {
 /// A text box has the keyboard (not just any control): what it types must not also run shortcuts.
 pub fn text_box_has_keyboard(ctx: &Context) -> bool {
     let area: Option<egui::Id> = ctx.data(|d| d.get_temp(typing_area_key()));
-    ctx.memory(|m| m.focused()).is_some_and(|id| Some(id) == area || egui::text_edit::TextEditState::load(ctx, id).is_some())
+    // While words on the page are typed, a slider or font button with the keyboard still leaves every key to them (Delete must not delete
+    // the text).
+    crate::app::controls::has_the_keyboard(ctx) || ctx.memory(|m| m.focused()).is_some_and(|id| Some(id) == area || egui::text_edit::TextEditState::load(ctx, id).is_some())
+}
+
+fn row_menu_key() -> egui::Id {
+    egui::Id::NULL.with("frameling row menu")
+}
+
+/// Says that a right-click menu of a panel's row is open, each pass it is: Escape shuts it and does nothing else (Deselect used to take
+/// the key first, and the menu stayed).
+pub fn mark_row_menu(ctx: &Context) {
+    // The pass is read first: egui is locked while its data is open.
+    let now = ctx.cumulative_pass_nr();
+    ctx.data_mut(|d| d.insert_temp(row_menu_key(), now));
+}
+
+fn row_menu_up(ctx: &Context) -> bool {
+    let now = ctx.cumulative_pass_nr();
+    ctx.data(|d| d.get_temp::<u64>(row_menu_key())).is_some_and(|at| at + 1 >= now)
 }
 
 fn typing_area_key() -> egui::Id {
@@ -1305,6 +1357,26 @@ pub fn control_key(key: Key) -> bool {
 mod focus_key_tests {
     use super::{control_key, text_box_has_keyboard};
     use egui::{Context, Key, RawInput};
+
+    #[test]
+    fn an_open_row_menu_is_known_for_the_pass_after_it_was_drawn_and_no_longer() {
+        let ctx = Context::default();
+        let pass = |mark: bool| {
+            let mut up = false;
+            ctx.run_ui(RawInput::default(), |ui| {
+                up = super::row_menu_up(ui.ctx());
+                if mark {
+                    super::mark_row_menu(ui.ctx());
+                }
+            })
+            .textures_delta
+            .clear();
+            up
+        };
+        assert!(!pass(true));
+        assert!(pass(false), "it was open when last drawn");
+        assert!(!pass(false), "and is gone now");
+    }
 
     /// The report: Ctrl+Z did nothing once a slider or button had been clicked. Only a text box takes every key; a focused control
     /// takes just the keys it works with, and Z is not one of them.

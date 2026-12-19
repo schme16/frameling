@@ -2,6 +2,7 @@
 //! sits, and where the caret and the selection go. Everything is in whole art pixels (cells), so the result lands on the grid and never
 //! needs smoothing. Text indexes count characters (the TypeScript counts UTF-16 units: the same for everything the fonts draw).
 
+use crate::parts::{Look, Part};
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
@@ -311,6 +312,8 @@ pub struct PixelLine {
     /// Where the line starts and how wide the drawn letters are, in cells from the anchor.
     pub x: i64,
     pub w: i64,
+    /// How tall its caret is (lines with bigger letters are taller).
+    pub h: i64,
     pub chars: Vec<PixelChar>,
 }
 
@@ -401,11 +404,125 @@ pub fn layout_pixel_text(text: &str, style: &PixelTextStyle) -> PixelLayout {
             y: top_f * sc,
             x: off_f * sc,
             w: p.drawn * sc,
+            h: (font.cap + font.below) * sc,
             chars: p.chars.iter().map(|(index, _, cx, adv)| PixelChar { index: *index, x: (off_f + cx) * sc, adv: adv * sc }).collect(),
         });
     }
     let h_f = (passes.len() as i64 - 1) * pitch_f + font.cap + font.below;
     PixelLayout { rects, lines, box_: PixelRect { x: if shift_f != 0 { -shift_f * sc } else { 0 }, y: 0, w: block_f * sc, h: h_f * sc }, caret_h: (font.cap + font.below) * sc, pitch: pitch_f * sc, scale: sc }
+}
+
+/// The style a part of a text is drawn in: the text's own with the part's look over it.
+pub fn style_with(base: &PixelTextStyle, look: &Look) -> PixelTextStyle {
+    let mut st = base.clone();
+    if let Some(f) = &look.font {
+        st.font = PixelFont::of(f);
+    }
+    if let Some(v) = look.size {
+        st.size = v.round() as i64;
+    }
+    if let Some(v) = look.scale {
+        st.scale = v.round() as i64;
+    }
+    if let Some(v) = look.bold {
+        st.bold = v;
+    }
+    if let Some(v) = look.italic {
+        st.italic = v;
+    }
+    st.clean()
+}
+
+/// The look a style has, as a part's is measured against it.
+pub fn look_of(st: &PixelTextStyle) -> Look {
+    Look { font: Some(st.font.id().to_string()), size: Some(st.size as f64), scale: Some(st.scale as f64), bold: Some(st.bold), italic: Some(st.italic), weight: None }
+}
+
+/// Lays out text whose parts have looks of their own. Each stretch is laid out by itself, then they sit side by side on one baseline, and a
+/// line is as tall as its tallest letters.
+pub fn layout_pixel_parts(text: &str, style: &PixelTextStyle, parts: &[Part]) -> PixelLayout {
+    if parts.is_empty() {
+        return layout_pixel_text(text, style);
+    }
+    let base = PixelTextStyle { align: PixelAlign::Left, ..style.clean() };
+    let norm = text.replace("\r\n", "\n").replace('\r', "\n");
+    // How far a style's letters reach above the baseline.
+    let above = |st: &PixelTextStyle| match st.font.bit() {
+        Some(b) => b.info().cap * st.scale,
+        None => crate::pixel_outline::above(st),
+    };
+    struct Run {
+        from: usize,
+        x: i64,
+        above: i64,
+        l: PixelLayout,
+    }
+    struct Row {
+        start: usize,
+        end: usize,
+        runs: Vec<Run>,
+        drawn: i64,
+        above: i64,
+        below: i64,
+        pitch: i64,
+        scale: i64,
+    }
+    let mut rows: Vec<Row> = Vec::new();
+    let mut at = 0usize;
+    for line in norm.split('\n') {
+        let letters: Vec<char> = line.chars().collect();
+        let end = at + letters.len();
+        let mut row = Row { start: at, end, runs: Vec::new(), drawn: 0, above: 0, below: 0, pitch: 1, scale: i64::MAX };
+        // An empty line is as tall as the text's own letters.
+        let stretches = if at == end { vec![(at, at, Look::default())] } else { crate::parts::runs(parts, at, end) };
+        let mut x = 0;
+        for (a, b, look) in stretches {
+            let st = style_with(&base, &look);
+            let words: String = letters[a - at..b - at].iter().collect();
+            let l = layout_pixel_text(&words, &st);
+            let up = above(&st);
+            row.drawn = row.drawn.max(x + l.lines[0].w);
+            row.above = row.above.max(up);
+            row.below = row.below.max(l.caret_h - up);
+            row.pitch = row.pitch.max(l.pitch);
+            row.scale = row.scale.min(l.scale);
+            let next = x + l.lines[0].chars.last().map_or(0, |c| c.x + c.adv);
+            row.runs.push(Run { from: a, x, above: up, l });
+            x = next;
+        }
+        rows.push(row);
+        at = end + 1;
+    }
+    let block = rows.iter().map(|r| r.drawn).max().unwrap_or(0);
+    let shift = match style.align {
+        PixelAlign::Center => block / 2,
+        PixelAlign::Right => block,
+        PixelAlign::Left => 0,
+    };
+    let (mut rects, mut lines) = (Vec::new(), Vec::new());
+    let mut y = 0;
+    for (i, r) in rows.iter().enumerate() {
+        if i > 0 {
+            // From one baseline to the next is this line's own step, so a line of big letters makes room above itself.
+            let before: &Row = &rows[i - 1];
+            y += before.above + r.pitch - r.above;
+        }
+        let off = match style.align {
+            PixelAlign::Center => (block - r.drawn).div_euclid(2),
+            PixelAlign::Right => block - r.drawn,
+            PixelAlign::Left => 0,
+        } - shift;
+        let mut chars = Vec::new();
+        for run in &r.runs {
+            let (dx, dy) = (off + run.x, y + r.above - run.above);
+            rects.extend(run.l.rects.iter().map(|q| PixelRect { x: q.x + dx, y: q.y + dy, ..*q }));
+            chars.extend(run.l.lines[0].chars.iter().map(|c| PixelChar { index: run.from + c.index, x: c.x + dx, adv: c.adv }));
+        }
+        lines.push(PixelLine { start: r.start, end: r.end, y, x: off, w: r.drawn, h: r.above + r.below, chars });
+    }
+    let last = lines.last().expect("a text has a line");
+    let h = last.y + last.h;
+    PixelLayout { rects, caret_h: lines[0].h, pitch: rows[0].pitch, scale: rows.iter().map(|r| r.scale).min().unwrap_or(1), box_: PixelRect { x: -shift, y: 0, w: block, h }, lines }
 }
 
 fn line_of(l: &PixelLayout, index: usize) -> &PixelLine {
@@ -419,7 +536,7 @@ pub fn caret_rect(l: &PixelLayout, index: usize) -> PixelRect {
         Some(c) => c.x,
         None => ln.chars.last().map(|c| c.x + c.adv).unwrap_or(ln.x),
     };
-    PixelRect { x, y: ln.y, w: l.scale.max(1), h: l.caret_h }
+    PixelRect { x, y: ln.y, w: l.scale.max(1), h: ln.h }
 }
 
 /// The boxes a selection from `a` to `b` covers, one per line it touches.
@@ -437,16 +554,14 @@ pub fn selection_rects(l: &PixelLayout, a: usize, b: usize) -> Vec<PixelRect> {
         }
         let x0 = caret_rect(l, from).x;
         let x1 = if to > from { caret_rect(l, to).x } else { x0 };
-        out.push(PixelRect { x: x0, y: ln.y, w: l.scale.max(x1 - x0 + if crosses { l.scale * 2 } else { 0 }), h: l.caret_h });
+        out.push(PixelRect { x: x0, y: ln.y, w: l.scale.max(x1 - x0 + if crosses { l.scale * 2 } else { 0 }), h: ln.h });
     }
     out
 }
 
 /// The text index nearest a point (in cells from the anchor): the line by its height, then the gap between letters by its left or right half.
 pub fn index_at(l: &PixelLayout, x: i64, y: i64) -> usize {
-    let n = l.lines.len() as i64;
-    let li = ((y as f64 / l.pitch.max(1) as f64).floor() as i64).clamp(0, n - 1);
-    let ln = &l.lines[li as usize];
+    let ln = l.lines.iter().rev().find(|ln| ln.y <= y).unwrap_or(&l.lines[0]);
     for c in &ln.chars {
         if (x as f64) < c.x as f64 + c.adv as f64 / 2.0 {
             return c.index;
@@ -475,6 +590,8 @@ pub struct KeptText {
     /// `#rrggbb` or `#rrggbbaa`.
     pub color: String,
     pub style: PixelTextStyle,
+    /// Stretches with a look of their own, counted in characters.
+    pub parts: Vec<Part>,
 }
 
 /// The most letters one kept text holds.
@@ -488,15 +605,17 @@ impl KeptText {
         let whole = |k: &str| v.get(k).and_then(serde_json::Value::as_f64).filter(|x| x.is_finite()).map(|x| x.round().clamp(-1_048_576.0, 1_048_576.0) as i64).unwrap_or(0);
         let color = v.get("color").and_then(serde_json::Value::as_str).filter(|c| fl_doc::colour::parse_hex(c).is_some())?.to_string();
         let style = v.get("style").map(PixelTextStyle::from_json).unwrap_or(DEFAULT_PIXEL_TEXT);
-        Some(KeptText { id, text, x: whole("x"), y: whole("y"), color, style })
+        Some(KeptText { id, text, x: whole("x"), y: whole("y"), color, style, parts: crate::parts::read(v.get("parts")) })
     }
 
     pub fn to_json(&self) -> serde_json::Value {
-        serde_json::json!({ "id": self.id, "text": self.text, "x": self.x, "y": self.y, "color": self.color, "style": self.style.to_json() })
+        let mut v = serde_json::json!({ "id": self.id, "text": self.text, "x": self.x, "y": self.y, "color": self.color, "style": self.style.to_json() });
+        crate::parts::put_on(&mut v, &self.parts);
+        v
     }
 
     pub fn layout(&self) -> PixelLayout {
-        layout_pixel_text(&self.text, &self.style)
+        layout_pixel_parts(&self.text, &self.style, &self.parts)
     }
 
     /// Its pixels as a block of straight RGBA: where the block's top left sits in the layer's art pixels, its size and its bytes. None when
@@ -559,7 +678,7 @@ mod tests {
 
     #[test]
     fn kept_text_goes_round_json_and_becomes_a_block() {
-        let k = KeptText { id: "t1".into(), text: "I".into(), x: 10, y: 20, color: "#ff0000".into(), style: DEFAULT_PIXEL_TEXT };
+        let k = KeptText { id: "t1".into(), text: "I".into(), x: 10, y: 20, color: "#ff0000".into(), style: DEFAULT_PIXEL_TEXT, parts: Vec::new() };
         let back = KeptText::from_json(&k.to_json()).unwrap();
         assert_eq!(back, k);
         let (x, y, w, h, px) = k.block().unwrap();
@@ -577,4 +696,31 @@ mod tests {
         assert_eq!((s.font, s.scale, s.size, s.italic), (PixelFont::Tiny, 2, DEFAULT_SIZE, false));
         assert_eq!(PixelTextStyle::from_json(&serde_json::json!({ "font": "Inter" })).font, PixelFont::Outline("Inter".into()));
     }
+
+    #[test]
+    fn parts_sit_on_one_baseline_and_their_line_is_as_tall_as_the_tallest() {
+        let st = DEFAULT_PIXEL_TEXT;
+        let big = Part { from: 1, to: 2, look: Look { scale: Some(3.0), ..Default::default() } };
+        let (plain, l) = (layout_pixel_text("AAA\nA", &st), layout_pixel_parts("AAA\nA", &st, &[big]));
+        assert_eq!(layout_pixel_parts("AAA\nA", &st, &[]), plain);
+        assert_eq!(l.lines[0].h, plain.lines[0].h * 3);
+        assert_eq!((l.lines[0].chars.len(), l.lines[1].chars[0].index), (3, 4));
+        // Every A ends on the same row.
+        let bottom = |from: i64, to: i64| l.rects.iter().filter(|r| r.y < l.lines[1].y && r.x >= from && r.x < to).map(|r| r.y + r.h).max().unwrap();
+        let c = &l.lines[0].chars;
+        assert_eq!(bottom(c[0].x, c[1].x), bottom(c[1].x, c[2].x));
+        assert_eq!(l.lines[1].y + PIXEL_FONTS[0].cap - bottom(c[0].x, c[1].x), PIXEL_FONTS[0].pitch, "the next line is a step of its own below");
+        assert_eq!(index_at(&l, c[1].x + 1, 2), 1);
+        // Another font in the middle of a word.
+        let mixed = layout_pixel_parts("AAA", &st, &[Part { from: 1, to: 2, look: Look { font: Some("Inter".into()), size: Some(20.0), ..Default::default() } }]);
+        assert!(mixed.lines[0].h > plain.lines[0].h && mixed.lines[0].chars.windows(2).all(|w| w[0].x < w[1].x));
+    }
+
+    #[test]
+    fn kept_text_keeps_its_parts() {
+        let p = vec![Part { from: 0, to: 1, look: Look { font: Some("tiny".into()), ..Default::default() } }];
+        let k = KeptText { id: "t".into(), text: "Hi".into(), x: 0, y: 0, color: "#ff0000".into(), style: DEFAULT_PIXEL_TEXT, parts: p };
+        assert_eq!(KeptText::from_json(&k.to_json()), Some(k));
+    }
+
 }

@@ -30,7 +30,7 @@ ENTRIES = [
     C("tile-terrains", [("scroll", (1060, 400), -8), ("move_abs", (400, 300), 0.3), ("wait", 3.0)], doc="tileset", run=["tiles.nextTile"] * 4 + ["tiles.addTerrain"], crop="right", panel="tileset"),
     P("export-tileset", doc="tileset", run=["tiles.export"]),
     P("repeat", run=["view.panel.repeat", "repeat.grid"], crop="right"),
-    P("selection-numbers", run=["tools.select", "select.all", "view.panel.selection-numbers"], crop="right", maxh=600),
+    P("selection-numbers", run=["tools.select", "select.all", "view.panel.selection-numbers"], crop=[162, 78, 1538, 560], size=(1700, 900)),
     C("select-parts", [("wait", 0.5), ("drag", [(0.3, 0.2), (0.7, 0.8)]), ("wait", 1.0)], run=["tools.select"]),
     C("lasso", [("wait", 0.5), ("drag", circle(0.5, 0.45, 0.2)), ("wait", 1.0)], run=["tools.select-lasso"]),
     P("selection-edge", run=["tools.pixel-select", "select.all", "select.grow"], doc="hero-sprites"),

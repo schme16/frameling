@@ -8,7 +8,14 @@ use crate::app::controls::inline::{self, ROW_H};
 use crate::app::controls::{Skin, SliderSpec};
 use crate::app::dock::panel::PanelCx;
 use crate::app::draw::gestures::GAct;
-use egui::{vec2, Sense, Ui};
+use crate::app::draw::clip::ToolCmd;
+use crate::app::edit::cmds::EditCmd;
+use crate::app::edit::numbers::{aimed, hold, to_show, Scale, Side};
+use crate::app::edit::widgets::num_field;
+use crate::app::shell::theme::font;
+use crate::app::shell::tip::TipExt;
+use crate::app::shell::widgets::layout;
+use egui::{pos2, vec2, Color32, Rect, Sense, Stroke, StrokeKind, Ui};
 use fl_doc::tool_options as t;
 use serde_json::{json, Value};
 
@@ -71,6 +78,53 @@ impl ToolOptionsPanel {
                     super::apply_brush(cx.store, Box::new(move |b| t::set_smoothing(b, v)));
                 }
             }
+            SelNumbers => {
+                let Some((state, cmds)) = self.numbers.clone() else { return false };
+                let picked = to_show(ui, &state);
+                let dpi = fl_doc::edit_ops::clean_dpi(cx.store.borrow().doc().get("dpi").and_then(Value::as_f64));
+                let scale = Scale::new(&picked, &cx.shell.prefs.units, dpi);
+                let wide = if scale.suffix().is_empty() { 54.0 } else { 76.0 };
+                let rect = picked.rect();
+                for (i, f) in Side::ALL.into_iter().enumerate() {
+                    if i > 0 {
+                        ui.add_space(if i == 3 { 2.0 } else { 10.0 });
+                    }
+                    // Between width and height: whether one takes the other along.
+                    if i == 3 {
+                        let on = state.keep.get();
+                        let (r, resp) = ui.allocate_exact_size(vec2(24.0, ROW_H), Sense::click());
+                        crate::app::shell::pointer::hand(&resp);
+                        if resp.hovered() {
+                            ui.painter().rect_filled(egui::Rect::from_center_size(r.center(), vec2(24.0, 24.0)), s.look.metrics().radius_small, s.pal.hover_bg);
+                        }
+                        cx.shell.icons_mut().paint_at(ui, if on { "link" } else { "unlink" }, r.center(), 15.0, if on { s.pal.text } else { s.pal.muted });
+                        let words = if on { "Keeps the proportions: width and height change together. Click to change one at a time." } else { "Width and height change one at a time. Click to keep the proportions." };
+                        if resp.tip_full("Keep proportions", Some(words), &[]).clicked() {
+                            state.keep.set(!on);
+                        }
+                        ui.add_space(2.0);
+                    }
+                    let g = layout(ui.painter(), f.letter(), font(s.look, 700, s.look.metrics().fs_small), s.pal.muted);
+                    let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 5.0 + wide, ROW_H), Sense::hover());
+                    ui.painter().galley(pos2(r.left(), r.center().y - g.size().y / 2.0), g.clone(), Color32::PLACEHOLDER);
+                    let boxr = Rect::from_min_max(pos2(r.left() + g.size().x + 5.0, r.center().y - 14.0), pos2(r.right(), r.center().y + 14.0));
+                    match rect {
+                        Some(b) => {
+                            resp.tip_full(f.label(), Some(f.tip()), &[]);
+                            let id = egui::Id::unique(("bar-num", f.label()));
+                            hold(ui, id, &state);
+                            if let Some(o) = num_field(ui, s, id, &scale.short(f.of(&b)), scale.suffix(), boxr, scale.step(), false) {
+                                cmds.borrow_mut().push(ToolCmd::Edit(aimed(&state, o, EditCmd::Number(f.change(scale.px(o), state.keep.get())))));
+                            }
+                        }
+                        // Nothing to say yet: the boxes stay put, so the bar doesn't jump about, and say what would fill them.
+                        None => {
+                            ui.painter().rect_stroke(boxr, s.look.metrics().radius_small, Stroke::new(1.0, s.pal.line_soft), StrokeKind::Inside);
+                            resp.tip_full(f.label(), Some("Select something first, and you can type this."), &[]);
+                        }
+                    }
+                }
+            }
             SelHandles => {
                 let on = crate::app::draw::sel_xf::is_on(self.choices.current_choice(crate::app::draw::sel_xf::HANDLES_CHOICE).as_deref());
                 if inline::toggle(ui, s, "bar-select-handles", "Transform handles", on, "Show the Transform handles round what you picked: drag a corner to stretch, a side to squash (Ctrl slants), the round knob to turn. Enter keeps the change, Escape puts it back.") {
@@ -124,33 +178,34 @@ impl ToolOptionsPanel {
                 }
             }
             PxTextFont | PxTextSize | PxTextBold | PxTextSpacing | PxTextLineGap | PxTextAlign => {
-                use crate::app::controls::font_picker::font_picker;
-                use crate::app::draw::pixel_text::{font_choices, font_entry, set_style, style};
-                use fl_text::pixel::{PixelAlign, PixelFont, MAX_LINE_GAP, MAX_SCALE, MAX_SIZE, MAX_SPACING, MIN_LINE_GAP, MIN_SCALE, MIN_SIZE};
-                let t = style();
+                use crate::app::controls::font_picker::font_picker_live;
+                use crate::app::draw::pixel_text::{font_choices, set_style};
+                use crate::app::draw::text_look::{set_pixel_look, shown_style};
+                use super::text_ui::{pixel_font, pixel_font_now, MIXED};
+                use fl_text::parts::Look;
+                use fl_text::pixel::{PixelAlign, MAX_LINE_GAP, MAX_SCALE, MAX_SIZE, MAX_SPACING, MIN_LINE_GAP, MIN_SCALE, MIN_SIZE};
+                let (t, mixed) = shown_style();
                 match item {
                     PxTextFont => {
                         let (r, _) = ui.allocate_exact_size(vec2(220.0, ROW_H), Sense::hover());
                         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r).layout(egui::Layout::left_to_right(egui::Align::Center)));
-                        if let Some(f) = font_picker(&mut child, s, "bar-pxt-font", 220.0, &font_entry(&t.font), || font_choices(&t.font)) {
-                            set_style(|s| s.font = PixelFont::of(&f));
-                        }
+                        pixel_font(font_picker_live(&mut child, s, "bar-pxt-font", 220.0, &pixel_font_now(&t, mixed), || font_choices(&t.font)));
                     }
                     PxTextSize if !t.font.is_builtin() => {
-                        let shown = format!("{} px", t.size);
+                        let shown = if mixed.size { MIXED.to_string() } else { format!("{} px", t.size) };
                         if let Some(v) = slider(ui, s, "bar-pxt-px", "Size", t.size as f64, &SliderSpec::new(MIN_SIZE as f64, MAX_SIZE as f64).step(1.0), shown, "How tall the font is, in pixels (its font size). A pixel font looks its crispest at the size it was drawn for.") {
-                            set_style(|s| s.size = v.round() as i64);
+                            set_pixel_look(Look { size: Some(v.round()), ..Default::default() });
                         }
                     }
                     PxTextSize => {
-                        let shown = if t.scale == 1 { "Normal".to_string() } else { format!("{} times", t.scale) };
+                        let shown = if mixed.size { MIXED.to_string() } else if t.scale == 1 { "Normal".to_string() } else { format!("{} times", t.scale) };
                         if let Some(v) = slider(ui, s, "bar-pxt-size", "Size", t.scale as f64, &SliderSpec::new(MIN_SCALE as f64, MAX_SCALE as f64).step(1.0), shown, "How many times bigger the letters are drawn, every pixel made a bigger square.") {
-                            set_style(|s| s.scale = v.round() as i64);
+                            set_pixel_look(Look { scale: Some(v.round()), ..Default::default() });
                         }
                     }
                     PxTextBold => {
                         if inline::toggle(ui, s, "bar-pxt-bold", "Bold", t.bold, "Thicker letters.") {
-                            set_style(|s| s.bold = !t.bold);
+                            set_pixel_look(Look { bold: Some(!t.bold), ..Default::default() });
                         }
                     }
                     PxTextSpacing => {

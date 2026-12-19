@@ -199,7 +199,7 @@ pub fn row(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
         }
         Mode::Atlas => note(ui, cx, atlas_note(&d.st.sheet), w),
         Mode::Each => note(ui, cx, &format!("{} file{}, each with its artboard's name.", picked.len(), if picked.len() == 1 { "" } else { "s" }), w),
-        Mode::One => {}
+        Mode::One | Mode::Merged => {}
     }
     let rates: Vec<(String, f64)> = boards.iter().map(|a| (s_or_empty(a, "name").to_string(), rate_of(&doc, s_or_empty(a, "id")))).collect();
     if let Some(t) = speed_note(now, &rates) {

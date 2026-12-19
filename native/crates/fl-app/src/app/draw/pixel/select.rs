@@ -224,6 +224,13 @@ impl Pixel {
         self.float.is_some() || self.sel.is_some()
     }
 
+    /// The box round the lifted pixels where they are now, in art pixels (x, y, w, h), also when part of it is off the page.
+    pub fn float_box(&self) -> Option<(i64, i64, i64, i64)> {
+        let f = self.float.as_ref()?;
+        let b = mask_bounds(&f.mask)?;
+        Some((b.x0 as i64 + f.dx, b.y0 as i64 + f.dy, b.x1 as i64 - b.x0 as i64 + 1, b.y1 as i64 - b.y0 as i64 + 1))
+    }
+
     pub fn is_floating(&self) -> bool {
         self.float.is_some()
     }
@@ -547,6 +554,16 @@ impl Draw {
         self.px.sel = m.filter(|m| !mask_empty(Some(m)));
         self.px.changed();
         self.live_changed = true;
+    }
+
+    /// The drawing on this frame as a whole grid, and how wide it is.
+    #[cfg(test)]
+    pub fn grid_now(&self, store: &fl_doc::store::Store) -> (Vec<u8>, usize) {
+        let ui = store.ui();
+        let layer = fl_doc::doc::find_layer(store.doc(), ui.active_layer_id.as_deref()).or_else(|| list(store.doc(), "layers").last()).expect("a layer");
+        let (w, h) = pixel_grid(store.doc(), layer);
+        let d = active_drawing_plain(store.doc(), ui.active_layer_id.as_deref(), ui.frame).expect("a drawing");
+        (place_on_grid(&super::block_placed(d, &store.blobs), w, h), w)
     }
 
     /// Lifts the selected pixels off the drawing so they can be moved. `copy` leaves the originals where they are.

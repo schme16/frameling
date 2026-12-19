@@ -58,6 +58,11 @@ impl Entry {
         Entry { key: key.into(), label: label.into(), note: "", face: Face::Plain, top: true }
     }
 
+    /// The button's words when the letters it speaks for are in more than one font: the list opens at the first one's.
+    pub fn several(first: Entry) -> Entry {
+        Entry { label: "Several fonts".into(), note: "", face: Face::Plain, ..first }
+    }
+
     /// A font by its name, with a note when this computer doesn't have it.
     pub fn font(name: &str) -> Entry {
         let here = fl_text::fonts::font_is_here(name);
@@ -116,6 +121,8 @@ struct Open {
     found: Vec<usize>,
     /// The row the arrow keys are on, as a place in `found`.
     hot: usize,
+    /// The row in hand is one you went to (with the arrows, the pointer or a search), so it is the font to try.
+    trying: bool,
     /// Bring that row into view, and where in the list to put it (None: as little as it takes).
     scroll: Option<Option<Align>>,
 }
@@ -240,9 +247,26 @@ fn paint_name(p: &egui::Painter, s: Skin, e: &Entry, r: Rect, size: f32, col: Co
     }
 }
 
-/// A button with the font in use, which opens the list under it. Gives back the key of the row that was picked. `entries` is only asked for
-/// when the list opens.
+/// What came of a font button this pass.
+#[derive(Debug, Default, PartialEq)]
+pub struct Picked {
+    /// The key of the font picked.
+    pub pick: Option<String>,
+    /// It was stepped to with an arrow key on the closed button, so a run of them is one change.
+    pub stepped: bool,
+    /// The font to show the words in for now, while the list is open.
+    pub trying: Option<String>,
+}
+
+/// `font_picker_live` for a place with nothing to show a font on before it is picked.
 pub fn font_picker(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, width: f32, now: &Entry, entries: impl FnOnce() -> Vec<Entry>) -> Option<String> {
+    font_picker_live(ui, s, id, width, now, entries).pick
+}
+
+/// A button with the font in use, which opens the list under it. Says which row was picked, and which is being tried. With the keyboard on
+/// the button, up and down step through the fonts. `entries` is only asked for when the list opens or an arrow is pressed.
+pub fn font_picker_live(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, width: f32, now: &Entry, entries: impl FnOnce() -> Vec<Entry>) -> Picked {
+    let mut out = Picked::default();
     let id = ui.make_persistent_id(id);
     let h = ui.spacing().interact_size.y.max(28.0);
     let (r, _) = ui.allocate_exact_size(vec2(width, h), Sense::hover());
@@ -255,7 +279,7 @@ pub fn font_picker(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::De
     });
     // Drawn out of sight to find its width (the tool bar does that): nothing to show, and no list.
     if !ui.is_visible() {
-        return None;
+        return out;
     }
     let ctx = ui.ctx().clone();
     let state = open_state(&ctx);
@@ -277,21 +301,42 @@ pub fn font_picker(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::De
         } else {
             let entries = entries();
             let hot = entries.iter().position(|e| e.key.eq_ignore_ascii_case(&now.key)).unwrap_or(0);
-            *st = Open { id: Some(id), pass: ctx.cumulative_pass_nr(), found: (0..entries.len()).collect(), entries, query: String::new(), focused: false, hot, scroll: Some(Some(Align::Center)) };
+            *st = Open { id: Some(id), pass: ctx.cumulative_pass_nr(), found: (0..entries.len()).collect(), entries, query: String::new(), focused: false, trying: false, hot, scroll: Some(Some(Align::Center)) };
         }
         open = !open;
         ctx.request_repaint();
+    } else if !open && resp.has_focus() {
+        crate::app::controls::holds_the_keyboard(&ctx, id);
+        ctx.memory_mut(|m| m.set_focus_lock_filter(id, egui::EventFilter { tab: false, horizontal_arrows: false, vertical_arrows: true, escape: false }));
+        let by = ctx.input_mut(|i| i.count_and_consume_key(Modifiers::NONE, Key::ArrowDown) as i64 - i.count_and_consume_key(Modifiers::NONE, Key::ArrowUp) as i64);
+        if by != 0 {
+            let entries = entries();
+            let at = entries.iter().position(|e| e.key.eq_ignore_ascii_case(&now.key)).unwrap_or(0) as i64;
+            let to = (at + by).clamp(0, entries.len() as i64 - 1);
+            if to != at {
+                (out.pick, out.stepped) = (Some(entries[to as usize].key.clone()), true);
+            }
+        }
+        if ui.is_rect_visible(r) {
+            ui.painter().rect_stroke(r, ui.visuals().widgets.inactive.corner_radius, Stroke::new(2.0, s.pal.focus), StrokeKind::Outside);
+        }
+        return out;
     }
     if !open {
         resp.tip(format!("Font: {spoken}. Click for every font on this computer."));
-        return None;
+        return out;
     }
     let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
-    let picked = list(ui, s, id, r, &now.key, &mut st);
-    if picked.is_some() {
+    out.pick = list(ui, s, id, r, &now.key, &mut st);
+    if out.pick.is_some() {
         st.id = None;
+        // The button keeps the keyboard, so the arrows carry on from the font just picked.
+        ctx.memory_mut(|m| m.request_focus(id));
+        crate::app::controls::holds_the_keyboard(&ctx, id);
+    } else if st.id.is_some() && st.trying {
+        out.trying = st.found.get(st.hot).map(|i| st.entries[*i].key.clone());
     }
-    picked
+    out
 }
 
 /// The open list: the search box, how many there are, and the rows.
@@ -309,6 +354,7 @@ fn list(ui: &Ui, s: Skin, id: Id, button: Rect, current: &str, st: &mut Open) ->
         if n > 0 {
             st.hot = (st.hot as i64 + by * n as i64).clamp(0, last as i64) as usize;
             st.scroll = Some(None);
+            st.trying = true;
         }
     }
     if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
@@ -353,6 +399,7 @@ fn list(ui: &Ui, s: Skin, id: Id, button: Rect, current: &str, st: &mut Open) ->
             // An emptied box goes back to the font in use; anything else starts at the best match.
             st.hot = if st.query.trim().is_empty() { st.entries.iter().position(|e| e.key.eq_ignore_ascii_case(current)).unwrap_or(0) } else { 0 };
             st.scroll = Some(Some(Align::Center));
+            st.trying = !st.query.trim().is_empty();
         }
         let searching = !st.query.trim().is_empty();
         let words = match (searching, st.found.len()) {
@@ -377,6 +424,17 @@ fn list(ui: &Ui, s: Skin, id: Id, button: Rect, current: &str, st: &mut Open) ->
             let clip = ui.clip_rect();
             let first = ((clip.top() - all.top()) / ROW).floor().max(0.0) as usize;
             let end = (((clip.bottom() - all.top()) / ROW).ceil().max(0.0) as usize).min(st.found.len());
+            // The row the pointer goes to is the one in hand, and off the rows there is none. Only when the pointer or the wheel moves, so
+            // the arrows aren't fought by a pointer lying still over the list.
+            let (moved, at) = ui.input(|i| (i.pointer.delta() != egui::Vec2::ZERO || i.smooth_scroll_delta != egui::Vec2::ZERO, i.pointer.hover_pos()));
+            if moved {
+                let over = at.filter(|p| clip.contains(*p) && all.contains(*p)).map(|p| ((p.y - all.top()) / ROW) as usize).filter(|n| *n < st.found.len());
+                st.trying = over.is_some();
+                if let Some(n) = over {
+                    st.hot = n;
+                }
+                ui.ctx().request_repaint();
+            }
             for n in first..end {
                 let e = &st.entries[st.found[n]];
                 let r = row_at(n);
@@ -560,4 +618,40 @@ mod tests {
         let first = 8.0 + 28.0 + 4.0 + PAD + SEARCH_H + COUNT_H + ROW / 2.0;
         assert_eq!(press(&ctx, pos2(80.0, first + ROW)).as_deref(), Some("Monaco"));
     }
+
+    fn live(ctx: &Context, events: Vec<egui::Event>, now: &str) -> Picked {
+        let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(600.0, 600.0))), events, ..Default::default() };
+        let mut got = Picked::default();
+        ctx.run_ui(raw, |ui| {
+            let pal = Palette::from_theme(&Themes::from_json(&serde_json::from_str(crate::app::shell::data::THEMES).unwrap()).list[0]);
+            got = font_picker_live(ui, Skin::new(&pal, Look::Cosy), "live", 200.0, &Entry::plain(now, now), || NAMES.iter().map(|n| Entry::plain(n, n)).collect());
+        }).textures_delta.clear();
+        got
+    }
+
+    #[test]
+    fn the_font_in_hand_is_tried_until_the_list_closes_and_the_button_keeps_the_arrows() {
+        let ctx = Context::default();
+        crate::app::shell::fonts::install(&ctx);
+        live(&ctx, vec![], "Monaco");
+        let at = pos2(40.0, 20.0);
+        let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        live(&ctx, vec![egui::Event::PointerMoved(at)], "Monaco");
+        live(&ctx, vec![press(true)], "Monaco");
+        assert_eq!(live(&ctx, vec![press(false)], "Monaco").trying, None, "opening it tries nothing");
+        live(&ctx, vec![], "Monaco");
+        assert_eq!(live(&ctx, vec![key(Key::ArrowDown)], "Monaco").trying.as_deref(), Some("Open Sans"));
+        let row = |n: f32| pos2(80.0, 8.0 + 28.0 + 4.0 + PAD + SEARCH_H + COUNT_H + ROW * (n + 0.5));
+        assert_eq!(live(&ctx, vec![egui::Event::PointerMoved(row(0.0))], "Monaco").trying.as_deref(), Some("DejaVu Sans Mono"), "the pointer takes over");
+        assert_eq!(live(&ctx, vec![egui::Event::PointerMoved(pos2(580.0, 590.0))], "Monaco").trying, None, "off the list, the words are as they were");
+        live(&ctx, vec![egui::Event::PointerMoved(row(4.0))], "Monaco");
+        let got = live(&ctx, vec![key(Key::Enter)], "Monaco");
+        assert_eq!((got.pick.as_deref(), got.stepped, got.trying), (Some("Ubuntu Mono"), false, None));
+        // Closed, with the keyboard on the button.
+        live(&ctx, vec![], "Ubuntu Mono");
+        let got = live(&ctx, vec![key(Key::ArrowUp)], "Ubuntu Mono");
+        assert_eq!((got.pick.as_deref(), got.stepped), (Some("Sans Forgetica"), true));
+        assert_eq!(live(&ctx, vec![key(Key::ArrowDown)], "Ubuntu Mono").pick, None, "the last one is the last one");
+    }
+
 }

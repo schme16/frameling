@@ -1109,6 +1109,67 @@ fn a_double_click_on_text_with_select_types_into_it_and_a_single_click_does_not(
     assert!(texts(&run)[0]["text"].as_str().unwrap().contains('Z'));
 }
 
+/// A press and letting go with a tool, with moves between.
+fn tap(run: &mut Run, tool: Tool, e: ToolPointer, moves: &[ToolPointer]) {
+    let (mut cx, draw) = run.cx(1.0);
+    draw.down(tool, &e, &mut cx);
+    for m in moves {
+        draw.move_to(m, &mut cx);
+    }
+    draw.up(moves.last().unwrap_or(&e), &mut cx);
+}
+
+fn picked(run: &Run) -> (usize, usize) {
+    let s = run.draw.text.session.as_ref().expect("typing");
+    (s.anchor, s.caret)
+}
+
+#[test]
+fn a_double_click_in_text_takes_the_word_a_triple_click_all_of_it_and_shift_the_stretch_between() {
+    let doc = scenes()[0]["doc"].clone();
+    let mut run = Run::new(&doc);
+    run.store.set_ui_with(|ui| {
+        ui.tool = "text".into();
+        ui.zoom = 1.0;
+    });
+    tap(&mut run, Tool::Text, text_pointer(60.0, 60.0, 0.0), &[]);
+    typed(&mut run, &[egui::Event::Text("hello big".into()), key(egui::Key::Enter, egui::Modifiers::NONE), egui::Event::Text("world".into())]);
+    let p = |x: f64, t: f64| text_pointer(x, 85.0, t);
+    // One, two, three clicks; a shaky hand on the last two changes nothing.
+    tap(&mut run, Tool::Text, p(80.0, 1000.0), &[]);
+    assert_eq!(picked(&run).0, picked(&run).1, "a caret");
+    tap(&mut run, Tool::Text, p(80.0, 1150.0), &[p(82.0, 1160.0)]);
+    assert_eq!(picked(&run), (0, 5), "the word");
+    tap(&mut run, Tool::Text, p(80.0, 1300.0), &[p(84.0, 1310.0)]);
+    assert_eq!(picked(&run), (0, 15), "all of it, every line");
+    tap(&mut run, Tool::Text, p(80.0, 1450.0), &[]);
+    assert_eq!(picked(&run), (0, 15), "one more click keeps it");
+    // A slow click is a first click again, and dragging on from a double click takes whole words.
+    tap(&mut run, Tool::Text, p(80.0, 3000.0), &[]);
+    assert_eq!(picked(&run).0, picked(&run).1);
+    tap(&mut run, Tool::Text, p(80.0, 3150.0), &[p(400.0, 3200.0)]);
+    assert_eq!(picked(&run), (0, 9));
+    // Shift keeps the other end, however quick it is.
+    tap(&mut run, Tool::Text, p(60.0, 5000.0), &[]);
+    let mut e = p(140.0, 5100.0);
+    e.shift = true;
+    tap(&mut run, Tool::Text, e, &[]);
+    assert!(picked(&run).0 == 0 && (2..5).contains(&picked(&run).1), "{:?}", picked(&run));
+    // Typing takes the place of everything a triple click picked.
+    for t in [7000.0, 7100.0, 7200.0] {
+        tap(&mut run, Tool::Text, p(80.0, t), &[]);
+    }
+    typed(&mut run, &[egui::Event::Text("Z".into()), key(egui::Key::Escape, egui::Modifiers::NONE)]);
+    assert_eq!(texts(&run)[0]["text"], "Z");
+    // With Select: two clicks open it, a third picks everything.
+    let select = Tool::Select(super::select::Way::Box);
+    run.store.set_ui_with(|ui| ui.tool = "select".into());
+    tap(&mut run, select, p(72.0, 9000.0), &[]);
+    tap(&mut run, select, p(72.0, 9150.0), &[]);
+    tap(&mut run, Tool::Text, p(72.0, 9300.0), &[]);
+    assert_eq!(picked(&run), (0, 1));
+}
+
 #[test]
 fn a_click_on_text_types_into_it_and_the_options_change_the_picked_text() {
     let doc = scenes()[0]["doc"].clone();
@@ -2506,4 +2567,67 @@ fn the_transform_box_goes_with_what_is_dragged_and_handles_never_take_a_double_c
     draw.down(way, &text_pointer(x, y, 20150.0), &mut cx);
     draw.up(&text_pointer(x, y, 20160.0), &mut cx);
     assert!(draw.text.active() && cx.store.ui().tool == "text");
+}
+
+#[test]
+fn the_numbers_follow_a_drag_and_a_typed_one_lands_after_what_was_open() {
+    use crate::app::draw::clip::ToolCmd;
+    use crate::app::edit::cmds::{EditCmd, NumChange};
+    use crate::app::edit::numbers::Picked;
+    let mut run = Run::new(&one_rectangle_doc());
+    pick_r(&mut run);
+    run.store.set_ui_with(|u| u.tool = "select".into());
+    run.settle();
+    let boxed = |r: &mut Run| {
+        let (cx, draw) = r.cx(1.0);
+        let Picked::Shapes(b) = draw.picked_box(cx.store) else { panic!("shapes") };
+        [b.x, b.y, b.w, b.h].map(|v| (v * 1000.0).round() / 1000.0)
+    };
+    let was = boxed(&mut run);
+    let mid = (was[0] + was[2] / 2.0, was[1] + was[3] / 2.0);
+    let way = Tool::of("select").unwrap();
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.down(way, &mouse(mid.0, mid.1), &mut cx);
+        draw.move_to(&mouse(mid.0 + 30.0, mid.1 + 20.0), &mut cx);
+    }
+    let on_the_way = boxed(&mut run);
+    assert!((on_the_way[0] - was[0]).abs() > 20.0, "it goes with the drag: {was:?} {on_the_way:?}");
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.up(&mouse(mid.0 + 30.0, mid.1 + 20.0), &mut cx);
+    }
+    let moved = boxed(&mut run);
+    run.draw.cmds.borrow_mut().push(ToolCmd::Edit(EditCmd::Number(NumChange::Size { w: Some(was[2] * 2.0), h: None, keep: true })));
+    run.settle();
+    let after = boxed(&mut run);
+    assert_eq!(after, [moved[0], moved[1], was[2] * 2.0, was[3] * 2.0]);
+    run.draw.cmds.borrow_mut().push(ToolCmd::Edit(EditCmd::Number(NumChange::Move { x: Some(7.0), y: None })));
+    run.settle();
+    assert_eq!(boxed(&mut run), [7.0, after[1], after[2], after[3]]);
+    run.store.set_ui_with(|u| u.selection = Vec::new());
+    let (cx, draw) = run.cx(1.0);
+    assert_eq!(draw.picked_box(cx.store), Picked::Nothing);
+}
+
+#[test]
+fn a_number_finished_by_a_click_on_the_page_goes_to_what_it_was_typed_for() {
+    use crate::app::draw::clip::ToolCmd;
+    use crate::app::edit::cmds::{EditCmd, NumChange};
+    let mut run = Run::new(&one_rectangle_doc());
+    pick_r(&mut run);
+    run.store.set_ui_with(|u| u.tool = "select".into());
+    run.settle();
+    let who = {
+        let (cx, draw) = run.cx(1.0);
+        draw.who_now(cx.store)
+    };
+    // The click has let go of everything by the time the number comes.
+    run.store.set_ui_with(|u| u.selection = Vec::new());
+    run.draw.cmds.borrow_mut().push(ToolCmd::Edit(EditCmd::On(Box::new(who), Box::new(EditCmd::Number(NumChange::Move { x: Some(7.0), y: None })))));
+    run.settle();
+    assert!(run.store.ui().selection.is_empty(), "what the click did stays");
+    let shape = r_shape(run.store.doc());
+    let b = fl_doc::shape_geom::shape_bounds(run.store.doc(), &fl_doc::shape_kinds::ShapeKinds::new(), &shape);
+    assert!((b.x - 7.0).abs() < 1e-6, "{b:?}");
 }

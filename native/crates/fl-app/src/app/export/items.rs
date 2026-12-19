@@ -9,7 +9,7 @@ use egui::{Id, Ui};
 use fl_doc::boards::{active_artboard, artboard_doc, artboards_of};
 use fl_doc::jv::{s, s_or_empty};
 use fl_export::artboard_export::{settings_of_one, ArtboardPlan, Mode};
-use fl_export::layer_export::{chosen_ids, layer_names, layers_mode, layers_of, layers_off, layers_summary, one_layer, plan_layers, together_settings, usual_ids, LayerSet};
+use fl_export::layer_export::{chosen_ids, layer_names, layers_mode, merged_doc, layers_of, layers_off, layers_summary, one_layer, plan_layers, together_settings, usual_ids, LayerSet};
 use fl_export::plan::{extension_of, out_name, Plan, plan_export, sheet_name, typed_name};
 use fl_export::settings::{format_info, ExportSettings, Items};
 use std::cell::RefCell;
@@ -101,6 +101,7 @@ fn layers_plan(d: &Dialog) -> Rc<(Option<ArtboardPlan>, Plan)> {
     let (st, ids) = (d.settings(), chosen(d));
     let plan = match (mode(d), lone_layer(d)) {
         (Mode::Joined, _) => plan_export(&LayerSet::new(&d.doc, &ids, d.frame()).strip(), &together_settings(&st), 0),
+        (Mode::Merged, _) => plan_export(&merged_doc(&d.doc, &ids), &st, d.frame()),
         (_, Some(id)) => {
             let (doc, one) = one_layer(&d.doc, &id, &layer_names(&d.doc, &ids)[0], &st, true);
             plan_export(&doc, &one, d.frame())
@@ -133,6 +134,9 @@ pub fn summary(d: &Dialog) -> Option<String> {
 
 /// The note for a format that makes one frame.
 pub fn single_frame_note(d: &Dialog, frame: usize) -> String {
+    if mode(d) == Mode::Merged {
+        return if fl_export::plan::doc_length(&d.doc) > 1 { format!("The ticked layers as they look on frame {}, the one you are looking at.", frame + 1) } else { "The ticked layers as they look now.".into() };
+    }
     if kind(d) == Items::Layers {
         return if fl_export::plan::doc_length(&d.doc) > 1 { format!("Each layer as it looks on frame {}, the one you are looking at.", frame + 1) } else { "Each layer as it looks now.".into() };
     }
@@ -251,8 +255,8 @@ pub fn section(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
 /// How the layers go out, and a tick for each, the top one first as in the Layers panel.
 fn layers_row(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     let sheet = d.st.format == "sheet";
-    let modes = [Mode::Each, Mode::Joined];
-    let labels = ["Each as its own file", if sheet { "All on one sheet" } else { "All in order, as one" }];
+    let modes = [Mode::Each, Mode::Merged, Mode::Joined];
+    let labels = ["Each as its own file", "Together, as you see them", if sheet { "All on one sheet" } else { "All in order, as one" }];
     let items: Vec<Pill> = modes.iter().zip(labels).map(|(m, l)| Pill { label: l.into(), enabled: layers_off(*m, &d.st).is_none(), why: layers_off(*m, &d.st).unwrap_or_default().into() }).collect();
     if let Some(i) = pills(ui, cx, "layer-mode", w, &items, modes.iter().position(|m| *m == mode(d))) {
         d.st.items_as = modes[i].word().map(str::to_string);
@@ -297,7 +301,11 @@ fn layers_row(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
         Mode::Joined => "Each layer is one picture, from the bottom layer up.",
         _ => "Each file is named after its layer.",
     };
-    note(ui, cx, &format!("{words} A layer comes out whole: masks and clipping from other layers are left off."), w);
+    if mode(d) == Mode::Merged {
+        note(ui, cx, "The ticked layers on top of each other, as they are in your drawing, with the rest left out. Masks and clipping between them are kept.", w);
+    } else {
+        note(ui, cx, &format!("{words} A layer comes out whole: masks and clipping from other layers are left off."), w);
+    }
 }
 
 /// What is being exported, for the progress window and the message after ("3 layers as PNG picture").

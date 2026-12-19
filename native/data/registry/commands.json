@@ -8762,6 +8762,25 @@
   "hasChecked": false
  },
  {
+  "id": "layers.exportPicked",
+  "label": "Export picked layers...",
+  "category": "Layers",
+  "description": "Opens the Export window with just the layers you've picked: together as one picture or animation, or each as its own file.",
+  "help": "export-items",
+  "keywords": [
+   "export layer",
+   "selected layers",
+   "export selection",
+   "only these layers",
+   "save layer",
+   "png",
+   "layer"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
   "id": "layers.up",
   "label": "Move layer up",
   "category": "Layers",
@@ -9586,12 +9605,28 @@
   "id": "layers.folderIntoFolder",
   "label": "Put this folder in the folder next to it",
   "category": "Effects",
-  "description": "Makes the active layer's folder a folder inside the one just above it (or below). The folders can go up to 8 levels deep.",
+  "description": "Makes the active layer's folder a folder inside the one just above it (or below). Folders can go as deep as you like.",
   "help": "layer-folders",
   "keywords": [
    "nest folder",
    "folder in folder",
    "subfolder"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "layers.wrapFolder",
+  "label": "Put this folder in a new folder",
+  "category": "Effects",
+  "description": "Makes a new folder round the active layer's folder, so you can put more beside it. Folders can go as deep as you like.",
+  "help": "layer-folders",
+  "keywords": [
+   "subfolder",
+   "nest",
+   "parent folder",
+   "group"
   ],
   "hasEnabled": true,
   "hasReason": false,
@@ -11238,6 +11273,80 @@
    "copy artboard",
    "clone",
    "variation"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "artboards.newFolder",
+  "label": "Put artboard in a new folder",
+  "category": "Artboards",
+  "description": "Makes a folder in the Artboards panel with this artboard in it. Drag more artboards in. On an artboard already in a folder, it makes a folder inside that one.",
+  "help": "artboard-folders",
+  "keywords": [
+   "group",
+   "folder",
+   "artboard folder",
+   "tidy",
+   "organise"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "artboards.intoFolder",
+  "label": "Put artboard in the folder next to it",
+  "category": "Artboards",
+  "description": "Moves the artboard into the folder just above it in the list (or just below, if there is none above).",
+  "help": "artboard-folders",
+  "keywords": [
+   "group",
+   "folder"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "artboards.outOfFolder",
+  "label": "Take artboard out of its folder",
+  "category": "Artboards",
+  "description": "Moves the artboard to just above the folder it is in.",
+  "help": "artboard-folders",
+  "keywords": [
+   "ungroup",
+   "folder"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "artboards.wrapFolder",
+  "label": "Put this artboard folder in a new folder",
+  "category": "Artboards",
+  "description": "Makes a new folder round the open artboard's folder, so you can put more beside it.",
+  "help": "artboard-folders",
+  "keywords": [
+   "subfolder",
+   "nest",
+   "parent folder"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "artboards.ungroupFolder",
+  "label": "Take artboards out of this folder",
+  "category": "Artboards",
+  "description": "Removes the folder the open artboard is in. Its artboards stay where they are.",
+  "help": "artboard-folders",
+  "keywords": [
+   "ungroup",
+   "remove folder"
   ],
   "hasEnabled": true,
   "hasReason": false,

@@ -6,17 +6,21 @@
 //! Left to the timeline's own edits (and the effects work): pairs of vector and pixel layers as one row, new folders and masks (a mask shows
 //! as a mark on its row), and the property rows under a layer. Both lists read the one document, so a change in one shows in the other.
 
+pub mod folder_menu;
 pub mod merge;
 mod rows;
 pub mod swipe;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod undo_tests;
 
 use crate::app::shell::tip::TipExt;
 use crate::app::controls::{self, slider, Skin, SliderSpec};
 use crate::app::shell::pointer::PointerExt;
 use crate::app::dock::panel::{Panel, PanelCx};
 use crate::app::timeline::edit::Hub;
+use crate::app::timeline::layer_parts::indent;
 use crate::app::shell::theme::font;
 use crate::app::shell::widgets::{layout, layout_fit, select, select_height, themed_scroll, with_alpha, Select};
 use egui::{pos2, vec2, Color32, CornerRadius, Id, Rect, Sense, Stroke, StrokeKind, Ui};
@@ -54,6 +58,8 @@ enum Act {
     Locked(String, bool),
     Onion(String, bool),
     FolderVisible(String, bool),
+    /// What was picked in a folder's menu.
+    Folder(String, folder_menu::Pick),
     AddVector(Option<String>),
     AddPixel(Option<String>),
     Duplicate(String),
@@ -93,6 +99,7 @@ pub struct LayersPanel {
     editing: Option<Edit>,
     drag: Option<Node>,
     menu: Option<Menu>,
+    folder_menu: Option<folder_menu::Open>,
     /// The menu open is a pair row's.
     menu_pair: bool,
     /// The Effects list in the menu is unfolded.
@@ -125,7 +132,7 @@ impl LayersPanel {
     }
 
     pub fn new(hub: Rc<Hub>) -> LayersPanel {
-        LayersPanel { closed: HashSet::new(), editing: None, drag: None, menu: None, menu_pair: false, menu_fx: false, hub, height: 300.0, foot_need: FOOT_H, swipe: None, swipe_mark: None, swipe_start: None, shown_active: None, picked: Vec::new(), order: Vec::new() }
+        LayersPanel { closed: HashSet::new(), editing: None, drag: None, menu: None, folder_menu: None, menu_pair: false, menu_fx: false, hub, height: 300.0, foot_need: FOOT_H, swipe: None, swipe_mark: None, swipe_start: None, shown_active: None, picked: Vec::new(), order: Vec::new() }
     }
 }
 
@@ -143,6 +150,7 @@ impl Panel for LayersPanel {
         Some(self.height)
     }
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>) {
+        crate::app::host::structure_panel(ui);
         let pal = cx.pal.clone();
         let s = Skin::new(&pal, cx.look);
         let (doc_rows, active, count) = {
@@ -197,6 +205,7 @@ impl Panel for LayersPanel {
             }
         }
         self.menu_ui(ui, cx, s, &mut acts);
+        self.folder_menu_ui(ui, cx, s, &mut acts);
         ui.allocate_rect(full, Sense::hover());
         self.apply(acts, cx);
     }
@@ -215,8 +224,8 @@ impl LayersPanel {
             ("add-tiles", "tilemap", "Tiles", "New tile layer: paint a game level with tiles from the Tileset panel", "tiles.addLayer"),
         ];
         let words: Vec<_> = adds.iter().map(|a| layout(&p, a.2, font(s.look, 600, s.look.metrics().fs), s.pal.text)).collect();
-        // Words while they fit beside the three buttons on the right, icons alone when the panel is narrow.
-        let room = r.width() - 16.0 - 3.0 * 32.0 - 8.0;
+        // Words while they fit beside the four buttons on the right, icons alone when the panel is narrow.
+        let room = r.width() - 16.0 - 4.0 * 32.0 - 8.0;
         let worded = add_buttons_fit(&words.iter().map(|g| g.size().x).collect::<Vec<_>>(), room);
         for ((id, icon, _, tip, cmd), g) in adds.into_iter().zip(words) {
             let w = if worded { 8.0 + 15.0 + 6.0 + g.size().x + 10.0 } else { 28.0 };
@@ -240,9 +249,9 @@ impl LayersPanel {
             }
             x += w + 6.0;
         }
-        // On the right: duplicate, mask, delete.
+        // On the right: duplicate, folder, mask, delete.
         let mut rx = r.right() - 8.0;
-        for (id, icon, tip, off) in [("delete", "trash", "Delete this layer", count < 2), ("mask", "mask", "Add a mask: a layer above this one that decides where it shows. Paint on it with any tool.", false), ("duplicate", "duplicate", "Duplicate this layer with all its drawings", false)] {
+        for (id, icon, tip, off) in [("delete", "trash", "Delete this layer", count < 2), ("mask", "mask", "Add a mask: a layer above this one that decides where it shows. Paint on it with any tool.", false), ("folder", "folder", crate::app::timeline::layers::FOLDER_TIP, false), ("duplicate", "duplicate", "Duplicate this layer with all its drawings", false)] {
             let b = Rect::from_min_size(pos2(rx - 28.0, y), vec2(28.0, 28.0));
             rx -= 28.0 + 4.0;
             let resp = ui.interact(b, Id::unique(("layers-tool", id)), if off { Sense::hover() } else { Sense::click() });
@@ -251,12 +260,13 @@ impl LayersPanel {
             p.rect_stroke(b, rad, Stroke::new(1.0, with_alpha(s.pal.line, fade)), StrokeKind::Inside);
             cx.shell.icons_mut().paint_at(ui, icon, b.center(), 15.0, with_alpha(s.pal.text, fade));
             let tip = if off { "You need at least one layer".to_string() } else { tip.to_string() };
-            let resp = if off { resp.tip(tip.as_str()) } else { resp.tip_cmd(match id { "delete" => "layers.delete", "mask" => "layers.addMask", _ => "layers.duplicate" }, tip.as_str()).hand() };
+            let resp = if off { resp.tip(tip.as_str()) } else { resp.tip_cmd(match id { "delete" => "layers.delete", "mask" => "layers.addMask", "folder" => "layers.newFolder", _ => "layers.duplicate" }, tip.as_str()).hand() };
             let resp = crate::app::timeline::a11y::button(resp, tip);
             if resp.clicked() {
                 acts.push(match id {
                     "delete" => Act::Delete(String::new()),
                     "mask" => Act::Command("layers.addMask"),
+                    "folder" => Act::Command("layers.newFolder"),
                     _ => Act::Duplicate(String::new()),
                 });
             }
@@ -369,9 +379,9 @@ impl LayersPanel {
         p.rect_filled(r, 0.0, fill);
         p.line_segment([pos2(r.left(), r.bottom() - 0.5), pos2(r.right(), r.bottom() - 0.5)], Stroke::new(1.0, s.pal.line_soft));
         for k in 0..depth {
-            p.rect_filled(Rect::from_min_size(pos2(r.left() + 8.0 + k as f32 * 14.0, r.top()), vec2(2.0, r.height())), 0.0, with_alpha(s.pal.accent, 0.55));
+            p.rect_filled(Rect::from_min_size(pos2(r.left() + 8.0 + indent(k), r.top()), vec2(2.0, r.height())), 0.0, with_alpha(s.pal.accent, 0.55));
         }
-        r.left() + 2.0 + depth as f32 * 14.0
+        r.left() + 2.0 + indent(depth)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -748,6 +758,10 @@ impl LayersPanel {
             if resp.drag_started() {
                 self.drag = Some(Node::Folder(id.clone()));
             }
+            if resp.secondary_clicked() {
+                self.menu = None;
+                self.folder_menu = Some(folder_menu::Open::here(ui, id, r));
+            }
         }
     }
 
@@ -802,10 +816,54 @@ impl LayersPanel {
         child.min_rect().bottom() - r.top() + 10.0
     }
 
+    /// The menu a right-click on a folder opens.
+    fn folder_menu_ui(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, acts: &mut Vec<Act>) {
+        use folder_menu::{Facts, Pick};
+        let Some(m) = &self.folder_menu else { return };
+        let facts = {
+            let st = cx.store.borrow();
+            let doc = st.doc();
+            let Some(folder) = doc.get("folders").and_then(|f| f.get(&m.id)) else {
+                self.folder_menu = None;
+                return;
+            };
+            let node = Node::Folder(m.id.clone());
+            let can = |f: &dyn Fn(&mut Value) -> bool| f(&mut doc.clone());
+            let n = fl_doc::folders::layers_under(doc, &m.id).len();
+            Facts {
+                name: folder.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
+                holds: format!("{n} layer{}", if n == 1 { "" } else { "s" }),
+                things: "layers",
+                open: !self.closed.contains(&m.id),
+                can_nest: can(&|d| fx::nest_node(d, &node)),
+                can_out: folder.get("parent").and_then(Value::as_str).is_some_and(|p| !p.is_empty()),
+                can_up: can(&|d| fx::step_node(d, &node, true)),
+                can_down: can(&|d| fx::step_node(d, &node, false)),
+                export: true,
+            }
+        };
+        let (picked, done) = folder_menu::show(ui, s, m, &facts);
+        let id = m.id.clone();
+        match picked {
+            Some(Pick::Rename) => self.editing = Some(Edit { node: Node::Folder(id), text: facts.name, pair: false }),
+            Some(Pick::Fold) => {
+                if !self.closed.remove(&id) {
+                    self.closed.insert(id);
+                }
+            }
+            Some(p) => acts.push(Act::Folder(id, p)),
+            None => {}
+        }
+        if done {
+            self.folder_menu = None;
+        }
+    }
+
     /// The menu a right-click or the dots open.
     fn menu_ui(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, acts: &mut Vec<Act>) {
         let Some(m) = &self.menu else { return };
         let (id, at, born) = (m.id.clone(), m.at, m.born);
+        crate::app::shell::mark_row_menu(ui.ctx());
         let pair_menu = self.menu_pair;
         // A pair row's menu acts on both halves; its numbers come from the two layers.
         let (pair_hidden, pair_locked, pair_low) = {
@@ -836,6 +894,9 @@ impl LayersPanel {
         };
         let fx_rows = crate::app::effects::menu::rows(&fx_layer);
         let fx_head = crate::app::effects::menu::heading(&fx_layer);
+        let in_folder = fx_layer.get("folder").and_then(Value::as_str).is_some_and(|f| !f.is_empty());
+        let folder_word = if in_folder { "Put in a new folder inside this one" } else { "Put in a new folder" };
+        let can_nest = fx::nest_node(&mut cx.store.borrow().doc().clone(), &Node::Layer(id.clone()));
         // A right-click on one of several picked layers: the menu acts on them all.
         let several = self.picked.len() > 1 && self.is_picked(&id);
         let n = self.picked.len();
@@ -852,6 +913,7 @@ impl LayersPanel {
                 ("merge", format!("Merge {n} layers"), true, false),
                 ("duplicate", format!("Duplicate {n} layers"), true, false),
                 ("send", format!("Copy {n} layers to another drawing..."), true, false),
+                ("export", format!("Export {n} layers..."), true, false),
                 ("delete", format!("Delete {n} layers"), total > n, true),
                 ("-", String::new(), true, false),
                 ("up", format!("Bring {n} layers forward (move up)"), true, false),
@@ -870,6 +932,7 @@ impl LayersPanel {
                 ("-", String::new(), true, false),
                 ("up", "Bring forward (move up)".into(), index + 1 < total, false),
                 ("down", "Send backward (move down)".into(), pair_low > 0, false),
+                ("folder", folder_word.into(), true, false),
                 ("swap", "Swap which half is on top".into(), true, false),
                 ("-", String::new(), true, false),
                 ("pair-visible", if pair_hidden { "Show both halves".into() } else { "Hide both halves".into() }, true, false),
@@ -883,9 +946,14 @@ impl LayersPanel {
             ("delete", "Delete".into(), total >= 2, true),
             ("merge-down", "Merge down".into(), index > 0, false),
             ("send", "Copy to another drawing...".into(), true, false),
+            ("export", "Export this layer...".into(), true, false),
             ("-", String::new(), true, false),
             ("up", "Bring forward (move up)".into(), index + 1 < total, false),
             ("down", "Send backward (move down)".into(), index > 0, false),
+            ("-", String::new(), true, false),
+            ("folder", folder_word.into(), true, false),
+            ("into-folder", "Put in the folder next to it".into(), can_nest, false),
+            ("out-folder", "Take out of its folder".into(), in_folder, false),
             ("-", String::new(), true, false),
             ("visible", if visible { "Hide layer".into() } else { "Show layer".into() }, true, false),
             ("locked", if locked { "Unlock layer".into() } else { "Lock layer (protect it from changes)".into() }, true, false),
@@ -988,7 +1056,22 @@ impl LayersPanel {
                     }
                     acts.push(Act::Command("layers.copyToDrawing"));
                 }
-                "folder" => acts.push(Act::Command("layers.newFolder")),
+                "export" => {
+                    if !several {
+                        acts.push(Act::Pick(id.clone()));
+                    }
+                    acts.push(Act::Command("layers.exportPicked"));
+                }
+                "folder" | "into-folder" | "out-folder" => {
+                    if !several {
+                        acts.push(Act::Pick(id.clone()));
+                    }
+                    acts.push(Act::Command(match k {
+                        "folder" => "layers.newFolder",
+                        "into-folder" => "layers.intoFolder",
+                        _ => "layers.outOfFolder",
+                    }));
+                }
                 "merge-down" => {
                     acts.push(Act::Pick(id.clone()));
                     acts.push(Act::Command("layers.mergeDown"));
@@ -1058,6 +1141,23 @@ impl LayersPanel {
                 Act::Locked(id, on) => drop(hub.run_say(&mut st, |o| o.set_layer_locked(&id, on))),
                 Act::Onion(id, on) => drop(hub.run_say(&mut st, |o| o.set_layer_onion(&id, on))),
                 Act::FolderVisible(id, on) => drop(hub.run(&mut st, |o| o.set_folder_visible(&id, on))),
+                Act::Folder(id, folder_menu::Pick::Export) => {
+                    pick_folder(&mut st, &id);
+                    cx.shell.request("layers.exportPicked");
+                }
+                Act::Folder(id, pick) => {
+                    use folder_menu::Pick;
+                    let n = Node::Folder(id.clone());
+                    hub.run(&mut st, |o| match pick {
+                        Pick::Wrap => o.wrap_folder(&id),
+                        Pick::Nest => o.nest_node(&n),
+                        Pick::Out => o.outdent_node(&n),
+                        Pick::Up => o.step_node(&n, true),
+                        Pick::Down => o.step_node(&n, false),
+                        Pick::Ungroup => o.ungroup_folder(&id),
+                        Pick::Rename | Pick::Fold | Pick::Export => false,
+                    });
+                }
                 Act::AddVector(above) => drop(hub.run_say(&mut st, |o| o.add_vector_layer(above.as_deref().map(Some)))),
                 Act::AddPixel(above) => drop(hub.run_say(&mut st, |o| o.add_raster_layer(above.as_deref().map(Some), crate::app::draw::anywhere::new_pixel_size()))),
                 Act::Duplicate(id) => drop(hub.run_say(&mut st, |o| o.duplicate_layer(named(id).as_deref()))),
@@ -1078,6 +1178,15 @@ impl LayersPanel {
                 Act::Command(_) => {}
             }
         }
+    }
+}
+
+/// Picks every layer in a folder, to draw on the top one unless you are on one of them already.
+pub fn pick_folder(store: &mut fl_doc::store::Store, folder: &str) {
+    let ids: Vec<String> = fl_doc::folders::layers_under(store.doc(), folder).into_iter().filter_map(|l| l.get("id").and_then(Value::as_str)).map(str::to_string).collect();
+    let active = store.ui().active_layer_id.clone().filter(|a| ids.contains(a)).or_else(|| ids.last().cloned());
+    if active.is_some() {
+        store.set_ui(fl_doc::store::UiPatch { active_layer_id: Some(active), layer_picks: Some(if ids.len() > 1 { ids } else { Vec::new() }), ..Default::default() });
     }
 }
 

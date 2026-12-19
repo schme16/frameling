@@ -54,6 +54,8 @@ enum Cmd {
     Atlas,
     /// File > Export > Layers...: the window opens with Layers picked.
     Layers,
+    /// Export picked layers...: the window opens with just the layers picked in the layer list ticked.
+    PickedLayers,
     /// Play all artboards in order: the shots player.
     Play,
 }
@@ -138,7 +140,8 @@ pub struct Export {
     /// Exporting several artboards was asked for: how, and which ones (none given means all). The next window opens on it.
     boards_next: Option<(Mode, Vec<String>)>,
     /// The next window opens with Layers picked.
-    layers_next: bool,
+    /// Which of them start ticked (none given means the ones that show).
+    layers_next: Option<Vec<String>>,
     /// The shots player, while its window is up.
     player: Option<player::Player>,
     /// Timelapse of a session (`timelapse/`): its commands, badge and window ride on this one's turn each frame.
@@ -161,7 +164,7 @@ impl Export {
 
     pub fn with_saved(ctx: &egui::Context, store: Rc<RefCell<Store>>, saved: Saved) -> Export {
         let tileset = tileset::TilesetExport::new(ctx, store.clone());
-        Export { done: 0, shared: Rc::new(Shared::default()), store: store.clone(), stage: Stage::Idle, saved, ctx: ctx.clone(), demo: None, demo_wait: 0, worst_ms: 0.0, frames: 0, slow: 0, quill: Default::default(), tileset, queue: Default::default(), all_total: 0, all_pending: false, boards_next: None, layers_next: false, player: None, timelapse: crate::app::timelapse::Timelapse::new(ctx, store.clone()) }
+        Export { done: 0, shared: Rc::new(Shared::default()), store: store.clone(), stage: Stage::Idle, saved, ctx: ctx.clone(), demo: None, demo_wait: 0, worst_ms: 0.0, frames: 0, slow: 0, quill: Default::default(), tileset, queue: Default::default(), all_total: 0, all_pending: false, boards_next: None, layers_next: None, player: None, timelapse: crate::app::timelapse::Timelapse::new(ctx, store.clone()) }
     }
 
     /// File > Export and Export again, with the keys the catalogue gives them. The formats this version does not make have no command,
@@ -178,6 +181,9 @@ impl Export {
             let shared = self.shared.clone();
             shell.commands.register(id, Handler::new(move || shared.cmds.borrow_mut().push(cmd)).enabled(many(self.store.clone())));
         }
+        // Nothing being edited inside, where the layers are a symbol's or a tile's own.
+        let (shared, st) = (self.shared.clone(), self.store.clone());
+        shell.commands.register("layers.exportPicked", Handler::new(move || shared.cmds.borrow_mut().push(Cmd::PickedLayers)).enabled(move || st.try_borrow().map(|s| !picked_layers(&s).is_empty()).unwrap_or(true)));
         let shared = self.shared.clone();
         shell.commands.register("file.exportAll", Handler::new(move || shared.cmds.borrow_mut().push(Cmd::All)));
         for (id, format) in FORMAT_COMMANDS {
@@ -234,7 +240,7 @@ impl Export {
             return;
         }
         // `exportlayers:sheet`: the window with Layers picked.
-        self.layers_next = name.starts_with("exportlayers");
+        self.layers_next = name.starts_with("exportlayers").then(Vec::new);
         self.demo = name.split_once(':').map(|(_, f)| f.to_string());
         self.demo_wait = 20;
         self.shared.cmds.borrow_mut().push(Cmd::Open);
@@ -287,7 +293,7 @@ impl Export {
             return;
         }
         let boards = self.boards_next.take();
-        let layers = std::mem::take(&mut self.layers_next);
+        let layers = self.layers_next.take();
         let mut st = starting_settings(&self.saved, &snap.doc);
         if let Some(f) = self.demo.take() {
             // `sheet:css` is a sprite sheet with that engine picked.
@@ -315,8 +321,13 @@ impl Export {
                 d.st.items_as = mode.word().map(str::to_string);
                 d.st.pick_ids((!ids.is_empty()).then_some(ids));
             }
-            if layers {
+            if let Some(ids) = layers {
                 items::set_kind(&mut d, Items::Layers);
+                // Several picked layers start as the one picture they make; a pill away they are a file each.
+                if !ids.is_empty() {
+                    d.st.items_as = if ids.len() > 1 { Mode::Merged } else { Mode::Each }.word().map(str::to_string);
+                    d.st.pick_ids(Some(ids));
+                }
             }
             self.stage = Stage::Dialog(d);
         }
@@ -375,10 +386,11 @@ impl Export {
         let frame = d.frame();
         let (kind, how, ids) = (items::kind(&d), items::mode(&d), items::chosen(&d));
         let lone = items::lone_layer(&d);
-        let many = (how != Mode::One && lone.is_none()).then_some((kind, how, ids.len()));
+        let many = (!matches!(how, Mode::One | Mode::Merged) && lone.is_none()).then_some((kind, how, ids.len()));
         let atlas = d.atlas.clone();
-        // What the worker makes: the open drawing, one layer of it, the artboards joined into a film, or (below) several things.
+        // What the worker makes: the open drawing, one layer of it, some layers stacked, the artboards joined into a film, or (below) several things.
         let other = match (&lone, artboards::film(&d)) {
+            _ if how == Mode::Merged => Some((fl_export::layer_export::merged_doc(&d.doc, &ids), settings.clone())),
             (Some(id), _) => Some(fl_export::layer_export::one_layer(&d.doc, id, &fl_export::layer_export::layer_names(&d.doc, &ids)[0], &settings, true)),
             (None, Some(Ok(f))) => Some((f.doc.clone(), fl_export::artboard_export::film_settings(&settings))),
             _ => None,
@@ -495,7 +507,11 @@ impl Export {
             }
             // Anything else asked for ends a run of saved ways.
             self.queue.clear();
-            self.layers_next |= matches!(c, Cmd::Layers);
+            match c {
+                Cmd::Layers => self.layers_next = Some(Vec::new()),
+                Cmd::PickedLayers => self.layers_next = Some(picked_layers(&self.store.borrow())),
+                _ => {}
+            }
             if matches!(c, Cmd::Atlas) {
                 self.boards_next = Some((Mode::Atlas, Vec::new()));
                 self.demo = Some("sheet".to_string());
@@ -652,6 +668,15 @@ impl Export {
         }
         let _ = (run.target, with_real_size, plan_export);
     }
+}
+
+/// The layers picked in the layer list that have a picture to export. None inside a symbol or a tile, whose layers aren't the drawing's.
+fn picked_layers(s: &Store) -> Vec<String> {
+    if s.nested_tag().is_some() || !fl_doc::jv::list(s.doc(), "editing").is_empty() {
+        return Vec::new();
+    }
+    let can: Vec<&str> = fl_export::layer_export::layers_of(s.doc()).into_iter().map(|l| fl_doc::jv::s_or_empty(l, "id")).collect();
+    fl_doc::layer_picks::picked(s.doc(), s.ui()).into_iter().filter(|id| can.contains(&id.as_str())).collect()
 }
 
 /// The settings of each way this drawing keeps, in the order they were saved (one that can't be read is left out).

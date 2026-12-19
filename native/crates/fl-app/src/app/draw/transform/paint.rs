@@ -67,10 +67,23 @@ impl Draw {
     /// The box where the shapes are on screen: while they are dragged with Select, it goes with them.
     pub(in crate::app::draw) fn xf_shown_frame(&self, store: &Store) -> Option<super::maths::Frame> {
         let f = self.xf_current_frame(store)?;
+        if let Some(t) = self.xf_tried_frame(store) {
+            return Some(t);
+        }
         Some(match self.select_dragged() {
             Some(m) if self.xf.session().is_none() => super::maths::Frame { m, ..f },
             _ => f,
         })
+    }
+
+    /// The box round the picked text in the font being tried in the font list.
+    fn xf_tried_frame(&self, store: &Store) -> Option<super::maths::Frame> {
+        let look = self.text.trying.as_ref().filter(|_| self.xf.session().is_none())?;
+        let (_, shapes) = crate::app::draw::text_ops::tried(store, look)?;
+        let sel = &store.ui().selection;
+        let picked: Vec<serde_json::Value> = shapes.into_iter().filter(|v| sel.iter().any(|i| Some(i.as_str()) == fl_doc::jv::s(v, "id"))).collect();
+        let (b, base) = fl_doc::shape_geom::turned_selection_box(store.doc(), &self.kinds, &picked).or_else(|| Some((fl_doc::shape_geom::shapes_bounds(store.doc(), &self.kinds, &picked)?, fl_geom::matrix::IDENTITY)))?;
+        Some(super::maths::frame_turned(fl_doc::edit_ops::Rect { x: b.x, y: b.y, w: b.w, h: b.h }, base))
     }
 
     fn xf_selection_is_pixel(&self, store: &Store) -> bool {

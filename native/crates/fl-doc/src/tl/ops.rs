@@ -1393,6 +1393,11 @@ impl<'a> Ops<'a> {
         id
     }
 
+    /// Puts a folder in a new folder of its own.
+    pub fn wrap_folder(&mut self, folder_id: &str) -> bool {
+        self.stack("Put the folder in a new folder", None, |doc| fx::wrap_folder(doc, folder_id).is_some())
+    }
+
     /// Runs a move, then looks for masks it took out of their folder (`watchMasks`).
     fn watch(&mut self, label: &str, run: impl FnOnce(&mut Value) -> bool) -> bool {
         let before = self.store.doc().clone();

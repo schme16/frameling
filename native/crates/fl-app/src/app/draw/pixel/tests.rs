@@ -1094,7 +1094,7 @@ fn words_run() -> Run {
     run.store.set_ui_with(|ui| ui.color = "#ff0000".into());
     run.stroke("pencil", &[at(10.5, 12.5, 0.0), at(20.5, 12.5, 8.0), at(20.5, 12.5, 12.0)], false);
     let mut doc = run.store.doc().clone();
-    let k = fl_text::pixel::KeptText { id: "t1".into(), text: "Hi".into(), x: 10, y: 10, color: "#0000ff".into(), style: fl_text::pixel::DEFAULT_PIXEL_TEXT };
+    let k = fl_text::pixel::KeptText { id: "t1".into(), text: "Hi".into(), x: 10, y: 10, color: "#0000ff".into(), style: fl_text::pixel::DEFAULT_PIXEL_TEXT, parts: Vec::new() };
     for (_, d) in doc["drawings"].as_object_mut().unwrap() {
         d["texts"] = json!([k.to_json()]);
     }
@@ -1172,9 +1172,98 @@ fn a_double_click_on_words_with_select_opens_them_in_the_text_tool_and_a_single_
     assert_eq!(run.store.ui().tool, "text", "the Text tool takes over");
     assert!(run.draw.text.pixel.as_ref().is_some_and(|s| s.text == "Hi" && s.editing.is_some()), "with the words open");
     assert!(!run.draw.px.has_selection() && !run.draw.text.dragging());
+    // A third click straight after picks all of the words.
+    run.stroke("text", &[at(11.5, 11.5, 5400.0), at(13.5, 11.5, 5405.0), at(13.5, 11.5, 5410.0)], false);
+    let range = |run: &Run| run.draw.text.pixel.as_ref().map(|s| (s.start, s.end));
+    assert_eq!(range(&run), Some((0, 2)));
+    // In the Text tool: a caret, the word, all of it; Shift keeps the other end.
+    run.draw.text.pixel.as_mut().unwrap().text = "Hi yo".into();
+    run.stroke("text", &[at(11.5, 11.5, 8000.0), at(11.5, 11.5, 8010.0)], false);
+    assert!(range(&run).is_some_and(|(a, b)| a == b));
+    run.stroke("text", &[at(11.5, 11.5, 8150.0), at(12.5, 11.5, 8155.0), at(12.5, 11.5, 8160.0)], false);
+    assert_eq!(range(&run), Some((0, 2)));
+    run.stroke("text", &[at(11.5, 11.5, 8300.0), at(11.5, 11.5, 8310.0)], false);
+    assert_eq!(range(&run), Some((0, 5)));
+    run.stroke("text", &[at(10.5, 11.5, 9000.0), at(10.5, 11.5, 9010.0)], false);
+    let mut e = at(30.5, 11.5, 9100.0);
+    e.shift = true;
+    run.stroke("text", &[e.clone(), e], false);
+    assert!(range(&run).is_some_and(|(a, b)| a == 0 && b > 2), "{:?}", range(&run));
     // Two slow clicks are two clicks.
     let mut run = words_run();
     run.stroke("pixel-select", &[at(11.5, 11.5, 5000.0), at(11.5, 11.5, 5010.0)], false);
     run.stroke("pixel-select", &[at(11.5, 11.5, 6000.0), at(11.5, 11.5, 6010.0)], false);
     assert!(!run.draw.text.active());
+}
+
+#[test]
+fn typed_numbers_move_and_size_the_picked_pixels_and_stepping_back_loses_nothing() {
+    use crate::app::draw::clip::ToolCmd;
+    use crate::app::edit::cmds::{EditCmd, NumChange};
+    use crate::app::edit::numbers::Picked;
+    let mut doc = blank_pixel_doc();
+    doc["layers"][0]["pixelSize"] = json!(2);
+    let mut run = Run::new(&doc);
+    // Four art pixels side by side, each its own colour.
+    for (i, c) in ["#ff0000", "#00ff00", "#0000ff", "#000000"].iter().enumerate() {
+        run.store.set_ui_with(|u| u.color = c.to_string());
+        let x = 4.0 + i as f64 * 2.0 + 1.0;
+        run.stroke("pencil", &[at(x, 5.0, 0.0), at(x, 5.0, 8.0)], false);
+    }
+    run.store.set_ui_with(|u| u.tool = "pixel-select".into());
+    run.stroke("pixel-select", &[at(4.5, 4.5, 0.0), at(11.5, 5.5, 8.0), at(11.5, 5.5, 12.0)], false);
+    let boxed = |r: &Run| match r.draw.picked_box(&r.store) {
+        Picked::Pixels { rect, size } => [rect.x / size, rect.y / size, rect.w / size, rect.h / size],
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(boxed(&run), [2.0, 2.0, 4.0, 1.0]);
+    let send = |r: &mut Run, n: NumChange| {
+        r.draw.cmds.borrow_mut().push(ToolCmd::Edit(EditCmd::Number(n)));
+        r.settle();
+        r.settle();
+    };
+    let row = |r: &Run| {
+        let (px, w) = r.draw.grid_now(&r.store);
+        (0..w).filter(|x| px[(2 * w + x) * 4 + 3] > 0).map(|x| (x, px[(2 * w + x) * 4..(2 * w + x) * 4 + 3].to_vec())).collect::<Vec<_>>()
+    };
+    let start = row(&run);
+    assert_eq!(start.len(), 4);
+    let wide = |w: f64| NumChange::Size { w: Some(w * 2.0), h: None, keep: false };
+    send(&mut run, wide(8.0));
+    assert_eq!(boxed(&run), [2.0, 2.0, 8.0, 1.0]);
+    let twice = row(&run);
+    assert_eq!(twice.len(), 8);
+    assert!((0..8).all(|i| twice[i].1 == start[i / 2].1), "every pixel twice: {twice:?}");
+    // Down to one and back: the colours that were skipped come back, and it's all one step.
+    send(&mut run, wide(1.0));
+    assert_eq!(boxed(&run)[2], 1.0);
+    send(&mut run, wide(4.0));
+    assert_eq!(row(&run), start);
+    assert_eq!(run.store.undo_label(), Some("Resize"));
+    // Proportions: the height goes along, and nothing gets thinner than a pixel.
+    send(&mut run, NumChange::Size { w: Some(16.0), h: None, keep: true });
+    assert_eq!(boxed(&run), [2.0, 2.0, 8.0, 2.0]);
+    send(&mut run, NumChange::Size { w: Some(0.0), h: None, keep: true });
+    assert_eq!(boxed(&run), [2.0, 2.0, 1.0, 1.0]);
+    run.store.undo();
+    run.settle();
+    // A place: the pixels are lifted and shifted, and the numbers go along, also over the edge.
+    let before = boxed(&run);
+    send(&mut run, NumChange::Move { x: Some(-4.0), y: None });
+    assert_eq!(boxed(&run), [-2.0, before[1], before[2], before[3]]);
+    send(&mut run, NumChange::Move { x: Some(10.0), y: None });
+    assert_eq!(boxed(&run), [5.0, before[1], before[2], before[3]], "nothing was cut off on the way");
+}
+
+#[test]
+fn numbers_on_a_locked_pixel_layer_say_why_and_change_nothing() {
+    use crate::app::draw::clip::ToolCmd;
+    use crate::app::edit::cmds::{EditCmd, NumChange};
+    let mut run = Run::new(&blank_pixel_doc());
+    run.stroke("pixel-select", &[at(4.5, 4.5, 0.0), at(11.5, 5.5, 8.0), at(11.5, 5.5, 12.0)], false);
+    run.store.update("Lock", |d| { d.set(&fl_doc::path!["layers", 0usize], "locked", json!(true)); }, Default::default());
+    let v = run.store.doc_version;
+    run.draw.cmds.borrow_mut().push(ToolCmd::Edit(EditCmd::Number(NumChange::Size { w: Some(20.0), h: None, keep: true })));
+    run.settle();
+    assert_eq!(run.store.doc_version, v);
 }

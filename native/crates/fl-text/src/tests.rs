@@ -194,6 +194,21 @@ mod editing {
         assert_eq!(word_step("hello big world", 10, false), 6);
         assert_eq!(word_at("hello big world", 7), (6, 9));
         assert_eq!(word_at("hello big world", 5), (5, 6));
+        assert_eq!(word_at("I don't know", 4), (2, 7), "an apostrophe inside a word is part of it");
+        assert_eq!(word_at("'hi' there", 0), (0, 1));
+    }
+
+    #[test]
+    fn a_double_click_takes_the_word_and_dragging_on_takes_whole_words() {
+        let t = "hello big world";
+        assert_eq!(word_clicked(t, 2), (0, 5));
+        assert_eq!(word_clicked(t, 5), (0, 5), "the right half of the last letter is still the word");
+        assert_eq!(word_clicked(t, 15), (10, 15));
+        assert_eq!(word_clicked("hello\nyou", 5), (0, 5), "at the end of a line too");
+        assert_eq!(word_clicked("", 0), (0, 0));
+        assert_eq!(word_drag(t, (6, 9), 7), (6, 9), "a shaky hand changes nothing");
+        assert_eq!(word_drag(t, (6, 9), 12), (6, 15));
+        assert_eq!(word_drag(t, (6, 9), 3), (9, 0));
     }
 
     #[test]
@@ -343,5 +358,66 @@ fn pixel_text_is_laid_out_as_todays_is() {
             assert_eq!(index_at(&l, x, y) as i64, pr["index"].as_i64().unwrap(), "{name}: index at {x},{y}");
             assert_eq!(inside_text(&l, x, y, 1), pr["inside"].as_bool().unwrap(), "{name}: inside at {x},{y}");
         }
+    }
+}
+
+mod parts_of_text {
+    use crate::draw::{bounds, pieces, prepared};
+    use crate::edit::{index_at, selection_boxes, spot};
+    use serde_json::{json, Value};
+
+    fn text(parts: Value) -> Value {
+        let mut t = json!({"type": "text", "text": "one two\nsix", "font": "Nunito", "size": 40, "weight": 400, "align": "left", "color": "#000000", "opacity": 1, "transform": {"x": 0, "y": 0, "rotation": 0, "scaleX": 1, "scaleY": 1, "skew": 0}});
+        if parts.is_array() {
+            t["parts"] = parts;
+        }
+        t
+    }
+
+    #[test]
+    fn a_bigger_word_pushes_the_next_along_and_its_line_taller() {
+        let (a, b) = (prepared(&text(Value::Null)), prepared(&text(json!([{"from": 4, "to": 7, "size": 80}]))));
+        assert_eq!(a.layout.glyphs[..4].iter().map(|g| g.x).collect::<Vec<_>>(), b.layout.glyphs[..4].iter().map(|g| g.x).collect::<Vec<_>>());
+        let (wa, wb) = (a.layout.glyphs[4].w, b.layout.glyphs[4].w);
+        assert!((wb - wa * 2.0).abs() < 0.2, "{wa} {wb}");
+        assert_eq!((b.layout.lines[0].size, b.layout.lines[1].size), (80.0, 40.0));
+        assert_eq!(b.layout.lines[1].y, 48.0, "the second line is a small one, so it sits a small line below");
+        let second = prepared(&text(json!([{"from": 8, "to": 11, "size": 80}])));
+        assert_eq!(second.layout.lines[1].y, 96.0, "a line of big letters makes room above itself");
+        assert!(bounds(&text(json!([{"from": 4, "to": 7, "size": 80}]))).h > bounds(&text(Value::Null)).h);
+    }
+
+    #[test]
+    fn each_stretch_is_drawn_and_written_in_its_own_font() {
+        let t = text(json!([{"from": 4, "to": 7, "font": "Inter", "weight": 700}]));
+        assert_eq!(pieces(&t).len(), 3, "one, two, and the second line");
+        let svg = crate::svg::text_to_svg(&t);
+        assert!(svg.contains("Inter") && svg.contains("font-weight=\"700\"") && svg.contains(">two</text>") && svg.contains(">one </text>"), "{svg}");
+        assert!(!crate::svg::text_to_svg(&text(Value::Null)).contains("Inter"));
+    }
+
+    #[test]
+    fn the_caret_and_the_highlight_follow_the_sizes() {
+        let t = text(json!([{"from": 4, "to": 7, "size": 80}]));
+        let (p, words) = (prepared(&t), "one two\nsix");
+        assert_eq!((spot(words, &p.layout, 1).size, spot(words, &p.layout, 5).size, spot(words, &p.layout, 7).size, spot(words, &p.layout, 11).size), (40.0, 80.0, 80.0, 40.0));
+        assert_eq!(selection_boxes(words, &p.layout, 4, 7)[0].0.h, 84.0);
+        for i in 0..=11 {
+            let s = spot(words, &p.layout, i);
+            assert_eq!(index_at(words, &p.layout, s.x, s.y), i);
+        }
+    }
+
+    #[test]
+    fn swapping_fonts_finds_and_changes_the_font_of_a_part() {
+        use crate::swap::{apply_font_swap, collect_font_uses};
+        let doc = json!({"width": 10, "height": 10, "layers": [{"id": "l", "name": "Layer", "kind": "vector", "cels": [{"id": "c", "start": 0, "drawingId": "d"}]}], "drawings": {"d": {"id": "d", "kind": "vector", "shapes": [text(json!([{"from": 4, "to": 7, "font": "Gone"}]))]}}});
+        let uses = collect_font_uses(&doc, &|f| f != "Gone");
+        assert_eq!(uses.iter().map(|u| (u.font.as_str(), u.missing)).collect::<Vec<_>>(), vec![("Gone", true), ("Nunito", false)]);
+        let mut store = fl_doc::store::Store::new(doc);
+        let plan = [("gone".to_string(), "Inter".to_string())].into_iter().collect();
+        let mut n = 0;
+        store.update("Swap", |d| n = apply_font_swap(d, &plan, &["d".to_string()]), Default::default());
+        assert_eq!((n, store.doc()["drawings"]["d"]["shapes"][0]["parts"][0]["font"].as_str()), (1, Some("Inter")));
     }
 }

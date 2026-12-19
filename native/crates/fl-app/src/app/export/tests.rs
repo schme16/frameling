@@ -42,7 +42,9 @@ impl Rig {
 
     /// Frames until `done` says so (the worker took a moment).
     fn until(&mut self, what: &str, done: impl Fn(&Export) -> bool) {
-        for _ in 0..3000 {
+        // By the clock, not by tries: with every core busy on other tests the worker can wait a while for its turn.
+        let end = std::time::Instant::now() + Duration::from_secs(60);
+        while std::time::Instant::now() < end {
             self.frame();
             if done(&self.export) {
                 return;
@@ -234,6 +236,39 @@ fn layers_go_out_each_as_their_own_file_under_the_name_that_was_typed() {
 }
 
 #[test]
+fn the_picked_layers_go_out_together_as_one_picture() {
+    let mut r = rig("layers-picked");
+    let store = r.export.store.clone();
+    let ids: Vec<String> = fl_export::layer_export::layers_of(store.borrow().doc()).iter().take(2).map(|l| fl_doc::jv::s_or_empty(l, "id").to_string()).collect();
+    let pick = |ids: &[String]| store.borrow_mut().set_ui(fl_doc::store::UiPatch { active_layer_id: Some(ids.last().cloned()), layer_picks: Some(ids.to_vec()), ..Default::default() });
+    pick(&ids);
+    let cmd = match r.shell.commands.get("layers.exportPicked") {
+        Some(crate::app::shell::commands::Action::Handler(h)) => h.clone(),
+        _ => panic!("the command is there"),
+    };
+    assert!(cmd.enabled.as_ref().unwrap()());
+    (cmd.run)();
+    r.until("the window", |e| matches!(e.stage, Stage::Dialog(_)));
+    let d = r.window();
+    assert_eq!((items::kind(d), items::mode(d), items::chosen(d)), (Items::Layers, Mode::Merged, ids.clone()));
+    d.st.format = "png".into();
+    d.st.name = Some("Pair".into());
+    assert!(!items::many_files(d));
+    assert_eq!(items::file_names(d), "Saves as Pair.png.");
+    let file = r.dir.join("Pair.png");
+    r.export_to(Target::File(file.clone()));
+    r.until("the picture", |e| matches!(e.stage, Stage::Idle));
+    assert_eq!(&std::fs::read(&file).unwrap()[1..4], b"PNG");
+    // One layer is named after itself, and what was picked now wins over what went out last time.
+    pick(&ids[..1]);
+    (cmd.run)();
+    r.until("the window", |e| matches!(e.stage, Stage::Dialog(_)));
+    let d = r.window();
+    assert_eq!((items::lone_layer(d), d.st.name.as_deref()), (Some(ids[0].clone()), Some("Pair")));
+    let _ = std::fs::remove_dir_all(&r.dir);
+}
+
+#[test]
 fn one_ticked_layer_is_one_file_and_all_on_a_sheet_is_one_sheet() {
     let mut r = rig("layer-one");
     r.open_window();
@@ -270,7 +305,7 @@ fn the_window_draws_layers_and_going_back_to_frames_puts_the_background_back() {
     r.window().st.transparent = false;
     items::set_kind(r.window(), Items::Layers);
     for format in ["gif", "png", "pngseq", "svg", "sheet", "mp4", "icons", "stickers", "psd", "pdf"] {
-        for how in [None, Some("each".to_string()), Some("joined".to_string())] {
+        for how in [None, Some("merged".to_string()), Some("each".to_string()), Some("joined".to_string())] {
             r.window().st.format = format.into();
             r.window().st.items_as = how;
             r.frame();

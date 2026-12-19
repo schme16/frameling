@@ -650,6 +650,14 @@ pub fn register(table: &mut CommandTable, store: &Sto, panel: &Pan, hubp: &Rc<Hu
         })
         .enabled(on(store, |s| active(s).is_some_and(|l| !s_or_empty(l, "folder").is_empty()))));
         let (st, hub) = (store.clone(), hubp.clone());
+        add("layers.wrapFolder", Handler::new(move || {
+            let Ok(mut s) = st.try_borrow_mut() else { return };
+            if let Some(f) = active(&s).map(|l| s_or_empty(l, "folder").to_string()).filter(|f| !f.is_empty()) {
+                hub.run(&mut s, |ops| ops.wrap_folder(&f));
+            }
+        })
+        .enabled(on(store, |s| active(s).is_some_and(|l| !s_or_empty(l, "folder").is_empty()))));
+        let (st, hub) = (store.clone(), hubp.clone());
         add("layers.folderOutOfFolder", Handler::new(move || {
             let Ok(mut s) = st.try_borrow_mut() else { return };
             if let Some(f) = active(&s).map(|l| s_or_empty(l, "folder").to_string()).filter(|f| !f.is_empty()) {

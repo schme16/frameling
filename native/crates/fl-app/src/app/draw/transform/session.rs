@@ -109,6 +109,16 @@ impl Session {
     }
 }
 
+/// Numbers typed one after another in the same box on the same pixels. Each starts again from the pixels the first one began with, so
+/// stepping a width up and back down gives back what was there.
+struct NumRun {
+    s: Session,
+    key: &'static str,
+    /// What the last one left behind: anything else changing the drawing or the selection ends the run.
+    doc_version: u64,
+    mask: Option<Mask>,
+}
+
 /// What the Transform tool remembers between frames.
 #[derive(Default)]
 pub struct Xform {
@@ -121,6 +131,7 @@ pub struct Xform {
     pub(super) says: bool,
     /// The box round the picked shapes, kept while the drawing, the layer, the frame and the selection are what they were (working shapes'
     /// outlines out is real work, and the overlay, the options and the pointer all ask every frame).
+    run: Option<NumRun>,
     box_cache: RefCell<Option<(BoxKey, Option<(Rect, Matrix)>)>>,
 }
 
@@ -215,7 +226,7 @@ impl Draw {
     }
 
     /// Why a session can't begin here, in plain words, or None when it can.
-    pub(super) fn xf_why_not(&self, store: &Store) -> Option<String> {
+    pub(in crate::app::draw) fn xf_why_not(&self, store: &Store) -> Option<String> {
         let (li, problem) = active_layer(store.doc(), store.ui().active_layer_id.as_deref());
         if let Some(p) = problem {
             return p.hint().map(String::from);
@@ -443,6 +454,49 @@ impl Draw {
             self.xf_land(cx);
         }
         self.xf_sync_open();
+    }
+
+    /// Puts down what is still in the air (pixels being moved, a transform not yet applied, words being typed) as its own undo step, before
+    /// something changes the layers, the frames or the artboards under it. What is selected stays selected.
+    pub fn land_loose(&mut self, cx: &mut Cx) {
+        if self.px.is_floating() {
+            self.drop_floating(cx);
+        }
+        if self.xf_dirty() {
+            self.xf_land(cx);
+        }
+        if self.text.active() {
+            self.text_stop(cx);
+        }
+    }
+
+    /// Is anything still in the air?
+    pub fn is_loose(&self) -> bool {
+        self.px.is_floating() || self.xf_dirty() || self.text.active()
+    }
+
+    /// A typed size, turn or place on the picked pixels, landed at once. `m` works on the page, from where the pixels are now.
+    pub(in crate::app::draw) fn xf_number(&mut self, cx: &mut Cx, label: &'static str, key: &'static str, m: &Matrix) {
+        let run = self.xf.run.take().filter(|r| r.key == key && r.doc_version == cx.store.doc_version && r.mask == self.px.sel && r.s.layer_id == cx.store.ui().active_layer_id.as_deref().unwrap_or_default() && r.s.frame == cx.store.ui().frame);
+        let mut s = match run {
+            Some(r) => r.s,
+            None => {
+                if self.xf_begin(cx).is_none() {
+                    return;
+                }
+                self.xf.s.take().expect("just begun")
+            }
+        };
+        self.live_changed = true;
+        s.f.m = fl_geom::matrix::multiply(m, &s.f.m);
+        let total = s.f.m;
+        let Part::Pixel(p) = &mut s.part else { return };
+        self.px.join_as = Some(format!("num-{key}"));
+        let r = self.xf_land_pixels(cx, label, p, &total);
+        self.px.join_as = None;
+        if r.ok {
+            self.xf.run = Some(NumRun { s, key, doc_version: cx.store.doc_version, mask: self.px.sel.clone() });
+        }
     }
 
     /// Applies the session as one undo step. Nothing to land (the box was never changed) just ends it. What is selected stays selected, so the box

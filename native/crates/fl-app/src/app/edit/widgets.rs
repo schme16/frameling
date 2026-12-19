@@ -26,11 +26,21 @@ pub enum NumOut {
 /// A number box with its name above (`.sy-num`): finishes on Enter or when you leave it; Up and Down step it; Escape gives the typing up.
 /// `text` is what to show when nothing is being typed. `focus` puts the keyboard in it.
 pub fn num_box(ui: &mut Ui, s: Skin, id: Id, label: &str, text: &str, suffix: &str, r: Rect, step: f64, focus: bool) -> Option<NumOut> {
-    let m = s.look.metrics();
-    let g = ui.painter().layout_no_wrap(label.to_string(), font(s.look, 700, m.fs_small), s.pal.muted);
+    let g = ui.painter().layout_no_wrap(label.to_string(), font(s.look, 700, s.look.metrics().fs_small), s.pal.muted);
     let label_h = g.size().y + 3.0;
     ui.painter().galley(r.min, g, Color32::PLACEHOLDER);
-    let boxr = Rect::from_min_size(pos2(r.left(), r.top() + label_h), vec2(r.width(), 28.0));
+    num_field(ui, s, id, text, suffix, Rect::from_min_size(pos2(r.left(), r.top() + label_h), vec2(r.width(), 28.0)), step, focus)
+}
+
+/// Whether there are typed digits in the box that aren't finished yet.
+pub fn has_draft(ctx: &egui::Context, id: Id) -> bool {
+    ctx.data(|d| d.get_temp::<String>(id.with("draft")).is_some())
+}
+
+/// The box of a `num_box` on its own, where `boxr` is. Clicking into it picks the whole number, so typing replaces it.
+#[allow(clippy::too_many_arguments)]
+pub fn num_field(ui: &mut Ui, s: Skin, id: Id, text: &str, suffix: &str, boxr: Rect, step: f64, focus: bool) -> Option<NumOut> {
+    let m = s.look.metrics();
     ui.painter().rect_filled(boxr, cr(m.radius_small), s.pal.bg);
     let draft_id = id.with("draft");
     let mut draft: Option<String> = ui.ctx().data(|d| d.get_temp(draft_id));
@@ -51,6 +61,20 @@ pub fn num_box(ui: &mut Ui, s: Skin, id: Id, label: &str, text: &str, suffix: &s
     if focus {
         resp.request_focus();
     }
+    let fresh = id.with("fresh");
+    if resp.gained_focus() {
+        ui.ctx().data_mut(|d| d.insert_temp(fresh, true));
+    }
+    // Once the press that came in is over, unless it was a drag over some of the digits.
+    if resp.has_focus() && !ui.input(|i| i.pointer.any_down()) && ui.ctx().data_mut(|d| d.remove_temp::<bool>(fresh)).is_some() {
+        if let Some(mut st) = egui::text_edit::TextEditState::load(ui.ctx(), id) {
+            if st.cursor.char_range().is_none_or(|c| c.is_empty()) {
+                st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(now.chars().count()))));
+                st.store(ui.ctx(), id);
+                ui.ctx().request_repaint();
+            }
+        }
+    }
     let mut out = None;
     if resp.changed() {
         draft = Some(now.clone());
@@ -61,15 +85,19 @@ pub fn num_box(ui: &mut Ui, s: Skin, id: Id, label: &str, text: &str, suffix: &s
         if let (true, Some(b)) = ((up || down) && step != 0.0, base) {
             out = Some(NumOut::Step(b + if up { step } else { -step }));
             draft = None;
+            // Left picked, so typing replaces it.
+            ui.ctx().data_mut(|d| d.insert_temp(fresh, true));
         } else if esc {
             draft = None;
         }
     }
+    // Enter and Tab finish the box themselves, so they are no click away.
+    let finished = ui.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Tab));
     if resp.lost_focus() {
         // Enter finishes the box and goes no further: the page behind would take it for Play.
         ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter));
     }
-    if resp.lost_focus() && out.is_none() && !ui.input(|i| i.key_pressed(Key::Enter)) && !crate::app::controls::away_keeps() {
+    if resp.lost_focus() && out.is_none() && !finished && draft.is_some() && !crate::app::controls::away_keeps() {
         draft = None;
     }
     if resp.lost_focus() && out.is_none() {

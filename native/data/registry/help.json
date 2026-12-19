@@ -4596,6 +4596,21 @@
   "media": "variations-recolour.png"
  },
  {
+  "id": "artboard-folders",
+  "title": "Artboard folders",
+  "summary": "Put artboards in folders to keep a long list tidy. Folders can sit inside folders, and a folder moves and exports as one.",
+  "section": "Pixel art",
+  "keywords": [
+   "artboard folder",
+   "folder",
+   "group artboards",
+   "subfolder",
+   "organise",
+   "tidy"
+  ],
+  "media": "artboard-folders.png"
+ },
+ {
   "id": "artboards-export",
   "title": "Exporting artboards",
   "summary": "Export each artboard as its own file (into a folder or one zip), all of them in order as one, or every frame packed onto one picture (an atlas).",

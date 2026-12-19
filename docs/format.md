@@ -100,7 +100,7 @@ Repaired quietly (defaults filled, values clamped):
   at least 1; unknown `label` dropped.
 - Effects: unknown kinds dropped, values filled from the effect's defaults (`read_effects` in `fl-format/src/load/shapes.rs`), keys deduplicated by
   frame and sorted. Layers naming a missing folder leave it; folders no layer is in or under are dropped. A folder's `parent` is kept
-  only when that folder exists; loops and self-parents are cut, and a chain deeper than 8 is cut at the top.
+  only when that folder exists; loops and self-parents are cut, and a chain deeper than 100 is cut at the top. `boardFolders` is checked the same way.
 - Bones: a bone whose parent doesn't come before it becomes a root; duplicate ids are skipped; `length` at least 1;
   `s` clamped to `BONE_STRETCH` (0.25 to 3). A skin mesh with bad indices or weight counts is dropped (the layer
   keeps its plain bone bind).
@@ -176,6 +176,7 @@ feature brought it rather than a date that means much. Fields without a note wer
 | `exports?` | `{last?: {settings, way?}, ways?: {id, name, settings}[]}` | How the drawing was last exported (what Export again repeats) and up to 12 named ways ("the sprite sheet"). Settings are the Export window's choices as plain data (`trim?`, a boolean, is "Trim to what's visible": missing = off, so older files and ways export as they did). Missing = never exported; old files have none. |
 | `artboards?` | `Artboard[]` | (`d7cd660`) |
 | `activeArtboard?` | Id | Missing = the first (`d7cd660`). |
+| `boardFolders?` | `Record<id, {id, name, parent?}>` | (20 Dec 2026) The folders artboards are in. An artboard's `folder?` is the one it sits in directly, and `parent` is the folder that one sits in. They only tidy the list: they don't change the picture, the order or an export. An older Frameling leaves them out when it saves. |
 | `sprite?` | `{way}` | How a pixel sprite is built: `picture`, `animation`, `boards` (artboards are the frames) or `sheet` (artboards are separate sprites). Missing = worked out from the document (`infer_way` in `fl-doc/src/boards/way.rs`), so old files open unchanged. Never added to a file that does not say it. |
 | `tileOverwrite?` | `"replace" \| "keep" \| "ask"` | What this drawing does when moved, pasted or sent tiles would land on other tiles (the tile Select tool): put them down over the old ones, leave the old ones, or ask each time. Missing = use the person's own preference (Preferences, Behaviour, "Tiles in the way"). Never added to a file until it is set; an answer the reader does not know is dropped on open. See `fl-doc/src/tiles/cover.rs`. |
 | `tileSlots?` | `{ boardId: { "1".."9": { board?, flipX?, flipY? } } }` | Tile mode's neighbour slots: which tile shows in each of the 8 places round the open artboard, saved per artboard. Slots are numbered like the 3 x 3 view (1 2 3 / 4 5 6 / 7 8 9; 5 is the board itself and never appears). `board` is another artboard's id to show there; `flipX` and `flipY` mirror what shows. A slot that says nothing is not written, and a drawing without the field repeats the open board in every slot, as tile mode always did. A pick of a board that is gone shows the open one. The reader keeps only slots 1 to 9 except 5, a non-empty `board` and flips that are `true`; an empty or odd answer is dropped. Withheld from reviewers. See `fl-doc/src/tiles/slots.rs`. |
@@ -329,7 +330,8 @@ the same there, just without the names. Copying or pasting keys does not carry a
   Optional `texts` (15 Dec 2026): pixel text kept as words, drawn over the block in order, later ones on top. Each is
   `{id, text, x, y, color, style}`: `x` and `y` are the anchor in the layer's art pixels (not from the block, which moves as
   it is trimmed), `color` is hex, `style` is `{font, scale, size, bold, italic, spacing, lineGap, align}` where `font` is
-  `classic`, `tiny` or any font's name. They are turned into pixels when the picture is drawn (`fl_text::pixel::KeptText`,
+  `classic`, `tiny` or any font's name. `parts?` (20 Dec 2026) gives stretches of the words a look of their own, as on `TextShape` but
+  counted in characters and with `scale?` and `bold?` in place of `weight?`. They are turned into pixels when the picture is drawn (`fl_text::pixel::KeptText`,
   `fl-render/src/pixels.rs`), never stored as pixels. On opening, an entry with no id, a repeated id, no words or a colour
   that isn't one is left out with a warning, and `x`, `y` are clamped to plus or minus 1048576. Older versions keep the
   field but don't draw it.
@@ -451,7 +453,10 @@ when comparing two drawings for "same look" (as `id` is ignored).
 - `TextShape` (`type: 'text'`, `46a6fbb`): `text`, `font`, `size`, `weight` (100..900), `italic?`, `color`, `align`,
   `lineHeight?` (missing 1.2), `letterSpacing?`, `opacity`, `transform`, `animators?: TextAnimator[]`,
   `outlineWidth?` and `outlineColor?` (15 Dec 2026: a line round the letters, drawn under them, `outlineWidth` of it showing
-  outside; missing or 0 is none, clamped to 500, a bad colour reads as black). A
+  outside; missing or 0 is none, clamped to 500, a bad colour reads as black),
+  `parts?` (20 Dec 2026: stretches of the words with a look of their own, `{from, to, font?, size?, weight?, italic?}[]`, counted in
+  letters as a person sees them, in order and never overlapping; anything missing follows the text, and an older Frameling shows the
+  words in the text's own look; read by `read_text_parts`). A
   `TextAnimator` is `{id, kind: fade|slide|scale|rotate|typewriter|wave, by: letter|word|line, direction?, start,
   duration, stagger, order?, amount, angle?, ease?, seed?, on?}`.
   `onPath?: TextOnPath` runs the words along a curve (text on a path): `{curve: SubPath, source?, side?, flip?, start?,
@@ -497,7 +502,7 @@ when comparing two drawings for "same look" (as `id` is ignored).
 - `LayerEffect`: `{id, kind: blur|glow|shadow|adjust|outline|pixelate|grain|wave|fringe|vignette|motionblur, on?, values, keys?}`. `values` holds numbers
   and hex colours; `keys: {frame, values}[]` animate the numbers (linear between keys, held outside).
 - `LayerFolder`: `{id, name, visible, opacity, blend?, effects?, parent?}`. `parent` is the id of the folder it sits in
-  (missing = on the stage), up to 8 levels deep. A layer's `folder` is the folder it sits in directly; every layer under
+  (missing = on the stage), as deep as you like (`MAX_FOLDER_DEPTH`, 100, only stops a damaged file; a Frameling before 20 Dec 2026 cuts a chain deeper than 8 at the top). A layer's `folder` is the folder it sits in directly; every layer under
   a folder, in folders inside it too, sits next to the others in `layers`, so the flat list reads like the tree walked in
   order. Files from before folders could nest have no `parent` and open unchanged.
 

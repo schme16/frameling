@@ -54,7 +54,7 @@ mod perf_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod testutil;
+pub(crate) mod testutil;
 
 use crate::app::canvas::playback;
 use crate::app::shell::commands::{CommandTable, Handler};
@@ -361,6 +361,7 @@ impl TimelinePanel {
 
     /// Draws the timeline into what is left of `ui`.
     pub fn ui(&mut self, ui: &mut Ui, store: &mut Store, env: &mut Env) {
+        crate::app::host::structure_panel(ui);
         let started = std::time::Instant::now();
         let rebuilt_before = self.stats.rebuilds;
         let size = ui.available_size();

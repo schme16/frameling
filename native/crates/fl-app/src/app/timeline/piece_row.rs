@@ -38,7 +38,7 @@ pub fn paint_head(env: &mut Env, p: &Painter, r: &PieceRow, twisty: Option<&str>
     }
     let cy = r.rect.center().y;
     // One step in for each folder it sits inside.
-    let mut x = r.rect.left() + if r.detailed { 7.0 } else { 2.0 } + (r.depth as f32) * 14.0;
+    let mut x = r.rect.left() + if r.detailed { 7.0 } else { 2.0 } + super::layer_parts::indent(r.depth);
     if !r.detailed {
         // The grip to drag a layer by, in the clean look.
         env.icon(p, "grip", pos2(x + 6.0, cy), 12.0, pal.faint);

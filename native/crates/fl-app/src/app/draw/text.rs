@@ -103,13 +103,17 @@ pub struct TextState {
     pub session: Option<Session>,
     /// The pointer is down in the text, dragging a selection.
     dragging: bool,
-    /// The last click, for double click.
-    last_click: Option<(f64, f64, f64)>,
+    /// The last click and how many it makes in a row, for double and triple click.
+    last_click: Option<(f64, f64, f64, u8)>,
+    /// The word the last double click picked, which dragging on from it keeps.
+    pub(super) word: (usize, usize),
     /// The last click with the Select tool, for a double click on text.
     select_click: Option<(f64, f64, f64)>,
     /// Pixel text being typed on a pixel layer, and where a drag in it began.
     pub pixel: Option<super::pixel_text::Session>,
     pub(super) pdrag: Option<usize>,
+    /// The look the words are shown in while it is only being tried (a font under the pointer in the font list).
+    pub trying: Option<fl_text::parts::Look>,
 }
 
 impl TextState {
@@ -119,6 +123,26 @@ impl TextState {
 
     pub fn dragging(&self) -> bool {
         self.dragging || self.pdrag.is_some()
+    }
+
+    /// Counts a click into the run it belongs to: 1, 2 for a double click, 3 for a triple click and any straight after it.
+    pub(super) fn clicked(&mut self, e: &ToolPointer, zoom: f64) -> u8 {
+        let n = match self.last_click {
+            Some((x, y, t, n)) if !e.shift && e.time - t < 400.0 && (x - e.x).hypot(y - e.y) < 4.0 / zoom.max(1e-6) => (n + 1).min(3),
+            _ => 1,
+        };
+        self.clicks_so_far(e, n);
+        n
+    }
+
+    /// How many clicks in a row the last one made.
+    pub(super) fn clicks(&self) -> u8 {
+        self.last_click.map_or(0, |c| c.3)
+    }
+
+    /// Says how many clicks in a row this one makes, for the next to carry on from.
+    pub(super) fn clicks_so_far(&mut self, e: &ToolPointer, n: u8) {
+        self.last_click = Some((e.x, e.y, e.time, n));
     }
 }
 
@@ -131,6 +155,10 @@ pub fn current_shape(draw: &Draw, store: &fl_doc::store::Store) -> Option<Value>
         _ => return None,
     };
     sh["text"] = Value::String(ses.text.clone());
+    if let Some(look) = &draw.text.trying {
+        let range = super::text_look::some_of(ses.caret, ses.anchor, edit::len(&ses.text));
+        fl_text::parts::change(&mut sh, range, look);
+    }
     Some(sh)
 }
 
@@ -156,7 +184,8 @@ impl Draw {
         let at = text_index(&sh, e.x, e.y);
         cx.store.set_ui(UiPatch { selection: Some(vec![id.clone()]), tool: Some("text".into()), ..Default::default() });
         self.text.session = Some(Session { id: Some(id), pending: None, text: s(&sh, "text").unwrap_or("").to_string(), caret: at, anchor: at, stick: None, preedit: String::new(), moved: std::time::Instant::now() });
-        self.text.last_click = None;
+        // One more click straight after makes it a triple click.
+        self.text.clicks_so_far(e, 2);
         self.live_changed = true;
         true
     }
@@ -196,15 +225,18 @@ impl Draw {
             return;
         }
         let tol = 4.0 / cx.zoom.max(1e-6);
-        // In the text being typed in: the caret goes there (a double click takes the word, Shift keeps the other end).
+        // In the text being typed in: the caret goes there (a double click takes the word, a triple click all of it, Shift keeps the other end).
         if let Some(sh) = current_shape(self, cx.store) {
             if fl_text::draw::hit(&sh, e.x, e.y, tol) {
                 let at = text_index(&sh, e.x, e.y);
-                let dbl = self.text.last_click.is_some_and(|(x, y, t)| e.time - t < 400.0 && (x - e.x).hypot(y - e.y) < 4.0 / cx.zoom.max(1e-6));
+                let clicks = self.text.clicked(e, cx.zoom);
                 let ses = self.text.session.as_mut().expect("checked");
-                if dbl {
-                    let (a, b) = edit::word_at(&ses.text, at);
+                if clicks == 3 {
+                    (ses.anchor, ses.caret) = (0, edit::len(&ses.text));
+                } else if clicks == 2 {
+                    let (a, b) = edit::word_clicked(&ses.text, at);
                     (ses.anchor, ses.caret) = (a, b);
+                    self.text.word = (a, b);
                 } else {
                     ses.caret = at;
                     if !e.shift {
@@ -214,14 +246,13 @@ impl Draw {
                 ses.stick = None;
                 ses.moved = std::time::Instant::now();
                 self.text.dragging = true;
-                self.text.last_click = Some((e.x, e.y, e.time));
                 self.live_changed = true;
                 return;
             }
         }
         self.text_stop(cx);
         let hit = active_shapes(cx.store).into_iter().rev().find(|v| s(v, "type") == Some("text") && fl_text::draw::hit(v, e.x, e.y, tol));
-        self.text.last_click = Some((e.x, e.y, e.time));
+        self.text.clicks_so_far(e, 1);
         match hit {
             Some(sh) => {
                 let id = s(&sh, "id").unwrap_or("").to_string();
@@ -247,6 +278,10 @@ impl Draw {
 
     /// The pointer moved with the press still down inside text: the selection follows.
     pub(super) fn text_move(&mut self, e: &ToolPointer, cx: &mut Cx) {
+        // A triple click has everything already.
+        if self.text.clicks() == 3 {
+            return;
+        }
         if self.text.pdrag.is_some() {
             return self.pixel_text_move(e, cx);
         }
@@ -255,9 +290,11 @@ impl Draw {
         }
         if let Some(sh) = current_shape(self, cx.store) {
             let at = text_index(&sh, e.x, e.y);
+            let (words, word) = (self.text.clicks() == 2, self.text.word);
             if let Some(ses) = self.text.session.as_mut() {
-                if ses.caret != at {
-                    ses.caret = at;
+                let (anchor, caret) = if words { edit::word_drag(&ses.text, word, at) } else { (ses.anchor, at) };
+                if (ses.anchor, ses.caret) != (anchor, caret) {
+                    (ses.anchor, ses.caret) = (anchor, caret);
                     ses.stick = None;
                     ses.moved = std::time::Instant::now();
                     self.live_changed = true;
@@ -288,17 +325,23 @@ impl Draw {
         }
     }
 
-    /// Puts what the session says into the drawing.
-    fn text_push(&mut self, cx: &mut Cx) {
+    /// Puts what the session says into the drawing. `put` new letters went in where `a` to `b` of the `n` there were had been, so the parts
+    /// of the text move along.
+    fn text_push(&mut self, cx: &mut Cx, n: usize, (a, b): (usize, usize)) {
         let Some(ses) = self.text.session.as_mut() else { return };
         self.live_changed = true;
         ses.moved = std::time::Instant::now();
+        let put = edit::len(&ses.text).saturating_sub(n - a.abs_diff(b));
         if let Some(id) = ses.id.clone() {
             let text = ses.text.clone();
             let key = format!("type-{id}");
             self.change_with(cx, "Type", Some(&key), Then::Nothing, move |shapes| {
                 if let Some(sh) = shapes.iter_mut().find(|v| s(v, "id") == Some(id.as_str())) {
                     sh["text"] = Value::String(text);
+                    let parts = fl_text::parts::of_shape(sh);
+                    if !parts.is_empty() {
+                        fl_text::parts::put_on(sh, &fl_text::parts::replaced(&parts, n, a, b, put));
+                    }
                 }
             });
         } else if let Some(mut sh) = ses.pending.clone() {
@@ -317,13 +360,14 @@ impl Draw {
 
     fn text_insert(&mut self, cx: &mut Cx, with: &str) {
         let Some(ses) = self.text.session.as_mut() else { return };
+        let (n, gone) = (edit::len(&ses.text), (ses.caret, ses.anchor));
         let (text, at) = edit::replace(&ses.text, ses.caret, ses.anchor, with);
         ses.text = text;
         ses.caret = at;
         ses.anchor = at;
         ses.stick = None;
         ses.preedit.clear();
-        self.text_push(cx);
+        self.text_push(cx, n, gone);
     }
 
     fn text_delete(&mut self, cx: &mut Cx, forward: bool, word: bool) {
@@ -344,7 +388,7 @@ impl Draw {
         ses.caret = at;
         ses.anchor = at;
         ses.stick = None;
-        self.text_push(cx);
+        self.text_push(cx, n, (a, b));
     }
 
     fn text_move_caret(&mut self, cx: &Cx, m: Motion, extend: bool) {
@@ -376,6 +420,16 @@ impl Draw {
             return self.text_stop(cx);
         }
         let Some(ses) = self.text.session.as_mut() else { return };
+        // New text with nothing typed yet follows the options, so a font picked before the first letter counts.
+        if let Some(p) = ses.pending.as_mut() {
+            let d = defaults();
+            let was = f_or(p, "size", d.size);
+            if s(p, "font") != Some(d.font.as_str()) || was != d.size || f_or(p, "weight", d.weight) != d.weight || s(p, "align") != Some(d.align.as_str()) {
+                let y = f_or(&p["transform"], "y", 0.0) + (d.size - was) * 0.8;
+                (p["font"], p["size"], p["weight"], p["align"], p["transform"]["y"]) = (json!(d.font), json!(d.size), json!(d.weight), json!(d.align), json!(y));
+                self.live_changed = true;
+            }
+        }
         if let (Some(id), None) = (ses.id.clone(), ses.pending.as_ref()) {
             match active_shapes(cx.store).into_iter().find(|v| s(v, "id") == Some(id.as_str())) {
                 None => {
@@ -539,8 +593,9 @@ pub fn paint(painter: &egui::Painter, to_win: &dyn Fn((f64, f64)) -> egui::Pos2,
     if on && ses.caret == ses.anchor {
         let sp = edit::spot(text, l, ses.caret);
         let (sn, c) = (sp.rot.sin(), sp.rot.cos());
-        let top = at(sp.x + sn * l.ascent, sp.y - c * l.ascent);
-        let bottom = at(sp.x - sn * l.descent, sp.y + c * l.descent);
+        let (up, down) = (fl_text::layout::ascent_of(sp.size), fl_text::layout::descent_of(sp.size));
+        let top = at(sp.x + sn * up, sp.y - c * up);
+        let bottom = at(sp.x - sn * down, sp.y + c * down);
         painter.line_segment([top, bottom], Stroke::new(1.5, ink));
     }
     // An input method's half-typed word, shown at the caret until it is chosen.
@@ -565,10 +620,36 @@ pub fn keep_focus(ctx: &egui::Context, id: egui::Id) {
     }
 }
 
+/// The events of a frame that are for the words on the page. A control of the options that has the keyboard keeps the keys it works with
+/// (the arrows step through fonts and sizes); anything else that is typed gives the keyboard back to the words and goes to them, as does
+/// Escape. A number being typed keeps everything.
+pub fn keys_for_the_page(ctx: &egui::Context, events: Vec<egui::Event>) -> Vec<egui::Event> {
+    use egui::{Event, Key};
+    if !crate::app::controls::has_the_keyboard(ctx) {
+        return events;
+    }
+    let Some(id) = ctx.memory(|m| m.focused()) else { return events };
+    if egui::text_edit::TextEditState::load(ctx, id).is_some() {
+        return Vec::new();
+    }
+    let its = |e: &Event| match e {
+        Event::Key { key, modifiers, .. } => !modifiers.command && !modifiers.ctrl && matches!(key, Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight | Key::Enter | Key::Tab | Key::PageUp | Key::PageDown | Key::Escape),
+        _ => false,
+    };
+    let typed = |e: &Event| matches!(e, Event::Key { pressed: true, .. } | Event::Text(_) | Event::Paste(_) | Event::Copy | Event::Cut | Event::Ime(_));
+    let escape = events.iter().any(|e| matches!(e, Event::Key { key: Key::Escape, pressed: true, .. }));
+    let rest: Vec<Event> = events.into_iter().filter(|e| !its(e)).collect();
+    if escape || rest.iter().any(typed) {
+        ctx.memory_mut(|m| m.surrender_focus(id));
+    }
+    rest
+}
+
 /// Keeps keyboard focus with the typing (so the shell's shortcuts leave the letters alone and arrows do not move focus away), and
 /// tells the system where an input method's window should open.
 pub fn focus_and_ime(ctx: &egui::Context, rect: egui::Rect, to_win: &dyn Fn((f64, f64)) -> egui::Pos2, draw: &Draw, store: &fl_doc::store::Store) {
     let id = egui::Id::NULL.with("frameling text editing");
+    crate::app::controls::words_are_typed(ctx, draw.text.active());
     if !draw.text.active() {
         if ctx.memory(|m| m.has_focus(id)) {
             ctx.memory_mut(|m| m.surrender_focus(id));
@@ -577,6 +658,10 @@ pub fn focus_and_ime(ctx: &egui::Context, rect: egui::Rect, to_win: &dyn Fn((f64
     }
     // A font list's search box has the keyboard while it is open; the typing takes it back when the list closes.
     if crate::app::controls::font_picker::is_open(ctx) {
+        return;
+    }
+    // So has a slider, a number or the font button once you clicked it, until you type on the page again (`keys_for_the_page`).
+    if crate::app::controls::has_the_keyboard(ctx) {
         return;
     }
     egui::Area::new(id.with("area")).fixed_pos(rect.min).order(egui::Order::Background).interactable(false).show(ctx, |ui| {

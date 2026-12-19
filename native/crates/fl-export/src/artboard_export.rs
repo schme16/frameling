@@ -24,6 +24,8 @@ pub enum Mode {
     Joined,
     /// Every frame of every one packed on one sprite sheet, with a JSON atlas.
     Atlas,
+    /// Layers only: the ones picked, stacked as they are in the drawing, as one picture or animation.
+    Merged,
 }
 
 impl Mode {
@@ -34,6 +36,7 @@ impl Mode {
             Mode::Each => Some("each"),
             Mode::Joined => Some("joined"),
             Mode::Atlas => Some("atlas"),
+            Mode::Merged => Some("merged"),
         }
     }
 
@@ -42,6 +45,7 @@ impl Mode {
             "each" => Some(Mode::Each),
             "joined" => Some(Mode::Joined),
             "atlas" => Some(Mode::Atlas),
+            "merged" => Some(Mode::Merged),
             _ => None,
         }
     }
@@ -76,6 +80,7 @@ pub fn mode_off(mode: Mode, st: &ExportSettings) -> Option<&'static str> {
     match mode {
         Mode::Joined if !format_info(&st.format).animated => Some("Pick a video, an animation or a sprite sheet for this"),
         Mode::Atlas if st.format != "sheet" => Some("Pick Sprite sheet for this"),
+        Mode::Merged => Some("Pick Layers for this"),
         _ => None,
     }
 }
@@ -239,7 +244,7 @@ pub fn speed_note(mode: Mode, boards: &[(String, f64)]) -> Option<String> {
     match mode {
         Mode::Each => return Some(format!("The artboards play at different speeds ({words}); each file keeps its own.")),
         Mode::Atlas => return Some(format!("The artboards play at different speeds ({words}); each animation keeps its own.")),
-        Mode::One => return None,
+        Mode::One | Mode::Merged => return None,
         Mode::Joined => {}
     }
     let slower: Vec<&str> = boards.iter().filter(|b| b.1 < first.1).map(|b| b.0.as_str()).collect();

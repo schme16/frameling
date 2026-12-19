@@ -18,4 +18,6 @@ Underneath the list, set the open one's **Name**, **Export as** (the file name i
 
 To export them, see [exporting artboards](help:artboards-export). For animation, see [artboards as shots](help:artboards-shots). For copies that follow an original, see [variations](help:variations).
 
+Got a long list? Put them in [folders](help:artboard-folders).
+
 To send a layer to another artboard, see [copy or move a layer to another artboard](help:layer-to-artboard).

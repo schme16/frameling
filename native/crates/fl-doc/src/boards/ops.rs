@@ -14,6 +14,7 @@ use crate::draft::Draft;
 use crate::select::existing_selection;
 use crate::shape_kinds::ShapeKinds;
 use crate::store::{Rerun, Store, UiPatch, UpdateOpts};
+use crate::tl::effects_edit::{Drop, Node};
 use crate::tl::MAX_FPS;
 
 #[derive(Clone, Debug)]
@@ -232,6 +233,46 @@ impl<'a> BoardOps<'a> {
 
     pub fn reorder(&mut self, id: &str, to: usize) {
         self.update("Reorder artboards", None, |d, _| reorder_artboard(d, id, to as f64));
+    }
+
+    /// Puts an artboard (the open one, when none is named) in a new folder, inside the one it is in.
+    pub fn make_folder(&mut self, id: Option<&str>) -> Option<String> {
+        if !is_top(self.store) {
+            return None;
+        }
+        let id = id.map(str::to_string).unwrap_or_else(|| active_id(self.store.doc()));
+        self.update("Put artboard in a folder", None, |d, _| folders::make_folder(d, &[id]))
+    }
+
+    /// Puts a folder in a new folder of its own.
+    pub fn wrap_folder(&mut self, folder: &str) -> Option<String> {
+        self.update("Put the folder in a new folder", None, |d, _| folders::wrap_folder(d, folder))
+    }
+
+    pub fn ungroup_folder(&mut self, folder: &str) -> bool {
+        self.update("Take artboards out of folder", None, |d, _| folders::ungroup_folder(d, folder))
+    }
+
+    pub fn rename_folder(&mut self, folder: &str, name: &str) -> bool {
+        self.update("Rename folder", None, |d, _| folders::rename_folder(d, folder, name))
+    }
+
+    /// Moves an artboard or a folder in the list: what a drag in the panel does.
+    pub fn move_node(&mut self, n: &Node, target: &Node, at: Drop) -> bool {
+        self.update("Reorder artboards", None, |d, _| folders::move_node(d, n, target, at))
+    }
+
+    /// One place up or down the list, in and out of folders as they come.
+    pub fn step_node(&mut self, n: &Node, up: bool) -> bool {
+        self.update("Reorder artboards", None, |d, _| folders::step_node(d, n, up))
+    }
+
+    pub fn nest_node(&mut self, n: &Node) -> bool {
+        self.update("Put in the folder next to it", None, |d, _| folders::nest_node(d, n))
+    }
+
+    pub fn outdent_node(&mut self, n: &Node) -> bool {
+        self.update("Take out of its folder", None, |d, _| folders::outdent_node(d, n))
     }
 
     /// `moveArtboardTo`: moves an artboard on the pasteboard. Moving the open one moves the view with it, so it slides on screen.

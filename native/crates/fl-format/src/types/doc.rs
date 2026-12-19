@@ -111,6 +111,9 @@ pub struct Doc {
     /// The id of the open artboard.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_artboard: Option<Id>,
+    /// The folders artboards are in, by id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board_folders: Option<Record<BoardFolder>>,
     /// One layer stack for every artboard (`sharedLayers?: true`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared_layers: Option<bool>,
@@ -293,6 +296,9 @@ pub struct Artboard {
     /// The file name exports use (missing = the name).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub export_name: Option<String>,
+    /// The artboard folder it sits directly in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<Id>,
     /// What it holds while another artboard is open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<ArtboardContent>,
@@ -305,6 +311,21 @@ pub struct Artboard {
     /// How a variation with a size of its own was framed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub framing: Option<Framing>,
+    #[serde(flatten)]
+    pub rest: Rest,
+}
+
+/// A folder in the list of artboards: a way to keep them tidy, with no look of its own.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardFolder {
+    /// Its id.
+    pub id: Id,
+    /// Its name.
+    pub name: String,
+    /// The folder this one sits in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<Id>,
     #[serde(flatten)]
     pub rest: Rest,
 }

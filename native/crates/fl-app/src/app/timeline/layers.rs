@@ -31,7 +31,10 @@ pub struct SideView<'a> {
     pub drag: Option<&'a DragView>,
 }
 
-/// The buttons over the layer list: the add buttons and the duplicate, mask and delete pair.
+/// What the folder button does, in the timeline and the Layers panel.
+pub const FOLDER_TIP: &str = "Put this layer in a new folder, or all the layers you have picked. In a folder already, it makes a folder inside that one.";
+
+/// The buttons over the layer list: the add buttons, then duplicate, folder, mask and delete.
 pub fn corner_buttons(env: &Env, p: &Painter, rect: Rect) -> Vec<Btn> {
     let top = rect.top() + 4.0;
     let h = 24.0;
@@ -39,10 +42,11 @@ pub fn corner_buttons(env: &Env, p: &Painter, rect: Rect) -> Vec<Btn> {
     let mk = |id: &str, icon: &'static str, text: Option<&str>, cmd: &'static str, tip: &str, x: f32, y: f32, w: f32| Btn { id: id.into(), rect: Rect::from_min_size(pos2(x, y), vec2(w, h)), icon: Some(icon), text: text.map(String::from), cmd: Some(cmd), tip: tip.into(), on: false, mini: false, pill: false, bordered: true };
     // Row one: the title, with the actions on the right (each 24 wide, 4 apart).
     let y1 = rect.top() + (rect.height() / 2.0 - h - 2.0).max(4.0);
-    let ax = rect.right() - 8.0 - 3.0 * h - 2.0 * 4.0;
+    let ax = rect.right() - 8.0 - 4.0 * h - 3.0 * 4.0;
     out.push(mk("dup", "duplicate", None, "layers.duplicate", "Duplicate this layer with all its drawings", ax, y1, h));
-    out.push(mk("mask", "mask", None, "layers.addMask", "Add a mask: a layer above this one that decides where it shows. Paint on it with any tool.", ax + h + 4.0, y1, h));
-    out.push(mk("trash", "trash", None, "layers.delete", "Delete this layer", ax + 2.0 * (h + 4.0), y1, h));
+    out.push(mk("folder", "folder", None, "layers.newFolder", FOLDER_TIP, ax + h + 4.0, y1, h));
+    out.push(mk("mask", "mask", None, "layers.addMask", "Add a mask: a layer above this one that decides where it shows. Paint on it with any tool.", ax + 2.0 * (h + 4.0), y1, h));
+    out.push(mk("trash", "trash", None, "layers.delete", "Delete this layer", ax + 3.0 * (h + 4.0), y1, h));
     // Row two: "New layer" and the three buttons that add one; the label goes when the column is too narrow for both.
     let y2 = y1 + h + 6.0;
     let label_w = text_w(p, env, "New layer", 600, 11.0) + 2.0 + 4.0;
@@ -358,11 +362,11 @@ fn paint_folder(env: &mut Env, p: &Painter, rect: Rect, folder: &serde_json::Val
     let pal = env.pal;
     p.rect_filled(rect, 0.0, mix(pal.grape, pal.panel, 0.12));
     let cy = rect.center().y;
-    let x = rect.left() + 4.0 + (depth as f32) * 14.0;
+    let x = rect.left() + 4.0 + indent(depth);
     if depth > 0 {
         // One mark for each folder it sits inside.
         for k in 0..depth {
-            vbar(p, rect.left() + 7.0 + (k as f32) * 14.0, rect.top(), rect.bottom(), 2.0, soft(pal.grape, 0.6));
+            vbar(p, rect.left() + 7.0 + indent(k), rect.top(), rect.bottom(), 2.0, soft(pal.grape, 0.6));
         }
     }
     let parts = folder_parts(rect, depth);

@@ -247,7 +247,8 @@ impl Draw {
                 cx.store.blobs.insert(key.clone(), bytes);
             }
         }
-        self.edit(cx, label, EditOpts { adds, pixel: true, ..Default::default() }, Then::Nothing, move |d, t| {
+        let join = self.px.join_as.take();
+        self.edit(cx, label, EditOpts { adds, pixel: true, coalesce: join.as_deref(), ..Default::default() }, Then::Nothing, move |d, t| {
             if let Some(Value::Object(o)) = d.at(&path!["drawings", &t.drawing_id]) {
                 o.insert("width".into(), json!(w));
                 o.insert("height".into(), json!(h));

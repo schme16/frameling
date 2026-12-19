@@ -78,11 +78,13 @@ pub struct ToolOptionsPanel {
     boards: Option<crate::app::boards::panel::ArtboardsPanel>,
     /// The brush and pencil previews, kept until the brush or the colour changes.
     previews: crate::app::brushes::samples::Cache,
+    /// What is picked and where a typed number goes, for the X, Y, width and height boxes of the Select and Transform tools.
+    numbers: Option<(Rc<crate::app::edit::state::EditState>, crate::app::edit::commands::Queue)>,
 }
 
 impl ToolOptionsPanel {
     pub fn new(state: Rc<RefCell<ToolState>>, choices: Choices) -> ToolOptionsPanel {
-        ToolOptionsPanel { state, ps: 1.0, choices, height: 420.0, rig: None, tiles: None, pixel_ui: Default::default(), view: None, in_text_panel: false, in_more: false, measured: Default::default(), library: None, marks: None, boards: None, previews: Default::default() }
+        ToolOptionsPanel { state, ps: 1.0, choices, height: 420.0, rig: None, tiles: None, pixel_ui: Default::default(), view: None, in_text_panel: false, in_more: false, measured: Default::default(), library: None, marks: None, boards: None, previews: Default::default(), numbers: None }
     }
 
     /// The text fields of the options for the Text panel in the dock (`app/draw/text_panel.rs`).
@@ -98,6 +100,12 @@ impl ToolOptionsPanel {
     /// Gives the panel what the View menu has on.
     pub fn with_view(mut self, view: Rc<std::cell::Cell<crate::app::canvas::overlays::ViewOpts>>) -> ToolOptionsPanel {
         self.view = Some(view);
+        self
+    }
+
+    /// Gives the bar the box round what is picked.
+    pub fn with_numbers(mut self, state: Rc<crate::app::edit::state::EditState>, cmds: crate::app::edit::commands::Queue) -> ToolOptionsPanel {
+        self.numbers = Some((state, cmds));
         self
     }
 

@@ -865,7 +865,14 @@ fn run_script(name: &str, file: &Value) {
         assert!(same(&got_undone, &want_undone), "{at}: undone labels differ: rust {got_undone} today's {}", want["undone"]);
         assert_eq!(s.ui().dirty, want["dirty"].as_bool().unwrap(), "{at}: dirty");
         assert!(same(&number_or_null(Some(s.ui().frame)), &want["ui"]["frame"]), "{at}: frame is {} but today's is {}", s.ui().frame, want["ui"]["frame"]);
-        assert_eq!(s.ui().active_layer_id.clone().map_or(Value::Null, Value::from), want["ui"]["activeLayerId"], "{at}: active layer");
+        // Undo goes back to the layer you were on and Redo to the one it brings back, where these answers could stay on one that was gone.
+        // The rest of the script goes on from the layer it was recorded on, so every step after is still held to its answer.
+        let on = s.ui().active_layer_id.clone();
+        if on.clone().map_or(Value::Null, Value::from) != want["ui"]["activeLayerId"] {
+            let back = matches!(step["do"].as_str(), Some("undo" | "redo")) && fl_doc::doc::find_layer(s.doc(), on.as_deref()).is_some();
+            assert!(back, "{at}: active layer is {on:?} but today's is {}", want["ui"]["activeLayerId"]);
+            s.set_ui(UiPatch { active_layer_id: Some(want["ui"]["activeLayerId"].as_str().map(str::to_string)), ..Default::default() });
+        }
         assert_eq!(Value::from(s.ui().selection.clone()), want["ui"]["selection"], "{at}: the selection");
         let mut picked = keep.picked.clone();
         picked.sort();

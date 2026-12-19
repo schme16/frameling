@@ -42,6 +42,10 @@ const CONSTANT: &[(&str, &str)] = &[
     ("artboards.duplicate", "Close the symbol you are editing first."),
     ("artboards.find", "Close the symbol you are editing first."),
     ("artboards.new", "Close the symbol you are editing first."),
+    ("artboards.newFolder", "Close the symbol you are editing first."),
+    ("artboards.outOfFolder", "Open an artboard inside a folder first."),
+    ("artboards.ungroupFolder", "Open an artboard inside a folder first."),
+    ("artboards.wrapFolder", "Open an artboard inside a folder first."),
     ("artboards.zoomTo", "Close the symbol you are editing first."),
     ("audio.mute", "Add some sound first."),
     ("audio.remove", "Add some sound first."),
@@ -88,6 +92,7 @@ const CONSTANT: &[(&str, &str)] = &[
     ("layers.addHalf", "This layer already has both halves."),
     ("layers.delete", "A drawing needs at least one layer, so this one stays."),
     ("layers.deletePair", "Pick a layer that is half of a pair, with another layer left over."),
+    ("layers.exportPicked", "Pick a layer with a picture first. Inside a symbol or a tile, go back out."),
     ("layers.flipMask", "Pick a layer that is a mask first."),
     ("layers.folderIntoFolder", "Pick a layer inside a folder first."),
     ("layers.folderOutOfFolder", "Pick a folder that sits inside another folder first."),
@@ -99,6 +104,7 @@ const CONSTANT: &[(&str, &str)] = &[
     ("layers.removeMask", "Pick a layer that is a mask first."),
     ("layers.ungroupFolder", "Pick a layer inside a folder first."),
     ("layers.unpair", "Pick a layer that is half of a pair first."),
+    ("layers.wrapFolder", "Pick a layer inside a folder first."),
     ("marks.clearAll", "Nothing is marked yet."),
     ("marks.clearFrame", "Nothing is marked on this frame."),
     ("motion.bounce", "Draw something on this frame first, then it can move."),
@@ -331,6 +337,7 @@ fn by_state(id: &str, cx: &ReasonCx) -> Option<String> {
         "artboards.exportAtlas" => artboards_first(cx, "An atlas"),
         "artboards.fitAll" | "artboards.fitBars" | "artboards.fitFill" => artboards_first(cx, "Fitting them all"),
         "artboards.lineUp" => artboards_first(cx, "Lining them up"),
+        "artboards.intoFolder" => artboards_first(cx, "Putting one in a folder beside it"),
         "artboards.next" | "artboards.previous" => artboards_first(cx, "Moving between them"),
         "artboards.pictureCustom" | "artboards.pictureFirst" | "artboards.pictureLargest" => artboards_first(cx, "Choosing the picture"),
         "artboards.playAll" => artboards_first(cx, "Playing them one after another"),
@@ -381,7 +388,7 @@ pub fn table_ids() -> Vec<String> {
 /// The ids `by_state` answers for.
 const STATE_IDS: &[&str] = &[
     "edit.redo", "shapes.cut", "shapes.join", "shapes.overlap", "shapes.punch", "artboards.delete", "artboards.export", "artboards.exportAtlas", "artboards.fitAll", "artboards.fitBars", "artboards.fitFill",
-    "artboards.lineUp", "artboards.next", "artboards.previous", "artboards.pictureCustom", "artboards.pictureFirst", "artboards.pictureLargest", "artboards.playAll", "timeline.onionBoards",
+    "artboards.intoFolder", "artboards.lineUp", "artboards.next", "artboards.previous", "artboards.pictureCustom", "artboards.pictureFirst", "artboards.pictureLargest", "artboards.playAll", "timeline.onionBoards",
     "artboards.detachVariation", "artboards.goToOriginal", "artboards.recolourVariation", "artboards.resetVariation", "artboards.exportVariations", "artboards.sameSpeed", "artboards.makeVariation",
     "artboards.variation.square", "artboards.variation.tall", "artboards.variation.wide", "camera.add", "symbols.makeFrames", "symbols.makeOne", "layers.addMask",
 ];
@@ -407,7 +414,11 @@ mod tests {
     fn the_table_has_the_ids_today_has() {
         let g = golden();
         let want: Vec<String> = g["table"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
-        assert_eq!(table_ids(), want);
+        // New since the app these answers came from.
+        let new = ["artboards.intoFolder", "artboards.newFolder", "artboards.outOfFolder", "artboards.ungroupFolder", "artboards.wrapFolder", "layers.exportPicked", "layers.wrapFolder"];
+        let (added, kept): (Vec<String>, Vec<String>) = table_ids().into_iter().partition(|id| new.contains(&id.as_str()));
+        assert_eq!(kept, want);
+        assert_eq!(added, new);
     }
 
     /// Every command, in 200 states, says what today's `reasonFor` does (or nothing, where today's says nothing).

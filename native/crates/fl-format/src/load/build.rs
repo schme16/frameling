@@ -601,7 +601,9 @@ impl<'a> Ctx<'a> {
         Some(Value::Object(out))
     }
 
-    fn read_artboards(&mut self, raw: &Obj, shared: bool, top: &[Value]) -> R<Option<(Vec<Value>, String)>> {
+    /// The artboards, the open one's id, and the folders they are in.
+    #[allow(clippy::type_complexity)]
+    fn read_artboards(&mut self, raw: &Obj, shared: bool, top: &[Value]) -> R<Option<(Vec<Value>, String, Option<Value>)>> {
         let Some(list) = arr(raw.get("artboards")).filter(|a| !a.is_empty()) else { return Ok(None) };
         let mut out: Vec<Obj> = Vec::new();
         let mut ids: HashSet<String> = HashSet::new();
@@ -623,6 +625,9 @@ impl<'a> Ctx<'a> {
             let mut base = make(vec![("id", aid.into()), ("name", Value::String(if nm.is_empty() { "Artboard".to_string() } else { nm })), ("x", n(round(num(a.get("x"), 0.0)))), ("y", n(round(num(a.get("y"), 0.0))))]);
             if let Some(en) = string(a.get("exportName")).map(trim).filter(|e| !e.is_empty()) {
                 base.insert("exportName".into(), Value::String(slice(en, 120)));
+            }
+            if let Some(f) = string(a.get("folder")).filter(|f| !f.is_empty()) {
+                base.insert("folder".into(), f.into());
             }
             if let Some(of) = string(a.get("variationOf")).filter(|v| !v.is_empty() && *v != aid) {
                 // A variation: only its changes are stored. They are read once every original has been.
@@ -683,7 +688,8 @@ impl<'a> Ctx<'a> {
             }
         }
         self.diffs = diffs;
-        Ok(Some((out.into_iter().map(Value::Object).collect(), active)))
+        let folders = read_board_folders(raw.get("boardFolders"), &mut out);
+        Ok(Some((out.into_iter().map(Value::Object).collect(), active, folders)))
     }
 
     // ------------------------------------------------------------ the document
@@ -845,9 +851,12 @@ impl<'a> Ctx<'a> {
         let boards = arr(raw.get("artboards"));
         let shared = is_true(raw.get("sharedLayers")) && boards.map(|b| !b.is_empty() && !b.iter().any(|a| obj(Some(a)).and_then(|a| string(a.get("variationOf"))).map(|v| !v.is_empty()).unwrap_or(false))).unwrap_or(false);
         let layer_values: Vec<Value> = layers.iter().cloned().map(Value::Object).collect();
-        if let Some((boards, active)) = self.read_artboards(&raw, shared, &layer_values)? {
+        if let Some((boards, active, board_folders)) = self.read_artboards(&raw, shared, &layer_values)? {
             doc.insert("artboards".into(), Value::Array(boards));
             doc.insert("activeArtboard".into(), Value::String(active));
+            if let Some(f) = board_folders {
+                doc.insert("boardFolders".into(), f);
+            }
         }
         if shared {
             doc.insert("sharedLayers".into(), Value::Bool(true));
@@ -902,7 +911,11 @@ fn read_pixel_text(v: &Value) -> Option<Value> {
             style.insert("align".into(), Value::String(a.into()));
         }
     }
-    Some(Value::Object(make(vec![("id", Value::String(id.into())), ("text", Value::String(text)), ("x", n(place("x"))), ("y", n(place("y"))), ("color", Value::String(color.into())), ("style", Value::Object(style))])))
+    let mut out = make(vec![("id", Value::String(id.into())), ("text", Value::String(text)), ("x", n(place("x"))), ("y", n(place("y"))), ("color", Value::String(color.into())), ("style", Value::Object(style))]);
+    if let Some(p) = super::shapes::read_text_parts(o.get("parts")) {
+        out.insert("parts".into(), p);
+    }
+    Some(Value::Object(out))
 }
 
 fn num_is(v: Option<&Value>, want: f64) -> bool {

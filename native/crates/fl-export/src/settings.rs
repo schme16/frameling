@@ -232,7 +232,7 @@ pub struct ExportSettings {
     /// What goes out: the drawing's frames (missing), each of its layers, or each of its artboards.
     #[serde(skip_serializing_if = "Items::is_frames")]
     pub items: Items,
-    /// How the layers or artboards go out: `each` (a file each), `joined` (in order, as one) or `atlas` (artboards packed onto one sheet).
+    /// How the layers or artboards go out: `each` (a file each), `joined` (in order, as one), `merged` (layers, stacked as they are) or `atlas` (artboards packed onto one sheet).
     /// Missing = whichever suits the format.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub items_as: Option<String>,

@@ -181,6 +181,21 @@ pub(crate) fn value_box(ui: &mut Ui, s: Skin, id: Id, vr: Rect, value: f64, spec
             let r = child.add(te);
             // The keyboard once, when the box opens, never again: asking every pass held it, so a click away or Tab couldn't take it.
             focus_when_opened(&child, &r);
+            if r.has_focus() {
+                holds_the_keyboard(child.ctx(), r.id);
+                // Up and down step the number, ten at a time with Shift, and show it working as they go.
+                let by = child.input_mut(|i| {
+                    let mut n = |key, m| i.count_and_consume_key(m, key) as f64;
+                    let (none, shift) = (egui::Modifiers::NONE, egui::Modifiers::SHIFT);
+                    10.0 * (n(egui::Key::ArrowUp, shift) - n(egui::Key::ArrowDown, shift)) + n(egui::Key::ArrowUp, none) - n(egui::Key::ArrowDown, none)
+                });
+                if by != 0.0 {
+                    let from = slider_typed(text, spec.min, spec.max, spec.type_max).unwrap_or(value);
+                    let v = (from + by * spec.step).clamp(spec.min, spec.type_max.max(spec.max));
+                    *text = fmt_typed((v * 1000.0).round() / 1000.0);
+                    out.value = Some(v);
+                }
+            }
             // A click anywhere else keeps what was typed, the way losing the keyboard does, even if the box never had it.
             let away = child.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !box_r.contains(p)));
             let (enter, escape, tab) = child.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape), i.key_pressed(egui::Key::Tab)));
@@ -204,7 +219,8 @@ pub(crate) fn value_box(ui: &mut Ui, s: Skin, id: Id, vr: Rect, value: f64, spec
     } else {
         let resp = ui.interact(vr.expand2(vec2(4.0, 2.0)), id.with("value"), Sense::click()).pointer(Pointer::Text);
         if resp.hovered() {
-            ui.painter().rect_filled(vr.expand2(vec2(4.0, 1.0)), s.radius(), s.pal.hover_bg);
+            // A ring, not a fill: the number is drawn already, and a fill would cover it.
+            ui.painter().rect_stroke(vr.expand2(vec2(4.0, 1.0)), s.radius(), Stroke::new(1.0, s.pal.line), StrokeKind::Outside);
             resp.clone().tip("Click to type a number");
         }
         if resp.clicked() {
@@ -213,7 +229,34 @@ pub(crate) fn value_box(ui: &mut Ui, s: Skin, id: Id, vr: Rect, value: f64, spec
     }
 }
 
-/// Is the number of this slider being typed in?
+#[derive(Clone, Copy, Default)]
+struct Keyboard {
+    /// The control that had the keyboard when it was last drawn.
+    holder: Option<Id>,
+    /// Words on the page are being typed.
+    typing: bool,
+}
+
+fn keyboard_key() -> Id {
+    Id::NULL.with("frameling control with the keyboard")
+}
+
+/// Says that this control has the keyboard and works with its keys, so words being typed on the page leave it there.
+pub(crate) fn holds_the_keyboard(ctx: &egui::Context, id: Id) {
+    ctx.data_mut(|d| d.get_temp_mut_or_default::<Keyboard>(keyboard_key()).holder = Some(id));
+}
+
+/// Says whether words on the page are being typed.
+pub(crate) fn words_are_typed(ctx: &egui::Context, typing: bool) {
+    ctx.data_mut(|d| d.get_temp_mut_or_default::<Keyboard>(keyboard_key()).typing = typing);
+}
+
+/// Whether a slider, a number box or a font button has the keyboard while words on the page are being typed.
+pub(crate) fn has_the_keyboard(ctx: &egui::Context) -> bool {
+    let k: Keyboard = ctx.data(|d| d.get_temp(keyboard_key())).unwrap_or_default();
+    k.typing && k.holder.is_some() && ctx.memory(|m| m.focused()) == k.holder
+}
+
 /// Is this the first pass a box has been shown in (it wasn't there the pass before)?
 pub(crate) fn opened_now(last_seen: Option<u64>, now: u64) -> bool {
     last_seen.is_none_or(|l| l + 1 < now)
@@ -283,6 +326,9 @@ pub(crate) fn track(ui: &mut Ui, s: Skin, id: Id, r: Rect, value: f64, spec: &Sl
             out.done = true;
         }
         if resp.has_focus() {
+            holds_the_keyboard(ui.ctx(), id);
+            // The arrows are its own: without this egui takes them to move on to the next control.
+            ui.ctx().memory_mut(|m| m.set_focus_lock_filter(id, egui::EventFilter { tab: false, horizontal_arrows: true, vertical_arrows: true, escape: false }));
             let (right, leftk, up, down, sh, fine) = ui.input(|i| (i.key_pressed(egui::Key::ArrowRight), i.key_pressed(egui::Key::ArrowLeft), i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::ArrowDown), i.modifiers.shift, i.modifiers.alt || i.modifiers.ctrl || i.modifiers.command));
             let dir = if right || up { 1 } else if leftk || down { -1 } else { 0 };
             if dir != 0 {

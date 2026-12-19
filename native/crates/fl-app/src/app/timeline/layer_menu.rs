@@ -107,6 +107,7 @@ fn basics(doc: &Value, l: &Value, acts: &Acts, thing: &str) -> Vec<Entry> {
     out.push(Entry::Item(del));
     out.push(Entry::Item(Item::command("Merge down", "layers.mergeDown", None).enabled(crate::app::layers::merge::below(doc, &id).is_some())));
     out.push(Entry::Item(Item::command(format!("Copy {thing} to another drawing..."), "layers.copyToDrawing", None)));
+    out.push(Entry::Item(Item::command(format!("Export {thing}..."), "layers.exportPicked", None)));
     // Another artboard to send it to: copy or move it there in one step.
     if super::edit::to_board::can(doc, Some(&id)) {
         out.push(Entry::Item(Item::command(format!("Copy {thing} to artboard..."), "layers.copyToArtboard", None)));
@@ -335,6 +336,8 @@ pub fn folder_menu(folder: &Value, n: usize, collapsed: bool, first_layer: Optio
     let (a, b) = (id.clone(), id.clone());
     let (acts1, acts2, acts3) = (acts.clone(), acts.clone(), acts.clone());
     let sf = id.clone();
+    let wrap = id.clone();
+    let out = id.clone();
     let has_parent = !s_or_empty(folder, "parent").is_empty();
     let first = first_layer.map(str::to_string);
     let (c, d, e) = (id.clone(), id.clone(), id.clone());
@@ -360,9 +363,16 @@ pub fn folder_menu(folder: &Value, n: usize, collapsed: bool, first_layer: Optio
         })),
         Entry::Item(Item::new(if collapsed { "Unfold" } else { "Fold (hide its layers here)" }, move |_, _| acts2.borrow_mut().push(SideAct::ToggleFolder(b.clone())))),
         Entry::Sep,
+        Entry::Item(Item::new("Put in a new folder", move |store: &mut Store, hub: &Rc<Hub>| {
+            hub.run(store, |ops| ops.wrap_folder(&wrap));
+        })),
         Entry::Item(nest),
         Entry::Item(out_item),
         Entry::Item(Item::new("Copy the folder to another drawing...", move |_, _| acts3.borrow_mut().push(SideAct::SendFolder(sf.clone())))),
+        Entry::Item(Item::new("Export these layers...", move |store: &mut Store, hub: &Rc<Hub>| {
+            crate::app::layers::pick_folder(store, &out);
+            hub.run_command("layers.exportPicked");
+        })),
         Entry::Sep,
         Entry::Item(Item::new("Take the layers out (remove folder)", move |store: &mut Store, hub: &Rc<Hub>| {
             hub.run(store, |ops| ops.ungroup_folder(&e));

@@ -7,7 +7,7 @@ use fl_doc::jv::{f_or, s};
 use fl_geom::jsmath::{cos, sin};
 use serde_json::Value;
 
-use crate::layout::TextLayout;
+use crate::layout::{ascent_of, TextLayout};
 use crate::on_path::glyph_centre;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -333,10 +333,10 @@ pub fn glyph_looks(animators: &[Animator], layout: &TextLayout, frame: f64) -> V
         .glyphs
         .iter()
         .map(|g| match g.rot {
-            None => GlyphLook { look: PLAIN, cx: g.x + g.w / 2.0, cy: g.y - layout.ascent * 0.35 },
+            None => GlyphLook { look: PLAIN, cx: g.x + g.w / 2.0, cy: g.y - ascent_of(g.size) * 0.35 },
             // On a path the letters are turned, so the centre is worked out along the letter's own turn.
             Some(r) => {
-                let (cx, cy) = glyph_centre(g.x, g.y, g.w, r, layout.ascent);
+                let (cx, cy) = glyph_centre(g.x, g.y, g.w, r, ascent_of(g.size));
                 GlyphLook { look: PLAIN, cx, cy }
             }
         })
@@ -352,7 +352,7 @@ pub fn glyph_looks(animators: &[Animator], layout: &TextLayout, frame: f64) -> V
                 x0 = x0.min(g.x);
                 x1 = x1.max(g.x + g.w);
             }
-            let cy = layout.glyphs[p[0]].y - layout.ascent * 0.35;
+            let cy = layout.glyphs[p[0]].y - ascent_of(layout.glyphs[p[0]].size) * 0.35;
             // A word on a path turns about the middle of its letters' centres.
             let on_path = layout.glyphs[p[0]].rot.is_some();
             let n = p.len() as f64;

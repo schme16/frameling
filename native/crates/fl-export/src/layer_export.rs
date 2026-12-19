@@ -1,12 +1,13 @@
 //! Exporting layers from the Export window: each layer as its own file, or all of them in one (a sprite for each on a sheet, a picture for
-//! each in a PNG sequence, one after another in a GIF or a video). A layer goes out on its own and whole: its see-through and effects are
-//! kept, and so are its folders'; what other layers do to it (a mask over it, the layer it is clipped to) is left off.
+//! each in a PNG sequence, one after another in a GIF or a video), or stacked as they are in the drawing with the rest left out. On its own a
+//! layer comes out whole: its see-through and effects are kept, and so are its folders'; what other layers do to it (a mask over it, the
+//! layer it is clipped to) is left off. Stacked, masks and clipping between the layers that go out are kept.
 
 use crate::artboard_export::{take_files, ArtboardPlan, Mode};
 use crate::plan::{doc_length, file_safe, is_animated, out_name, plan_export};
 use crate::run::{run_export, run_layers, Made, Progress, RunCtx, Stop};
 use crate::settings::{format_info, Content, ExportSettings, Items, RangeKind};
-use fl_doc::folders::{layer_folders, layer_shown};
+use fl_doc::folders::{layer_folders, layer_shown, layer_tree, TreeNode};
 use fl_doc::jv::{list, s, s_or_empty, truthy};
 use fl_format::load::Blobs;
 use serde_json::{json, Value};
@@ -57,6 +58,70 @@ pub fn layer_doc(doc: &Value, id: &str) -> Value {
     d
 }
 
+/// Which clipped layers and masks among `ids` still have what they work on: a clipped layer its base, a mask something under it in its level.
+/// The same walk as the renderer's plan (`fl_render::composite`). True when anything in this level goes out.
+fn ties(nodes: &[TreeNode], ids: &HashSet<&str>, kept: &mut HashSet<String>) -> bool {
+    // The base for clipped layers, and whether it goes out; none at the bottom of a level and after a mask.
+    let (mut base, mut any) = (None, false);
+    for n in nodes {
+        match n {
+            TreeNode::Folder { children, .. } => {
+                let on = ties(children, ids, kept);
+                base = Some(on);
+                any |= on;
+            }
+            TreeNode::Layer { layer, .. } => {
+                let id = s_or_empty(layer, "id");
+                let on = ids.contains(id);
+                let mask = truthy(layer.get("mask"));
+                let clipped = !mask && truthy(layer.get("clipToBelow"));
+                if on && ((mask && any) || (clipped && base == Some(true))) {
+                    kept.insert(id.to_string());
+                }
+                if mask {
+                    base = None;
+                } else if !clipped {
+                    base = Some(on);
+                }
+                any |= on;
+            }
+        }
+    }
+    any
+}
+
+/// The drawing with just these layers in it, shown, stacked as they are. A mask or clipping stays when what it works on goes out too, and
+/// is let go of when it doesn't, so it never lands on another layer. The camera and the bones stay, since they place the layers.
+pub fn merged_doc(doc: &Value, ids: &[String]) -> Value {
+    let set: HashSet<&str> = ids.iter().map(String::as_str).collect();
+    let mut kept = HashSet::new();
+    ties(&layer_tree(doc), &set, &mut kept);
+    let folders: HashSet<String> = list(doc, "layers").iter().filter(|l| set.contains(s_or_empty(l, "id"))).flat_map(|l| layer_folders(doc, l)).map(|f| s_or_empty(f, "id").to_string()).collect();
+    let mut d = doc.clone();
+    if let Some(Value::Array(layers)) = d.get_mut("layers") {
+        layers.retain(|l| set.contains(s_or_empty(l, "id")) || !has_picture(l));
+        for l in layers.iter_mut().filter(|l| set.contains(s_or_empty(l, "id"))) {
+            let tied = kept.contains(s_or_empty(l, "id"));
+            let Some(l) = l.as_object_mut() else { continue };
+            l.shift_remove("reference");
+            // A mask that is switched off stays off.
+            if !(tied && truthy(l.get("mask"))) {
+                l.insert("visible".into(), Value::Bool(true));
+            }
+            if !tied {
+                l.shift_remove("mask");
+                l.shift_remove("clipToBelow");
+            }
+        }
+    }
+    for f in folders {
+        if let Some(f) = d.get_mut("folders").and_then(|all| all.get_mut(&f)) {
+            f["visible"] = Value::Bool(true);
+        }
+    }
+    d
+}
+
 /// A name for each of these layers that is safe in a file and unlike the others, whatever the case ("Arm", then "arm-2").
 pub fn layer_names(doc: &Value, ids: &[String]) -> Vec<String> {
     let mut taken: HashSet<String> = HashSet::new();
@@ -84,7 +149,7 @@ pub fn layers_mode(doc: &Value, st: &ExportSettings) -> Mode {
     }
     // A sheet is for putting many on one picture, and an animation of a still layer would only have the one frame.
     let suits = if st.format == "sheet" || (format_info(&st.format).animated && !is_animated(doc) && doc_length(doc) < 2) { Mode::Joined } else { Mode::Each };
-    let picked = Mode::from_word(st.items_as.as_deref()).map(|m| if m == Mode::Each { m } else { Mode::Joined }).unwrap_or(suits);
+    let picked = Mode::from_word(st.items_as.as_deref()).map(|m| if matches!(m, Mode::Each | Mode::Merged) { m } else { Mode::Joined }).unwrap_or(suits);
     if layers_off(picked, st).is_some() { Mode::Each } else { picked }
 }
 
@@ -158,6 +223,10 @@ pub fn plan_layers(doc: &Value, st: &ExportSettings, current_frame: usize) -> Op
         }
         return Some(ArtboardPlan { files: 1, frames: p.count, size: Some((p.width, p.height)), problem: p.problem, ..blank });
     }
+    if mode == Mode::Merged {
+        let p = plan_export(&merged_doc(doc, &ids), st, current_frame);
+        return Some(ArtboardPlan { files: 1, frames: p.count, size: Some((p.width, p.height)), problem: p.problem, ..blank });
+    }
     // Every layer is the drawing's size and length, so one plan is all of theirs.
     let p = plan_export(doc, st, current_frame);
     let mut problem = p.problem;
@@ -173,6 +242,7 @@ const PRORES_ONE: &str = "ProRes makes one film at a time. Tick one layer, or pi
 pub fn layers_summary(a: &ArtboardPlan) -> String {
     match (a.mode, a.size) {
         (Mode::Joined, Some((w, h))) => format!("{} layer{} in one, {w} \u{d7} {h} px each", a.frames, if a.frames == 1 { "" } else { "s" }),
+        (Mode::Merged, Some((w, h))) => format!("{} frame{}, {w} \u{d7} {h} px, just the ticked layers", a.frames, if a.frames == 1 { "" } else { "s" }),
         _ => crate::artboard_export::summary(a),
     }
 }
@@ -294,6 +364,37 @@ mod tests {
         let named = ExportSettings { name: Some("Knight.png".into()), ..s };
         let (files, _) = each_layer(&job(&d, &l[..1], &blobs, &named, &cancel)).unwrap();
         assert_eq!(files[0].0, "Knight-Body.png");
+    }
+
+    #[test]
+    fn together_the_picked_layers_are_stacked_and_the_rest_is_left_out() {
+        let (mut d, blobs, cancel) = (doc(), Blobs::default(), AtomicBool::new(false));
+        let mut s = st("png");
+        s.items_as = Some("merged".into());
+        assert_eq!(layers_mode(&d, &s), Mode::Merged);
+        let picture = |d: &Value, l: &[&str]| {
+            let m = merged_doc(d, &ids(l));
+            let made = run_export(&RunCtx { doc: &m, blobs: &blobs, settings: &s, current_frame: 0, cancel: &cancel, progress: &|_| {}, threads: 0 }).unwrap();
+            let Output::File { name, bytes } = made.output else { panic!("one picture") };
+            assert_eq!(name, "Hero.png");
+            (pixel(&bytes, 4, 10), pixel(&bytes, 15, 10))
+        };
+        const NONE: [u8; 4] = [0; 4];
+        // The body at the left and the arm at the right. The arm is clipped to the body, so with it there the arm shows nowhere.
+        assert_eq!(picture(&d, &["a", "b"]), ([255, 0, 0, 255], NONE));
+        assert_eq!(picture(&d, &["b"]), (NONE, [0, 0, 255, 255]), "without the body there is nothing to clip to");
+        assert_eq!(picture(&d, &["a", "h"]), ([255, 0, 0, 255], [0, 255, 0, 255]), "a hidden layer in a hidden folder is shown");
+        assert_eq!(picture(&d, &["b", "g"]), ([0, 255, 0, 255], [0, 0, 255, 255]), "not clipped to the guide that happens to be there");
+        // The mask covers the left half: it cuts when something under it goes out, keeps to itself when switched off, and is drawn alone.
+        assert_eq!(picture(&d, &["a", "h", "m"]), ([255, 0, 0, 255], NONE));
+        assert_eq!(picture(&d, &["m"]), ([0, 0, 0, 255], NONE));
+        d["layers"][4]["visible"] = json!(false);
+        assert_eq!(picture(&d, &["a", "h", "m"]), ([255, 0, 0, 255], [0, 255, 0, 255]));
+        s.pick_ids(Some(ids(&["a", "h"])));
+        let p = plan_layers(&d, &s, 0).unwrap();
+        assert_eq!((p.files, layers_summary(&p).as_str()), (1, "1 frame, 20 \u{d7} 20 px, just the ticked layers"));
+        s.pick_ids(Some(Vec::new()));
+        assert!(plan_layers(&d, &s, 0).unwrap().problem.is_some());
     }
 
     #[test]

@@ -33,8 +33,6 @@ impl NumChange {
 /// A lone symbol keeps its scale and angle, so its boxes change those fields (`SymbolNumbers`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InstanceField {
-    X,
-    Y,
     ScaleX,
     ScaleY,
     Rotation,
@@ -44,8 +42,6 @@ pub enum InstanceField {
 impl InstanceField {
     pub fn key(self) -> &'static str {
         match self {
-            InstanceField::X => "x",
-            InstanceField::Y => "y",
             InstanceField::ScaleX => "scaleX",
             InstanceField::ScaleY => "scaleY",
             InstanceField::Rotation => "rotation",
@@ -54,7 +50,6 @@ impl InstanceField {
     }
     pub fn label(self) -> &'static str {
         match self {
-            InstanceField::X | InstanceField::Y => "Move",
             InstanceField::ScaleX | InstanceField::ScaleY => "Resize",
             InstanceField::Rotation => "Turn",
             InstanceField::Skew => "Slant",
@@ -128,6 +123,8 @@ pub enum EditCmd {
     Align { kind: AlignKind, wanted: AlignTo },
     Spread { axis: Axis, gap: Option<f64> },
     Number(NumChange),
+    /// One of the number boxes' changes, for what was picked as it was typed.
+    On(Box<super::numbers::Who>, Box<EditCmd>),
     Instance { field: InstanceField, value: f64 },
     /// A new copy of a symbol on the picked layer (the Library's Place button, or a symbol dropped on the canvas): at this spot, or at the
     /// symbol's own registration point (`placeInstance`).

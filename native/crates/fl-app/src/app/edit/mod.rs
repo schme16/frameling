@@ -209,6 +209,7 @@ pub mod audit;
 pub mod curve_editor;
 pub mod symbol_panel;
 pub mod cmds;
+pub mod numbers;
 pub mod commands;
 pub mod cue;
 pub mod edge_card;

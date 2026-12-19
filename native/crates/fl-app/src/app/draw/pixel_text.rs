@@ -15,8 +15,11 @@ use fl_doc::store::UiPatch;
 use fl_pen::stream::ToolPointer;
 use fl_pixel::ink::Ink;
 use fl_pixel::px::doc_to_pixel;
+use fl_text::edit;
 use fl_text::pixel::{caret_rect, index_at, inside_text, kept_text_at, kept_texts, layout_pixel_text, selection_rects, KeptText, PixelLayout, PixelTextStyle, DEFAULT_PIXEL_TEXT};
 use serde_json::Value;
+use super::text_look::set_pixel_look;
+use fl_text::parts::Look;
 use std::cell::RefCell;
 
 /// The words being typed, floating over a pixel layer.
@@ -40,6 +43,8 @@ pub struct Session {
     pub colour: Option<String>,
     /// Colour A when the typing began.
     pub colour_a: String,
+    /// Stretches of the words with a look of their own.
+    pub parts: Vec<fl_text::parts::Part>,
 }
 
 fn file() -> Option<std::path::PathBuf> {
@@ -57,8 +62,13 @@ pub fn style() -> PixelTextStyle {
     })
 }
 
-/// `setPixelText`.
+/// `setPixelText`: what is the whole text's (spacing, line up), and what new words start with. The font, size, bold and italic of words being
+/// typed go through `text_look::set_pixel_look`, as they can be a few letters' own.
 pub fn set_style(f: impl FnOnce(&mut PixelTextStyle)) {
+    put_style(f);
+}
+
+pub(super) fn put_style(f: impl FnOnce(&mut PixelTextStyle)) {
     let before = style();
     let mut now = before.clone();
     f(&mut now);
@@ -72,9 +82,11 @@ pub fn set_style(f: impl FnOnce(&mut PixelTextStyle)) {
     STYLE.with(|c| *c.borrow_mut() = Some(now));
 }
 
-/// Bigger or smaller by one step (the scale of a built-in font, the size of any other).
+/// Bigger or smaller by one step (the scale of a built-in font, the size of any other): the highlighted letters, or all of them.
 pub fn bigger(by: i64) {
-    set_style(|s| s.bigger(by));
+    let mut st = super::text_look::shown_style().0;
+    st.bigger(by);
+    set_pixel_look(if st.font.is_builtin() { Look { scale: Some(st.scale as f64), ..Default::default() } } else { Look { size: Some(st.size as f64), ..Default::default() } });
 }
 
 /// A pixel text font as a row of the font list.
@@ -115,9 +127,18 @@ fn byte_at(t: &str, ch: usize) -> usize {
     t.char_indices().nth(ch).map(|(b, _)| b).unwrap_or(t.len())
 }
 
+/// The gap between letters at a character position, and back: pixel text counts characters where `fl_text::edit` counts whole letters.
+fn letter_at(t: &str, ch: usize) -> usize {
+    edit::len(&t[..byte_at(t, ch)])
+}
+
+fn chars_at(t: &str, (a, b): (usize, usize)) -> (usize, usize) {
+    (chars(&edit::slice(t, 0, a)), chars(&edit::slice(t, 0, b)))
+}
+
 impl Session {
     fn layout(&self) -> PixelLayout {
-        layout_pixel_text(&self.text, &style())
+        self.layout_trying(None)
     }
 
     fn set(&mut self, text: String, start: usize, end: usize) {
@@ -134,6 +155,7 @@ impl Session {
         let (lo, hi) = (self.start.min(self.end), self.start.max(self.end));
         let mut t = self.text.clone();
         t.replace_range(byte_at(&self.text, lo)..byte_at(&self.text, hi), with);
+        self.parts = fl_text::parts::replaced(&self.parts, chars(&self.text), lo, hi, chars(with));
         let at = lo + chars(with);
         self.set(t, at, at);
     }
@@ -147,6 +169,7 @@ impl Session {
         if from == to {
             return;
         }
+        self.parts = fl_text::parts::replaced(&self.parts, n, from, to, 0);
         let mut t = self.text.clone();
         t.replace_range(byte_at(&self.text, from)..byte_at(&self.text, to), "");
         self.set(t, from, from);
@@ -186,13 +209,25 @@ impl Draw {
         let ps = f_or(layer, "pixelSize", 1.0).max(1.0);
         let cell = doc_to_pixel(e.x, e.y, ps);
         let layer_id = s(layer, "id").unwrap_or("").to_string();
-        if let Some(ses) = self.text.pixel.as_mut() {
-            let l = layout_pixel_text(&ses.text, &style());
+        if let Some(ses) = self.text.pixel.as_ref() {
+            let l = ses.layout();
             let (x, y) = (cell.x - ses.at.0, cell.y - ses.at.1);
             if ses.layer_id == s(layer, "id").unwrap_or("") && inside_text(&l, x, y, 1) {
+                // The caret goes there: a double click takes the word, a triple click all of it, Shift keeps the other end.
                 let i = index_at(&l, x, y);
-                ses.set(ses.text.clone(), i, i);
-                self.text.pdrag = Some(i);
+                let clicks = self.text.clicked(e, cx.zoom);
+                let ses = self.text.pixel.as_mut().expect("checked");
+                let (from, to) = match clicks {
+                    3 => (0, chars(&ses.text)),
+                    2 => {
+                        self.text.word = edit::word_clicked(&ses.text, letter_at(&ses.text, i));
+                        chars_at(&ses.text, self.text.word)
+                    }
+                    _ if e.shift => (ses.start, i),
+                    _ => (i, i),
+                };
+                ses.set(ses.text.clone(), from, to);
+                self.text.pdrag = Some(from);
                 self.live_changed = true;
                 return;
             }
@@ -205,17 +240,20 @@ impl Draw {
                 return;
             }
             if self.text.pixel.is_some() {
+                self.text.clicks_so_far(e, 1);
                 return;
             }
         } else if self.pixel_text_open(&layer_id, cell.x, cell.y, cx) {
+            self.text.clicks_so_far(e, 1);
             return;
         }
+        self.text.clicks_so_far(e, 1);
         let (_, problem) = super::edit::active_layer(cx.store.doc(), cx.store.ui().active_layer_id.as_deref());
         if let Some(p) = problem {
             return self.say(p);
         }
         self.text.pdrag = None;
-        self.text.pixel = Some(Session { layer_id, frame: cx.store.ui().frame, at: (cell.x, cell.y), text: String::new(), start: 0, end: 0, preedit: String::new(), moved: std::time::Instant::now(), editing: None, colour: None, colour_a: cx.store.ui().color.clone() });
+        self.text.pixel = Some(Session { layer_id, frame: cx.store.ui().frame, at: (cell.x, cell.y), text: String::new(), start: 0, end: 0, preedit: String::new(), moved: std::time::Instant::now(), editing: None, colour: None, colour_a: cx.store.ui().color.clone(), parts: Vec::new() });
         self.live_changed = true;
     }
 
@@ -229,7 +267,7 @@ impl Draw {
         let i = index_at(&k.layout(), x - k.x, y - k.y);
         set_style(|st| *st = k.style.clone());
         self.text.pdrag = Some(i);
-        self.text.pixel = Some(Session { layer_id: layer_id.to_string(), frame, at: (k.x, k.y), text: k.text, start: i, end: i, preedit: String::new(), moved: std::time::Instant::now(), editing: Some((k.id, drawing_id)), colour: Some(k.color), colour_a: cx.store.ui().color.clone() });
+        self.text.pixel = Some(Session { layer_id: layer_id.to_string(), frame, at: (k.x, k.y), text: k.text, start: i, end: i, preedit: String::new(), moved: std::time::Instant::now(), editing: Some((k.id, drawing_id)), colour: Some(k.color), colour_a: cx.store.ui().color.clone(), parts: k.parts });
         self.live_changed = true;
         true
     }
@@ -249,6 +287,8 @@ impl Draw {
             return false;
         }
         self.forget_select_click();
+        // One more click straight after makes it a triple click.
+        self.text.clicks_so_far(e, 2);
         self.text.pdrag = None;
         self.px.sg = None;
         // The outline round the letters as they were would be wrong as soon as you type.
@@ -266,13 +306,18 @@ impl Draw {
     /// Dragging over the words selects them.
     pub(super) fn pixel_text_move(&mut self, e: &ToolPointer, cx: &mut Cx) {
         let Some(from) = self.text.pdrag else { return };
+        let (clicks, word) = (self.text.clicks(), self.text.word);
+        if clicks == 3 {
+            return;
+        }
         let Some(ses) = self.text.pixel.as_mut() else { return };
         let ps = ses_pixel_size(cx, &ses.layer_id);
         let cell = doc_to_pixel(e.x, e.y, ps);
-        let l = layout_pixel_text(&ses.text, &style());
+        let l = ses.layout();
         let i = index_at(&l, cell.x - ses.at.0, cell.y - ses.at.1);
-        if (ses.start, ses.end) != (from.min(i), from.max(i)) {
-            (ses.start, ses.end) = (from.min(i), from.max(i));
+        let to = if clicks == 2 { chars_at(&ses.text, edit::word_drag(&ses.text, word, letter_at(&ses.text, i))) } else { (from, i) };
+        if (ses.start, ses.end) != to {
+            (ses.start, ses.end) = to;
             ses.moved = std::time::Instant::now();
             self.live_changed = true;
         }
@@ -282,6 +327,7 @@ impl Draw {
     /// that are only spaces keep nothing; kept words typed down to nothing are taken off.
     pub fn pixel_text_stop(&mut self, cx: &mut Cx) {
         self.text.pdrag = None;
+        self.text_look_take();
         let Some(ses) = self.text.pixel.take() else { return };
         self.live_changed = true;
         let gone = ses.text.trim().is_empty();
@@ -300,7 +346,7 @@ impl Draw {
         let Some(rgba) = parse_hex(&colour) else { return };
         let colour = on_palette(cx.store.doc(), &layer, rgba);
         let id = ses.editing.as_ref().map(|e| e.0.clone()).unwrap_or_else(|| fl_doc::doc::uid("pt"));
-        let kept = KeptText { id: id.clone(), text: ses.text.clone(), x: ses.at.0, y: ses.at.1, color: colour, style: style() };
+        let kept = KeptText { id: id.clone(), text: ses.text.clone(), x: ses.at.0, y: ses.at.1, color: colour, style: style(), parts: ses.parts.clone() };
         let label = if gone { "Delete pixel text" } else if ses.editing.is_some() { "Change pixel text" } else { "Type pixel text" };
         self.on_layer_frame(cx, &ses.layer_id, ses.frame, |me, cx| {
             me.edit(cx, label, EditOpts { adds: !gone, pixel: true, ..Default::default() }, Then::Nothing, move |d, t| {
@@ -387,6 +433,7 @@ impl Draw {
 
     /// The typing and keys of a frame, while pixel text is being typed.
     pub(super) fn pixel_text_events(&mut self, events: &[egui::Event], ctx: &egui::Context, cx: &mut Cx) {
+        self.text_look_take();
         for ev in events {
             let Some(ses) = self.text.pixel.as_mut() else { return };
             match ev {
@@ -436,8 +483,16 @@ impl Draw {
                             ses.at = (ses.at.0 + dx, ses.at.1 + dy);
                         }
                         // Ctrl and up or down change the size while you type.
-                        egui::Key::ArrowUp if word => bigger(1),
-                        egui::Key::ArrowDown if word => bigger(-1),
+                        egui::Key::ArrowUp if word => {
+                            self.text_look_tell();
+                            bigger(1);
+                            self.text_look_take();
+                        }
+                        egui::Key::ArrowDown if word => {
+                            self.text_look_tell();
+                            bigger(-1);
+                            self.text_look_take();
+                        }
                         egui::Key::ArrowLeft | egui::Key::ArrowRight | egui::Key::ArrowUp | egui::Key::ArrowDown | egui::Key::Home | egui::Key::End => ses.go(*key, m.shift),
                         egui::Key::A if word => {
                             (ses.start, ses.end) = (0, chars(&ses.text));
@@ -486,7 +541,7 @@ pub fn paint(painter: &egui::Painter, to_win: &dyn Fn((f64, f64)) -> egui::Pos2,
     let Some(ses) = draw.text.pixel.as_ref() else { return };
     let Some(layer) = list(store.doc(), "layers").iter().find(|l| s(l, "id") == Some(ses.layer_id.as_str())) else { return };
     let ps = f_or(layer, "pixelSize", 1.0).max(1.0);
-    let l = layout_pixel_text(&ses.text, &style());
+    let l = ses.layout_trying(draw.text.trying.as_ref());
     let rect = |x: i64, y: i64, w: i64, h: i64| -> Rect {
         let a = to_win(((ses.at.0 + x) as f64 * ps, (ses.at.1 + y) as f64 * ps));
         let b = to_win(((ses.at.0 + x + w) as f64 * ps, (ses.at.1 + y + h) as f64 * ps));
@@ -526,6 +581,6 @@ pub fn ime_spot(draw: &Draw, store: &fl_doc::store::Store, to_win: &dyn Fn((f64,
     let ses = draw.text.pixel.as_ref()?;
     let layer = list(store.doc(), "layers").iter().find(|l| s(l, "id") == Some(ses.layer_id.as_str()))?;
     let ps = f_or(layer, "pixelSize", 1.0).max(1.0);
-    let k = caret_rect(&layout_pixel_text(&ses.text, &style()), ses.end);
+    let k = caret_rect(&ses.layout(), ses.end);
     Some(to_win(((ses.at.0 + k.x) as f64 * ps, (ses.at.1 + k.y + k.h) as f64 * ps)))
 }

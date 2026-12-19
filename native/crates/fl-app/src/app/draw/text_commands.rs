@@ -106,7 +106,9 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, choices: &
 
 /// The pixel text commands (`src/text/pixel/commands.ts`): the Text tool for a pixel layer, the two pixel fonts, bold, and the size.
 fn register_pixel(table: &mut CommandTable, store: &Rc<RefCell<Store>>, asks: &Queue) {
-    use super::pixel_text::{bigger, set_style, style};
+    use super::pixel_text::bigger;
+    use super::text_look::{set_pixel_look, shown_style};
+    use fl_text::parts::Look;
     use fl_text::pixel::PixelFont;
     let (st, q) = (store.clone(), asks.clone());
     table.register(
@@ -124,9 +126,9 @@ fn register_pixel(table: &mut CommandTable, store: &Rc<RefCell<Store>>, asks: &Q
     );
     for (id, font) in [("classic", PixelFont::Classic), ("tiny", PixelFont::Tiny)] {
         let f2 = font.clone();
-        table.register(&format!("text.pixelFont.{id}"), Handler::new(move || set_style(|s| s.font = font.clone())).checked(move || style().font == f2));
+        table.register(&format!("text.pixelFont.{id}"), Handler::new(move || set_pixel_look(Look { font: Some(font.id().to_string()), ..Default::default() })).checked(move || shown_style().0.font == f2));
     }
-    table.register("text.pixelBold", Handler::new(|| set_style(|s| s.bold = !s.bold)).checked(|| style().bold));
-    table.register("text.pixelBigger", Handler::new(|| bigger(1)).enabled(|| style().can_grow(1)));
-    table.register("text.pixelSmaller", Handler::new(|| bigger(-1)).enabled(|| style().can_grow(-1)));
+    table.register("text.pixelBold", Handler::new(|| set_pixel_look(Look { bold: Some(!shown_style().0.bold), ..Default::default() })).checked(|| shown_style().0.bold));
+    table.register("text.pixelBigger", Handler::new(|| bigger(1)).enabled(|| shown_style().0.can_grow(1)));
+    table.register("text.pixelSmaller", Handler::new(|| bigger(-1)).enabled(|| shown_style().0.can_grow(-1)));
 }

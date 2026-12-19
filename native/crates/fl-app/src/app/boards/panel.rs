@@ -2,20 +2,24 @@
 //! order. Click one to open it, double-click to fill the window with it, drag to reorder. Below the list: the open artboard's name,
 //! export name, size, speed and background, and what a variation can do. Every change is one undo step with today's label.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use egui::{pos2, vec2, Color32, CornerRadius, Id, Rect, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui};
+use fl_doc::boards::folders::{self, BoardRow};
 use fl_doc::boards::rates::{mixed_rates, rate_of};
 use fl_doc::boards::variation_ops::{family_of, source_of};
 use fl_doc::boards::{active_id, artboard_doc, artboards_of, export_name_of, find_artboard, has_artboards, size_of};
 use fl_doc::jv::{f, has, list, s, s_or_empty};
+use fl_doc::tl::effects_edit::{Drop, Node};
 use serde_json::Value;
 
 use super::{Ask, Boards};
 use crate::app::controls::{self, Skin};
 use crate::app::dock::panel::{Panel, PanelCx};
+use crate::app::layers::folder_menu::{self, Pick};
 use crate::app::shell::pointer::PointerExt;
+use crate::app::timeline::layer_parts::indent;
 use crate::app::shell::theme::font;
 use crate::app::shell::tip::TipExt;
 use crate::app::shell::widgets::{layout, layout_fit, themed_scroll, with_alpha};
@@ -39,6 +43,21 @@ struct Thumb {
     made_at: u64,
 }
 
+/// What dropping at `frac` (0 at the row's top edge, 1 at its bottom) of a row means: above or below it, or into it when it is a folder.
+fn drop_on(row: &BoardRow, frac: f32) -> (Node, Drop) {
+    match row {
+        BoardRow::Board { id, .. } => (Node::Layer(id.clone()), if frac < 0.5 { Drop::Above } else { Drop::Below }),
+        BoardRow::Folder { id, open, .. } => {
+            let at = match frac {
+                f if f < 0.3 => Drop::Above,
+                f if f > 0.7 && !*open => Drop::Below,
+                _ => Drop::Into,
+            };
+            (Node::Folder(id.clone()), at)
+        }
+    }
+}
+
 /// What the row actions come to.
 enum Act {
     Go(String),
@@ -47,7 +66,14 @@ enum Act {
     Duplicate(String),
     Send(String),
     Delete(String),
-    Move(String, usize),
+    /// A drag in the list: what moves, and where it lands.
+    Move(Node, Node, Drop),
+    Step(Node, bool),
+    NewFolder(String),
+    Nest(Node),
+    Out(Node),
+    RenameFolder(String, String),
+    Folder(String, Pick),
     New,
     Variation,
     Reset(String),
@@ -72,8 +98,11 @@ pub struct ArtboardsPanel {
     asked: bool,
     thumbs: HashMap<String, Thumb>,
     made_for: (u32, u32),
-    drag: Option<String>,
-    menu: Option<(String, egui::Pos2)>,
+    drag: Option<Node>,
+    /// The folders shut in the list, and the folder menu that is open.
+    closed: HashSet<String>,
+    folder_menu: Option<folder_menu::Open>,
+    menu: Option<folder_menu::Open>,
     /// What is typed in the fields below the list, by field, with the board it is for.
     typed: HashMap<&'static str, (String, String)>,
     /// Told apart from the panel's own fields when the Artboard tool's options hold a second set at the same time.
@@ -87,7 +116,7 @@ impl ArtboardsPanel {
     }
 
     pub fn new(boards: Rc<Boards>) -> ArtboardsPanel {
-        ArtboardsPanel { boards, renaming: None, query: String::new(), asked: false, thumbs: HashMap::new(), made_for: (0, 0), drag: None, menu: None, typed: HashMap::new(), tag: "" }
+        ArtboardsPanel { boards, renaming: None, query: String::new(), asked: false, thumbs: HashMap::new(), made_for: (0, 0), drag: None, closed: HashSet::new(), folder_menu: None, menu: None, typed: HashMap::new(), tag: "" }
     }
 }
 
@@ -124,6 +153,7 @@ impl Panel for ArtboardsPanel {
         "artboard"
     }
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>) {
+        crate::app::host::structure_panel(ui);
         let pal = cx.pal.clone();
         let sk = Skin::new(&pal, cx.look);
         let small = cx.look.metrics().fs_small;
@@ -160,13 +190,20 @@ impl Panel for ArtboardsPanel {
             let ui = two.left(ui);
             // The buttons: a new blank board or variation, and the actions on the open one.
             ui.horizontal_wrapped(|ui| {
+                // All on one line: Variation keeps its word only while there is room beside the three buttons after it.
+                let wide: f32 = ["Blank", "Variation"].iter().map(|w| 39.0 + layout(ui.painter(), w, font(cx.look, 600, cx.look.metrics().fs), pal.text).size().x).sum::<f32>() + 3.0 * 28.0 + 4.0 * 6.0;
+                let worded = wide <= ui.available_width();
                 for (word, icon, tip, off, act) in [("Blank", "artboard", "A new empty artboard beside the others, the same size as this one", false, Act::New), ("Variation", "link", if can_vary { "A linked copy that follows this artboard: edit the original and it follows along" } else { "Variations need layers of their own, so they are off while the frames share one set of layers" }, !can_vary, Act::Variation)] {
-                    if text_button(ui, cx, sk, word, icon, tip, off) {
+                    let pressed = if worded || word == "Blank" { text_button(ui, cx, sk, word, icon, tip, off) } else { icon_button(ui, cx, sk, icon, tip, off) };
+                    if pressed {
                         acts.push(act);
                     }
                 }
                 if icon_button(ui, cx, sk, "duplicate", "Make a copy beside it, with its own copy of every drawing", false) {
                     acts.push(Act::Duplicate(open.clone()));
+                }
+                if icon_button(ui, cx, sk, "folder", "Put this artboard in a new folder, then drag more in. In a folder already, it makes a folder inside that one.", false) {
+                    acts.push(Act::NewFolder(open.clone()));
                 }
                 if icon_button(ui, cx, sk, "trash", if many { "Delete this artboard" } else { "You need at least one artboard" }, !many) {
                     acts.push(Act::Delete(open.clone()));
@@ -214,8 +251,10 @@ impl Panel for ArtboardsPanel {
                     }
                 }
             }
-            let shown: Vec<&Value> = if show_search { match_artboards(&all, &self.query) } else { all.iter().collect() };
-            if show_search && !self.query.trim().is_empty() && shown.is_empty() {
+            // A search lists what it finds on its own; without one the list shows its folders.
+            let finding = show_search && !self.query.trim().is_empty();
+            let shown: Vec<BoardRow> = if finding { match_artboards(&all, &self.query).iter().map(|a| BoardRow::Board { id: s_or_empty(a, "id").to_string(), depth: 0 }).collect() } else { folders::rows(&doc, &self.closed) };
+            if finding && shown.is_empty() {
                 controls::tip(ui, sk, "No artboard has that in its name.");
             }
 
@@ -241,22 +280,23 @@ impl Panel for ArtboardsPanel {
                 let (area, _) = ui.allocate_exact_size(vec2(w, shown.len() as f32 * ROW_H), Sense::hover());
                 let pointer = ui.input(|i| i.pointer.hover_pos());
                 let released = ui.input(|i| i.pointer.any_released());
-                let mut drop_at: Option<usize> = None;
+                let mut drop_mark: Option<(usize, Drop)> = None;
                 // An artboard dragged onto another drawing's tab goes into that drawing.
                 let over_tab = if self.drag.is_some() { crate::app::files::ctl::send_impl::over_tab(ui.ctx(), pointer) } else { None };
                 if let (Some(tab), Some(dragged), true) = (over_tab, self.drag.clone(), released) {
-                    crate::app::files::ctl::send_impl::drop_on_tab(ui.ctx(), tab, crate::app::files::ctl::send_impl::Pick::Board(dragged));
+                    if let Node::Layer(id) = dragged {
+                        crate::app::files::ctl::send_impl::drop_on_tab(ui.ctx(), tab, crate::app::files::ctl::send_impl::Pick::Board(id));
+                    }
                 }
                 if let (Some(dragged), Some(pt), None) = (self.drag.clone(), pointer, over_tab) {
-                    if pt.y >= area.top() - ROW_H && pt.y <= area.bottom() + ROW_H {
-                        let i = (((pt.y - area.top()) / ROW_H).round() as i64).clamp(0, shown.len() as i64) as usize;
-                        drop_at = Some(i);
-                        if released {
-                            let from = all.iter().position(|a| s_or_empty(a, "id") == dragged).unwrap_or(0);
-                            let to_row = shown.get(i).or(shown.last()).and_then(|a| all.iter().position(|x| s_or_empty(x, "id") == s_or_empty(a, "id"))).unwrap_or(0);
-                            let to = if i >= shown.len() { all.len() - 1 } else if to_row > from { to_row - 1 } else { to_row };
-                            if to != from {
-                                acts.push(Act::Move(dragged, to));
+                    if !shown.is_empty() && pt.y >= area.top() - ROW_H && pt.y <= area.bottom() + ROW_H {
+                        let y = (pt.y - area.top()).clamp(0.0, shown.len() as f32 * ROW_H - 0.01);
+                        let i = (y / ROW_H) as usize;
+                        let (target, at) = drop_on(&shown[i], y / ROW_H - i as f32);
+                        if folders::can(&doc, |d| fl_doc::tl::effects_edit::move_node(d, &dragged, &target, at)) {
+                            drop_mark = Some((i, at));
+                            if released {
+                                acts.push(Act::Move(dragged, target, at));
                             }
                         }
                     }
@@ -266,22 +306,30 @@ impl Panel for ArtboardsPanel {
                 }
                 let mut drop_rows: Vec<super::layer_drop::DropRow> = Vec::new();
                 let layer_over = super::layer_drop::over(ui.ctx());
-                for (i, a) in shown.iter().enumerate() {
+                for (i, row) in shown.iter().enumerate() {
                     let r = Rect::from_min_size(area.min + vec2(0.0, i as f32 * ROW_H), vec2(w, ROW_H));
                     if !ui.is_rect_visible(r) {
                         continue;
                     }
-                    let id = s_or_empty(a, "id").to_string();
+                    let (id, depth) = match row {
+                        BoardRow::Folder { .. } => {
+                            self.folder_row(ui, cx, sk, r, row, &doc, &open, &mut acts);
+                            continue;
+                        }
+                        BoardRow::Board { id, depth } => (id.clone(), *depth),
+                    };
+                    let Some(a) = all.iter().find(|a| s_or_empty(a, "id") == id) else { continue };
                     let name = s_or_empty(a, "name").to_string();
                     let is_open = id == open;
                     let var = has(a, "variationOf");
                     let src = var.then(|| source_of(&doc, a)).flatten();
-                    let pad = if var { 18.0 } else { 0.0 };
+                    let pad = indent(depth) + if var { 18.0 } else { 0.0 };
                     let resp = ui.interact(r, Id::unique(("ab-row", &id)), Sense::click_and_drag()).hand();
                     let p = ui.painter().clone();
                     // The same row as the Layers list: a full-width band, a line under it, and a bar down the edge of the open one.
                     p.rect_filled(r, 0.0, if is_open || resp.hovered() { pal.hover_bg } else { pal.panel });
                     p.line_segment([pos2(r.left(), r.bottom() - 0.5), pos2(r.right(), r.bottom() - 0.5)], Stroke::new(1.0, pal.line_soft));
+                    folder_lines(&p, sk, r, depth);
                     if is_open {
                         p.rect_filled(Rect::from_min_size(r.min, vec2(3.0, r.height())), 0.0, pal.chosen_bg);
                     }
@@ -325,19 +373,9 @@ impl Panel for ArtboardsPanel {
                     let mg = layout(&p, &meta, font(cx.look, 400, small), pal.muted);
                     let editing = self.renaming.as_ref().is_some_and(|(rid, _)| *rid == id);
                     if editing {
-                        let (rid, mut text) = self.renaming.clone().unwrap();
                         let er = Rect::from_min_max(pos2(tx, r.top() + 4.0), pos2(right, r.top() + 24.0));
-                        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(er));
-                        let te = egui::TextEdit::singleline(&mut text).font(font(cx.look, 600, cx.look.metrics().fs)).desired_width(er.width()).margin(egui::Margin::symmetric(4, 0));
-                        let tr = child.add(te);
-                        crate::app::controls::focus_when_opened(&child, &tr);
-                        self.renaming = Some((rid.clone(), text.clone()));
-                        let (enter, esc) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
-                        if enter || (tr.lost_focus() && !esc && crate::app::controls::away_keeps()) {
+                        if let Some((rid, text)) = self.rename_box(ui, sk, er) {
                             acts.push(Act::Rename(rid, text));
-                            self.renaming = None;
-                        } else if esc || tr.lost_focus() {
-                            self.renaming = None;
                         }
                     } else {
                         let label = if src.is_some() { format!("{name}") } else { name.clone() };
@@ -352,14 +390,10 @@ impl Panel for ArtboardsPanel {
                         }
                     }
                     p.galley(pos2(tx, r.bottom() - mg.size().y - 5.0), mg, Color32::PLACEHOLDER);
-                    if let Some(i) = drop_at.filter(|j| *j == i) {
-                        let _ = i;
-                        p.line_segment([pos2(r.left() + 4.0, r.top()), pos2(r.right() - 4.0, r.top())], Stroke::new(2.0, pal.accent));
-                    }
                     let tip = "Click to draw on it, double-click to fill the window with it, double-click its name to rename, drag to reorder.";
                     let resp = crate::app::timeline::a11y::button(resp.tip(tip), format!("{name} {size}, artboard"));
                     if resp.drag_started() {
-                        self.drag = Some(id.clone());
+                        self.drag = Some(Node::Layer(id.clone()));
                     }
                     if resp.double_clicked() {
                         let name_zone = Rect::from_min_max(pos2(tx, r.top()), pos2(right, r.top() + 24.0));
@@ -372,14 +406,20 @@ impl Panel for ArtboardsPanel {
                         acts.push(Act::Go(id.clone()));
                     }
                     if resp.secondary_clicked() {
-                        self.menu = resp.interact_pointer_pos().map(|pp| (id.clone(), pp));
+                        self.folder_menu = None;
+                        self.menu = Some(folder_menu::Open::here(ui, &id, r));
                     }
                 }
                 super::layer_drop::publish(ui.ctx(), drop_rows);
-                if let Some(i) = drop_at.filter(|i| *i >= shown.len() && !shown.is_empty()) {
-                    let _ = i;
-                    let y = area.bottom();
-                    ui.painter().line_segment([pos2(area.left() + 4.0, y), pos2(area.right() - 4.0, y)], Stroke::new(2.0, pal.accent));
+                // The mark where a drop would land: a line above or below a row, or a ring round the folder it goes into.
+                if let Some((i, at)) = drop_mark {
+                    let r = Rect::from_min_size(area.min + vec2(0.0, i as f32 * ROW_H), vec2(w, ROW_H));
+                    let line = |y: f32| ui.painter().line_segment([pos2(r.left() + 4.0, y), pos2(r.right() - 4.0, y)], Stroke::new(2.0, pal.accent));
+                    match at {
+                        Drop::Above => drop(line(r.top() + 1.0)),
+                        Drop::Below => drop(line(r.bottom() - 1.0)),
+                        Drop::Into | Drop::IntoBottom => drop(ui.painter().rect_stroke(r.shrink(1.5), CornerRadius::same(4), Stroke::new(2.0, pal.accent), StrokeKind::Inside)),
+                    }
                 }
             });
             ui.advance_cursor_after_rect(list_rect);
@@ -391,9 +431,17 @@ impl Panel for ArtboardsPanel {
             self.below(ui, cx, sk, &doc, &open, &mut acts, true);
         }
         two.finish(ui);
-        self.context_menu(ui.ctx(), cx, sk, &doc, &all, can_vary, &mut acts);
+        self.context_menu(ui, sk, &doc, &all, can_vary, &mut acts);
+        self.folder_menu_ui(ui, sk, &doc, &mut acts);
         self.boards.find.set(false);
         self.apply(acts, cx, ui.ctx());
+    }
+}
+
+/// A line for each folder a row sits inside, the same as in the Layers panel.
+fn folder_lines(p: &egui::Painter, s: Skin, r: Rect, depth: usize) {
+    for k in 0..depth {
+        p.rect_filled(Rect::from_min_size(pos2(r.left() + 8.0 + indent(k), r.top()), vec2(2.0, r.height())), 0.0, with_alpha(s.pal.accent, 0.55));
     }
 }
 
@@ -428,6 +476,106 @@ fn icon_button(ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, icon: &str, tip: &str
 }
 
 impl ArtboardsPanel {
+    /// The name box a rename happens in. Gives back what is being renamed and its new name when it is kept.
+    fn rename_box(&mut self, ui: &mut Ui, s: Skin, r: Rect) -> Option<(String, String)> {
+        let (id, mut text) = self.renaming.clone()?;
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
+        let te = egui::TextEdit::singleline(&mut text).font(font(s.look, 600, s.look.metrics().fs)).desired_width(r.width()).margin(egui::Margin::symmetric(4, 0));
+        let resp = child.add(te);
+        crate::app::controls::focus_when_opened(&child, &resp);
+        let (enter, esc) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
+        if enter || (resp.lost_focus() && !esc && crate::app::controls::away_keeps()) {
+            self.renaming = None;
+            return Some((id, text));
+        }
+        self.renaming = if esc || resp.lost_focus() { None } else { Some((id, text)) };
+        None
+    }
+
+    /// A folder's row: click to fold it, double-click to rename, drag it with everything in it, right-click for its menu.
+    #[allow(clippy::too_many_arguments)]
+    fn folder_row(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, r: Rect, row: &BoardRow, doc: &Value, open_board: &str, acts: &mut Vec<Act>) {
+        let BoardRow::Folder { id, name, depth, open, count } = row else { return };
+        let resp = ui.interact(r, Id::unique(("ab-folder", id.as_str())), Sense::click_and_drag()).hand();
+        let p = ui.painter().clone();
+        p.rect_filled(r, 0.0, s.pal.panel);
+        p.rect_filled(r, 0.0, with_alpha(s.pal.accent, if resp.hovered() { 0.18 } else { 0.12 }));
+        p.line_segment([pos2(r.left(), r.bottom() - 0.5), pos2(r.right(), r.bottom() - 0.5)], Stroke::new(1.0, s.pal.line_soft));
+        folder_lines(&p, s, r, *depth);
+        // Shut with the open artboard in it: the bar that marks the open one shows on the folder.
+        if !*open && folders::boards_under(doc, id).iter().any(|b| b == open_board) {
+            p.rect_filled(Rect::from_min_size(r.min, vec2(3.0, r.height())), 0.0, s.pal.chosen_bg);
+        }
+        let (x, cy) = (r.left() + 6.0 + indent(*depth), r.center().y);
+        cx.shell.icons_mut().paint_at(ui, if *open { "chevron-down" } else { "chevron-right" }, pos2(x + 9.0, cy), 13.0, s.pal.muted);
+        cx.shell.icons_mut().paint_at(ui, "folder", pos2(x + 29.0, cy), 16.0, s.pal.text);
+        let words = format!("{count} artboard{}", if *count == 1 { "" } else { "s" });
+        let mg = layout(&p, &words, font(s.look, 400, s.look.metrics().fs_small), s.pal.muted);
+        let right = r.right() - 10.0;
+        p.galley(pos2(right - mg.size().x, cy - mg.size().y / 2.0), mg.clone(), Color32::PLACEHOLDER);
+        let name_r = Rect::from_min_max(pos2(x + 43.0, r.top() + 10.0), pos2((right - mg.size().x - 8.0).max(x + 73.0), r.bottom() - 8.0));
+        if self.renaming.as_ref().is_some_and(|(rid, _)| rid == id) {
+            if let Some((rid, text)) = self.rename_box(ui, s, name_r) {
+                acts.push(Act::RenameFolder(rid, text));
+            }
+            return;
+        }
+        let g = layout_fit(&p, name, font(s.look, 800, s.look.metrics().fs), s.pal.text, name_r.width(), false);
+        p.galley(pos2(name_r.left(), cy - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+        let tip = "Click to fold or unfold it, double-click to rename it, drag to move everything in it.";
+        let resp = crate::app::timeline::a11y::button(resp.tip(tip), format!("{name}, folder, {words}"));
+        if resp.double_clicked() {
+            self.renaming = Some((id.clone(), name.clone()));
+        } else if resp.clicked() && !self.closed.remove(id) {
+            self.closed.insert(id.clone());
+        }
+        if resp.drag_started() {
+            self.drag = Some(Node::Folder(id.clone()));
+        }
+        if resp.secondary_clicked() {
+            self.menu = None;
+            self.folder_menu = Some(folder_menu::Open::here(ui, id, r));
+        }
+    }
+
+    /// The menu a right-click on a folder opens.
+    fn folder_menu_ui(&mut self, ui: &mut Ui, s: Skin, doc: &Value, acts: &mut Vec<Act>) {
+        use fl_doc::tl::effects_edit as fx;
+        let Some(m) = &self.folder_menu else { return };
+        let Some(folder) = doc.get(folders::KEY).and_then(|f| f.get(&m.id)) else {
+            self.folder_menu = None;
+            return;
+        };
+        let node = Node::Folder(m.id.clone());
+        let n = folders::boards_under(doc, &m.id).len();
+        let facts = folder_menu::Facts {
+            name: s_or_empty(folder, "name").to_string(),
+            holds: format!("{n} artboard{}", if n == 1 { "" } else { "s" }),
+            things: "artboards",
+            open: !self.closed.contains(&m.id),
+            can_nest: folders::can(doc, |d| fx::nest_node(d, &node)),
+            can_out: folders::parent_of(doc, &m.id).is_some(),
+            can_up: folders::can(doc, |d| fx::step_node(d, &node, true)),
+            can_down: folders::can(doc, |d| fx::step_node(d, &node, false)),
+            export: true,
+        };
+        let (picked, done) = folder_menu::show(ui, s, m, &facts);
+        let id = m.id.clone();
+        match picked {
+            Some(Pick::Rename) => self.renaming = Some((id, facts.name)),
+            Some(Pick::Fold) => {
+                if !self.closed.remove(&id) {
+                    self.closed.insert(id);
+                }
+            }
+            Some(p) => acts.push(Act::Folder(id, p)),
+            None => {}
+        }
+        if done {
+            self.folder_menu = None;
+        }
+    }
+
     /// A labelled text field that tells the document when it is left or Enter is pressed.
     fn field(&mut self, ui: &mut Ui, s: Skin, key: &'static str, board: &str, label: &str, now: &str, hint: &str, width: f32) -> Option<String> {
         let entry = self.typed.entry(key).or_insert_with(|| (board.to_string(), now.to_string()));
@@ -549,69 +697,53 @@ impl ArtboardsPanel {
         let _ = pal;
     }
 
-    fn context_menu(&mut self, ctx: &egui::Context, cx: &mut PanelCx<'_>, sk: Skin, doc: &Value, all: &[Value], can_vary: bool, acts: &mut Vec<Act>) {
-        let Some((id, at)) = self.menu.clone() else { return };
+    /// The menu a right-click on an artboard's row opens.
+    fn context_menu(&mut self, ui: &Ui, sk: Skin, doc: &Value, all: &[Value], can_vary: bool, acts: &mut Vec<Act>) {
+        use fl_doc::tl::effects_edit as fx;
+        let Some(m) = &self.menu else { return };
+        let id = m.id.clone();
         let Some(a) = find_artboard(doc, &id) else {
             self.menu = None;
             return;
         };
-        let i = all.iter().position(|x| s_or_empty(x, "id") == id).unwrap_or(0);
+        let me = Node::Layer(id.clone());
+        let can = |f: &dyn Fn(&mut Value) -> bool| folders::can(doc, f);
+        let in_folder = folders::folder_of(doc, &id).is_some();
         let var = has(&a, "variationOf");
         let many = all.len() > 1;
-        let mut items: Vec<(&str, bool, Act)> = vec![
-            ("Rename", true, Act::Rename(id.clone(), String::new())),
-            ("Duplicate", true, Act::Duplicate(id.clone())),
-            ("Copy to another drawing...", !var, Act::Send(id.clone())),
-            ("Delete", many, Act::Delete(id.clone())),
-            ("Move up (earlier in Play all)", i > 0, Act::Move(id.clone(), i.saturating_sub(1))),
-            ("Move down (later in Play all)", i + 1 < all.len(), Act::Move(id.clone(), i + 1)),
-            ("Zoom to this artboard", true, Act::Zoom(id.clone())),
-            ("Export this artboard...", true, Act::ExportThis(id.clone())),
+        // The words, whether it works now, why not, and what it does.
+        let mut items: Vec<(&str, bool, &str, Act)> = vec![
+            ("Rename", true, "", Act::Rename(id.clone(), String::new())),
+            ("Duplicate", true, "", Act::Duplicate(id.clone())),
+            ("Copy to another drawing...", !var, "A variation shares its drawings with its original. Detach it first", Act::Send(id.clone())),
+            ("Delete", many, "You need at least one artboard", Act::Delete(id.clone())),
+            ("Move up (earlier in Play all)", can(&|d| fx::step_node(d, &me, true)), "It is at the top already", Act::Step(me.clone(), true)),
+            ("Move down (later in Play all)", can(&|d| fx::step_node(d, &me, false)), "It is at the bottom already", Act::Step(me.clone(), false)),
+            (if in_folder { "Put in a new folder inside this one" } else { "Put in a new folder" }, true, "", Act::NewFolder(id.clone())),
+            ("Put in the folder next to it", can(&|d| fx::nest_node(d, &me)), "There is no folder next to this artboard", Act::Nest(me.clone())),
+            ("Take out of its folder", in_folder, "This artboard is not in a folder", Act::Out(me.clone())),
+            ("Zoom to this artboard", true, "", Act::Zoom(id.clone())),
+            ("Export this artboard...", true, "", Act::ExportThis(id.clone())),
         ];
         if var {
-            items.push(("Go to the original", true, Act::GoOriginal(id.clone())));
-            items.push(("Reset to the original", true, Act::Reset(id.clone())));
-            items.push(("Detach (make it a plain artboard)", true, Act::Detach(id.clone())));
+            items.push(("Go to the original", true, "", Act::GoOriginal(id.clone())));
+            items.push(("Reset to the original", true, "", Act::Reset(id.clone())));
+            items.push(("Detach (make it a plain artboard)", true, "", Act::Detach(id.clone())));
         } else if can_vary {
-            items.push(("Make a variation (linked copy)", true, Act::Variation));
+            items.push(("Make a variation (linked copy)", true, "", Act::Variation));
         }
-        items.push(("Add an artboard", true, Act::New));
-        let pal = cx.pal.clone();
-        let mut chosen: Option<usize> = None;
-        let mut close = false;
-        let area = egui::Area::new(Id::unique("ab-menu")).order(egui::Order::Foreground).fixed_pos(at).show(ctx, |ui| {
-            let frame = egui::Frame::NONE.fill(pal.panel).stroke(Stroke::new(1.0, pal.line)).corner_radius(crate::app::shell::theme::card_radius()).inner_margin(egui::Margin::same(4));
-            frame.show(ui, |ui| {
-                ui.set_min_width(220.0);
-                ui.label(egui::RichText::new(format!("{} (artboard, {})", s_or_empty(&a, "name"), size_words(doc, &a))).font(font(sk.look, 600, sk.look.metrics().fs_small)).color(pal.muted));
-                for (k, (word, on, _)) in items.iter().enumerate() {
-                    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
-                    let resp = ui.interact(r, Id::unique(("ab-menu-item", k)), if *on { Sense::click() } else { Sense::hover() });
-                    if resp.hovered() && *on {
-                        ui.painter().rect_filled(r, crate::app::shell::theme::control_radius(), pal.hover_bg);
-                    }
-                    let g = layout(ui.painter(), word, font(sk.look, 400, sk.look.metrics().fs), with_alpha(pal.text, if *on { 1.0 } else { 0.4 }));
-                    ui.painter().galley(pos2(r.left() + 8.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
-                    if resp.clicked() {
-                        chosen = Some(k);
-                    }
-                }
-            });
-        });
-        let clicked_out = ctx.input(|i| i.pointer.any_pressed()) && ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| !area.response.rect.contains(p));
-        if clicked_out || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            close = true;
-        }
+        items.push(("Add an artboard", true, "", Act::New));
+        let words: Vec<(&str, bool, &str)> = items.iter().map(|i| (i.0, i.1, i.2)).collect();
+        let (chosen, done) = folder_menu::row_menu(ui, sk, "artboard", m, &format!("{} (artboard, {})", s_or_empty(&a, "name"), size_words(doc, &a)), &words);
         if let Some(k) = chosen {
-            let (word, _, act) = items.swap_remove(k);
+            let (word, _, _, act) = items.swap_remove(k);
             if word == "Rename" {
-                self.renaming = Some((id.clone(), s_or_empty(&a, "name").to_string()));
+                self.renaming = Some((id, s_or_empty(&a, "name").to_string()));
             } else {
                 acts.push(act);
             }
-            close = true;
         }
-        if close {
+        if done {
             self.menu = None;
         }
     }
@@ -632,7 +764,25 @@ impl ArtboardsPanel {
                         b.say("That's the only artboard, so it stays. Every document has at least one.");
                     }
                 }
-                Act::Move(id, to) => b.with(|o| o.reorder(&id, to)),
+                Act::Move(n, target, at) => drop(b.with(|o| o.move_node(&n, &target, at))),
+                Act::Step(n, up) => drop(b.with(|o| o.step_node(&n, up))),
+                Act::NewFolder(id) => drop(b.with(|o| o.make_folder(Some(&id)))),
+                Act::Nest(n) => drop(b.with(|o| o.nest_node(&n))),
+                Act::Out(n) => drop(b.with(|o| o.outdent_node(&n))),
+                Act::RenameFolder(id, name) => drop(b.with(|o| o.rename_folder(&id, &name))),
+                Act::Folder(id, pick) => {
+                    let n = Node::Folder(id.clone());
+                    match pick {
+                        Pick::Wrap => drop(b.with(|o| o.wrap_folder(&id))),
+                        Pick::Nest => drop(b.with(|o| o.nest_node(&n))),
+                        Pick::Out => drop(b.with(|o| o.outdent_node(&n))),
+                        Pick::Up => drop(b.with(|o| o.step_node(&n, true))),
+                        Pick::Down => drop(b.with(|o| o.step_node(&n, false))),
+                        Pick::Ungroup => drop(b.with(|o| o.ungroup_folder(&id))),
+                        Pick::Export => b.ask(Ask::ExportBoards(folders::boards_under(b.store.borrow().doc(), &id))),
+                        Pick::Rename | Pick::Fold => {}
+                    }
+                }
                 Act::New => {
                     b.with(|o| o.new_artboard(&Default::default(), true));
                     b.reveal();

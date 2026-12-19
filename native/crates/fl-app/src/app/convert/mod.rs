@@ -74,8 +74,9 @@ struct Form {
     made_for: Option<String>,
     moved_at: f64,
     drawn: bool,
-    /// What is typed in the exact pixel size box.
+    /// What is typed in the exact pixel size box, and in the colour limit's.
     size_text: String,
+    limit_text: String,
     /// The shapes as pixels before any crushing, for this frame, kept while the colours slider moves: (pixel size and edges they were made for, pictures).
     raw: Option<(String, HashMap<String, crate::app::draw::dab::session::Placed>)>,
     /// How many colours this frame's pixels have before crushing: the top of the colours slider. 0 until worked out.
@@ -178,7 +179,7 @@ impl Form {
         let px = start_pixels(&src, &doc, choices);
         let sh = start_shapes(&src, &doc, &st.blobs, choices);
         let area = art_box(&doc, &src);
-        Form { way, src, px, sh, edges_picked: false, doc, blobs: st.blobs.clone(), area, now_pic: None, after_pic: None, note: String::new(), colours_note: String::new(), warn: None, made_for: None, moved_at: 0.0, drawn: false, size_text: String::new(), raw: None, colours_all: 0 }
+        Form { way, src, px, sh, edges_picked: false, doc, blobs: st.blobs.clone(), area, now_pic: None, after_pic: None, note: String::new(), colours_note: String::new(), warn: None, made_for: None, moved_at: 0.0, drawn: false, size_text: String::new(), limit_text: String::new(), raw: None, colours_all: 0 }
     }
 
     fn frames(&self) -> FramesWhere {
@@ -411,6 +412,7 @@ fn body(ui: &mut egui::Ui, cx: &mut Cx, fm: &mut Form, choices: &fl_doc::choices
                     fm.edges_picked = true;
                     fm.px.edges = if h { "hard" } else { "smooth" };
                 }
+                limit_row(ui, sk, fm);
                 colours_row(ui, sk, fm);
             } else {
                 let o = controls::slider(ui, sk, "convert-colours", "Colours", fm.sh.trace.colours as f64, &SliderSpec::new(MIN_TRACE_COLOURS as f64, MAX_TRACE_COLOURS as f64).step(1.0), &if fm.colours_note.is_empty() { fm.sh.trace.colours.to_string() } else { format!("{} ({})", fm.sh.trace.colours, fm.colours_note) }, true);
@@ -551,6 +553,49 @@ pub fn colours_words(now: Option<usize>, all: usize) -> String {
     }
 }
 
+/// The limits with a button of their own: the sizes of palette old machines and pixel artists use.
+const LIMITS: [usize; 6] = [2, 4, 8, 16, 32, 64];
+
+/// What was typed as a colour limit: a whole number from 1 up, or nothing for no limit. None when it isn't one.
+pub fn typed_limit(text: &str) -> Option<Option<usize>> {
+    let t = text.trim();
+    if t.is_empty() {
+        return Some(None);
+    }
+    t.parse::<usize>().ok().filter(|k| *k >= 1).map(Some)
+}
+
+/// The colour limit: the usual ones as chips, and the exact number in a box beside them. The slider below it sets the same thing.
+fn limit_row(ui: &mut egui::Ui, sk: Skin, fm: &mut Form) {
+    ui.add_space(8.0);
+    controls::head(ui, sk, "Colour limit", None);
+    ui.add_space(4.0);
+    let id = Id::unique("convert-limit-number");
+    let now = fm.px.colours;
+    if !ui.memory(|m| m.has_focus(id)) && typed_limit(&fm.limit_text) != Some(now) {
+        fm.limit_text = now.map(|k| k.to_string()).unwrap_or_default();
+    }
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+        if chip(ui, sk, Id::unique("convert-limit-none"), "No limit", now.is_none(), true).on_hover_text("Keep every colour the shapes have").clicked() {
+            fm.px.colours = None;
+        }
+        for k in LIMITS {
+            if chip(ui, sk, Id::unique(("convert-limit", k)), &k.to_string(), now == Some(k), true).on_hover_text(format!("At most {k} colours")).clicked() {
+                fm.px.colours = Some(k);
+            }
+        }
+        let mut text = fm.limit_text.clone();
+        let r = controls::text_box(ui, sk, id, &mut text, 64.0, false, false, true).on_hover_text("The most colours the pixels may have. Empty is no limit.");
+        if r.changed() {
+            if let Some(k) = typed_limit(&text) {
+                fm.px.colours = k;
+            }
+        }
+        fm.limit_text = text;
+    });
+}
+
 /// The colours slider (bit crushing): from every colour the pixels have, which changes nothing, down to one colour. Returns nothing; it sets the form.
 fn colours_row(ui: &mut egui::Ui, sk: Skin, fm: &mut Form) {
     ui.add_space(8.0);
@@ -570,8 +615,6 @@ fn colours_row(ui: &mut egui::Ui, sk: Skin, fm: &mut Form) {
         let k = (v.round() as usize).clamp(1, all);
         fm.px.colours = if k >= all { None } else { Some(k) };
     }
-    ui.add_space(4.0);
-    controls::tip(ui, sk, "Drag left for fewer colours. All the way left is one colour, black.");
     ui.add_space(8.0);
 }
 
@@ -594,6 +637,13 @@ pub fn register(table: &mut CommandTable, c: &Rc<Convert>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_typed_colour_limit_is_a_whole_number_or_none() {
+        assert_eq!(typed_limit(" 12 "), Some(Some(12)));
+        assert_eq!(typed_limit(""), Some(None), "nothing typed is no limit");
+        assert_eq!((typed_limit("0"), typed_limit("lots")), (None, None));
+    }
 
     #[test]
     fn the_pixel_selection_is_let_go_of_only_when_picked_pixels_were_turned_in_their_place() {

@@ -131,6 +131,8 @@ pub struct Pixel {
     /// Selections made by clicking words, which take the words and not the pixels under them (`words.rs`).
     letters: Vec<words::Letters>,
     pub(in crate::app::draw) float: Option<select::Floating>,
+    /// The next block landed joins the last undo step of this name when it follows straight on (a number box stepped with the arrows).
+    pub(in crate::app::draw) join_as: Option<String>,
     pub(in crate::app::draw) sg: Option<select::Gesture>,
     pub(in crate::app::draw) hist: select::History,
     /// What a new pick does, and the wand's settings.

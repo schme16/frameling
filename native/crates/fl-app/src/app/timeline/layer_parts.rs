@@ -53,9 +53,16 @@ pub struct LayerShape {
     pub look: bool,
 }
 
+/// How far in a row sits inside `depth` folders: a full step for each of the first six, then small ones, and never so far that a very
+/// deep row has no room for its name.
+pub fn indent(depth: usize) -> f32 {
+    let full = depth.min(6) as f32 * 14.0;
+    (full + depth.saturating_sub(6) as f32 * 4.0).min(120.0)
+}
+
 /// Where the name starts: after the grip or twisty, and the picture (the same in both looks).
 pub fn name_x(left: f32, detailed: bool, depth: usize) -> f32 {
-    let x = left + if detailed { 7.0 } else { 2.0 } + depth as f32 * 14.0;
+    let x = left + if detailed { 7.0 } else { 2.0 } + indent(depth);
     if detailed { x + 16.0 + 2.0 + 18.0 + 4.0 } else { x + 12.0 + 4.0 + 20.0 + 4.0 }
 }
 
@@ -104,7 +111,7 @@ pub fn layer_parts(rect: Rect, s: &LayerShape) -> Vec<(Part, Rect)> {
     let nx = name_x(rect.left(), s.detailed, s.depth);
     out.push((Part::Name, Rect::from_min_max(pos2(nx, rect.top()), pos2((x - 2.0).max(nx + 8.0), rect.bottom()))));
     if s.twisty && s.detailed {
-        out.push((Part::Twisty, Rect::from_min_size(pos2(rect.left() + 7.0 + s.depth as f32 * 14.0, cy - 10.0), vec2(16.0, 20.0))));
+        out.push((Part::Twisty, Rect::from_min_size(pos2(rect.left() + 7.0 + indent(s.depth), cy - 10.0), vec2(16.0, 20.0))));
     }
     out
 }
@@ -112,7 +119,7 @@ pub fn layer_parts(rect: Rect, s: &LayerShape) -> Vec<(Part, Rect)> {
 /// A folder's row: the twisty, the name, the eye and the "..." (which shows on hover).
 pub fn folder_parts(rect: Rect, depth: usize) -> Vec<(Part, Rect)> {
     let cy = rect.center().y;
-    let x = rect.left() + 4.0 + depth as f32 * 14.0;
+    let x = rect.left() + 4.0 + indent(depth);
     let more = Rect::from_center_size(pos2(rect.right() - 6.0 - 12.0, cy), vec2(24.0, 24.0));
     let eye = Rect::from_center_size(pos2(rect.right() - 6.0 - 12.0 - 30.0, cy), vec2(24.0, 24.0));
     let nx = x + 22.0 + 6.0 + 16.0 + 6.0;

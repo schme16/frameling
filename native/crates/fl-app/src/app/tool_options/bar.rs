@@ -65,6 +65,8 @@ pub enum Item {
     Cling,
     SelHandles,
     SelAutoLayer,
+    /// X, Y, width and height of what is picked, to type in.
+    SelNumbers,
     FillGap,
     FillTop,
     FillAll,
@@ -224,6 +226,7 @@ pub(super) fn need(item: Item) -> f32 {
         FillAlike => 250.0,
         FillTouching | FillSmooth => 150.0,
         SelHandles | SelAutoLayer => 190.0,
+        SelNumbers => 360.0,
         HoldTidy | PxPerfect | PxThick | PxFilled | SoftBuilds | MarksShow | RecordFace | TileAuto => 160.0,
         PxSelectOp | PxShadeWay => 215.0,
         Mirror | PxEdges | CloneSample | CloneAlign | RecordKeep | NotesPin | BuilderMode | BuilderLook | MarksPin | RigRemoveHow | RigGrab | RigBrushMode | BoneTool => 270.0,
@@ -596,28 +599,28 @@ impl ToolOptionsPanel {
 
     /// The Text tool's items: they change the picked text and what the next new text starts with, as the panel's do.
     fn bar_text(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, item: Item) -> bool {
-        use super::text_ui::{aligns, align_index, apply, weight_index, weights};
+        use super::text_ui::{aligns, align_index, apply, font_now, size_words, weight_index, weights};
         let picked = ops::selected_texts(&cx.store.borrow());
         let one = picked.first().cloned();
         let d = defaults();
+        let (now, mixed) = one.as_ref().map(crate::app::draw::text_look::shown).unwrap_or_default();
         match item {
             Item::TextFont => {
-                let font_name = one.as_ref().and_then(|t| jstr(t, "font")).unwrap_or(&d.font).to_string();
+                let font_name = now.font.clone().unwrap_or_else(|| d.font.clone());
                 let (r, _) = ui.allocate_exact_size(vec2(190.0, ROW_H), Sense::hover());
                 let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r).layout(egui::Layout::left_to_right(egui::Align::Center)));
-                if let Some(f) = font_picker(&mut child, s, "bar-text-font", 190.0, &Entry::font(&font_name), || font_entries(&font_name)) {
-                    apply::font(cx, f);
-                }
+                let f = font_picker::font_picker_live(&mut child, s, "bar-text-font", 190.0, &font_now(&font_name, mixed.font), || font_entries(&font_name));
+                apply::font(cx, one.as_ref(), f);
             }
             Item::TextSize => {
-                let size = one.as_ref().map(|t| f_or(t, "size", d.size)).unwrap_or(d.size);
-                let o = inline::slider(ui, s, "bar-text-size", "Size", size, &SliderSpec::new(6.0, 400.0).curved(400.0).step(1.0), &format!("{}px", fmt(size)), TRACK, NUMBER, "How big the letters are.");
+                let size = now.size.unwrap_or(d.size);
+                let o = inline::slider(ui, s, "bar-text-size", "Size", size, &SliderSpec::new(6.0, 400.0).curved(400.0).step(1.0), &size_words(size, mixed.size), TRACK, NUMBER, "How big the letters are. Highlight a few to change just those.");
                 if let Some(v) = o.value {
-                    apply::size(cx, one.as_ref().and_then(|t| jstr(t, "id")).map(str::to_string), v);
+                    apply::size(cx, one.as_ref(), v);
                 }
             }
             Item::TextWeight => {
-                let weight = one.as_ref().map(|t| f_or(t, "weight", d.weight)).unwrap_or(d.weight);
+                let weight = now.weight.unwrap_or(d.weight);
                 let labels: Vec<&str> = weights().iter().map(|w| w.1).collect();
                 let now = weight_index(weight);
                 let (r, _) = ui.allocate_exact_size(vec2(150.0, ROW_H), Sense::hover());
@@ -631,7 +634,7 @@ impl ToolOptionsPanel {
                     }
                 });
                 if let Some(i) = pick {
-                    apply::weight(cx, weights()[i].0);
+                    apply::weight(cx, one.as_ref(), weights()[i].0);
                 }
             }
             _ => {

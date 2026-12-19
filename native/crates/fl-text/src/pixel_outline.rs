@@ -41,6 +41,11 @@ fn metrics(spec: &FontSpec) -> (i64, i64) {
     m
 }
 
+/// Rows above the baseline the style's letters take.
+pub(crate) fn above(st: &PixelTextStyle) -> i64 {
+    metrics(&spec_of(st)).0
+}
+
 /// Lays text out in any font. Cells are measured from the anchor, as the built-in fonts' are: the top of the first line, and its
 /// start, middle or end by the line up.
 pub fn layout(text: &str, st: &PixelTextStyle) -> PixelLayout {
@@ -127,7 +132,7 @@ fn lay(text: &str, st: &PixelTextStyle) -> PixelLayout {
                 path.extend((m * &*text_path(&ch.to_string(), &spec)).elements().iter().copied());
             }
         }
-        lines.push(PixelLine { start: p.start, end: p.end, y: top, x: off, w: p.drawn, chars: p.chars.iter().map(|(index, _, x, adv)| PixelChar { index: *index, x: off + x, adv: *adv }).collect() });
+        lines.push(PixelLine { start: p.start, end: p.end, y: top, x: off, w: p.drawn, h: tall, chars: p.chars.iter().map(|(index, _, x, adv)| PixelChar { index: *index, x: off + x, adv: *adv }).collect() });
     }
     let h = (passes.len() as i64 - 1) * pitch + tall;
     PixelLayout { rects: fill(&path), lines, box_: PixelRect { x: -shift, y: 0, w: block, h }, caret_h: tall, pitch, scale: 1 }

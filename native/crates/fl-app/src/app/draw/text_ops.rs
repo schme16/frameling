@@ -62,6 +62,29 @@ pub fn update_texts(store: &mut Store, label: &str, coalesce: Option<String>, on
     Ok(())
 }
 
+/// Changes the look (font, size, weight, italic) of the selected texts. When some letters of the one being typed into are highlighted, only
+/// those change.
+pub fn change_look(store: &mut Store, label: &str, coalesce: Option<String>, look: &fl_text::parts::Look) -> Result<(), &'static str> {
+    update_texts(store, label, coalesce, None, |t| {
+        let range = super::text_look::highlighted(s(t, "id"));
+        fl_text::parts::change(t, range, look);
+    })
+}
+
+/// The active drawing's shapes with the selected texts in a look, for the canvas to show while it is only being tried. None when no text is
+/// selected.
+pub fn tried(store: &Store, look: &fl_text::parts::Look) -> Option<(String, Vec<Value>)> {
+    let (did, mut shapes) = here(store)?;
+    let sel = &store.ui().selection;
+    let mut any = false;
+    for t in shapes.iter_mut().filter(|v| s(v, "type") == Some("text") && sel.iter().any(|i| Some(i.as_str()) == s(v, "id"))) {
+        let range = super::text_look::highlighted(s(t, "id"));
+        fl_text::parts::change(t, range, look);
+        any = true;
+    }
+    any.then_some((did, shapes))
+}
+
 // ---------------------------------------------------------------- animations
 
 pub fn add_animator(store: &mut Store, kind: Kind, only: Option<&str>) -> Result<(), &'static str> {

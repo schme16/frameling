@@ -185,6 +185,22 @@ pub struct HistoryEntry {
     pub weight: usize,
     pub undo_ui: Option<UiPatch>,
     pub redo_ui: Option<UiPatch>,
+    /// The layer drawn on and the layers picked when a step that adds, takes away or moves layers was made, for Undo to bring back with them.
+    pub at_layers: Option<AtLayers>,
+    /// The same as Undo found them, for Redo.
+    pub then_layers: Option<AtLayers>,
+}
+
+/// The layer drawn on and the layers picked together.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AtLayers {
+    pub active: Option<String>,
+    pub picks: Vec<String>,
+}
+
+/// Does a step change which layers there are, or their order? (A change inside one layer has a longer path.)
+fn moves_layers(patches: &[Patch]) -> bool {
+    patches.iter().any(|p| p.path.len() <= 2 && matches!(p.path.first(), Some(fl_format::patch::Seg::Key(k)) if k == "layers"))
 }
 
 /// One step as the History panel shows it.
@@ -613,10 +629,17 @@ impl Store {
                 last.weight += w;
             }
             _ if opts.rerun.is_some() && opts.view && !settled => {
-                self.undo_stack.push(HistoryEntry { id: next_id(), patches: Vec::new(), inverse: Vec::new(), label: label.to_string(), coalesce: None, at: now, view: true, rerun: opts.rerun, weight: RERUN_WEIGHT, undo_ui: None, redo_ui: None });
+                self.undo_stack.push(HistoryEntry { id: next_id(), patches: Vec::new(), inverse: Vec::new(), label: label.to_string(), coalesce: None, at: now, view: true, rerun: opts.rerun, weight: RERUN_WEIGHT, undo_ui: None, redo_ui: None, at_layers: None, then_layers: None });
             }
             _ => {
-                self.undo_stack.push(HistoryEntry { id: next_id(), patches: patches.clone(), inverse, label: label.to_string(), coalesce: opts.coalesce, at: now, view: opts.view, rerun: None, weight: w, undo_ui: None, redo_ui: None });
+                self.undo_stack.push(HistoryEntry { id: next_id(), patches: patches.clone(), inverse, label: label.to_string(), coalesce: opts.coalesce, at: now, view: opts.view, rerun: None, weight: w, undo_ui: None, redo_ui: None, at_layers: None, then_layers: None });
+            }
+        }
+        // Joined and dragged-out changes keep what the first of them found.
+        if !opts.view && moves_layers(&patches) {
+            let now = self.at_layers();
+            if let Some(last) = self.undo_stack.last_mut().filter(|l| l.at_layers.is_none()) {
+                last.at_layers = Some(now);
             }
         }
         self.trim_history();
@@ -716,6 +739,7 @@ impl Store {
         if self.undo_stack[at..].iter().any(|e| e.view || e.rerun.is_some()) {
             return n;
         }
+        let at_layers = self.undo_stack[at..].iter().find_map(|e| e.at_layers.clone());
         let rest: Vec<HistoryEntry> = self.undo_stack.drain(at + 1..).collect();
         let now = (self.clock)();
         let first = &mut self.undo_stack[at];
@@ -724,6 +748,7 @@ impl Store {
             first.inverse.splice(0..0, e.inverse);
             first.weight += e.weight;
         }
+        first.at_layers = at_layers;
         first.label = label.to_string();
         first.coalesce = None;
         first.at = now;
@@ -899,10 +924,16 @@ impl Store {
         // Looks at other artboards on top go back first.
         let mut patches = Vec::new();
         let mut undo_ui = None;
+        let found = self.at_layers();
+        let mut back = None;
         self.join_to = None;
         self.undos += 1;
         loop {
-            let e = self.undo_stack.pop().expect("can_undo");
+            let mut e = self.undo_stack.pop().expect("can_undo");
+            if e.at_layers.is_some() {
+                e.then_layers = Some(found.clone());
+                back = e.at_layers.clone();
+            }
             patches.extend(run_step(&mut self.doc, &e, true));
             if e.undo_ui.is_some() {
                 undo_ui = e.undo_ui.clone();
@@ -914,6 +945,7 @@ impl Store {
             }
         }
         self.after_history(Some(patches));
+        self.go_to_layers(back);
         if let Some(u) = undo_ui {
             self.set_ui(u);
         }
@@ -926,6 +958,7 @@ impl Store {
         // Looks that come before the step go first, so it lands on the artboard it was made on.
         let mut patches = Vec::new();
         let mut redo_ui = None;
+        let mut back = None;
         loop {
             let mut e = self.redo_stack.pop().expect("can_redo");
             patches.extend(run_step(&mut self.doc, &e, false));
@@ -933,6 +966,7 @@ impl Store {
                 redo_ui = e.redo_ui.clone();
             }
             e.coalesce = None;
+            back = e.then_layers.clone().or(back);
             let view = e.view;
             self.undo_stack.push(e);
             if !view {
@@ -940,9 +974,23 @@ impl Store {
             }
         }
         self.after_history(Some(patches));
+        self.go_to_layers(back);
         if let Some(u) = redo_ui {
             self.set_ui(u);
         }
+    }
+
+    fn at_layers(&self) -> AtLayers {
+        AtLayers { active: self.ui.active_layer_id.clone(), picks: self.ui.layer_picks.clone() }
+    }
+
+    /// Goes back to the layer that was drawn on and the layers that were picked, those that are there.
+    fn go_to_layers(&mut self, to: Option<AtLayers>) {
+        let Some(to) = to else { return };
+        let here = |id: &str| crate::doc::find_layer(&self.doc, Some(id)).is_some();
+        let picks: Vec<String> = to.picks.iter().filter(|p| here(p)).cloned().collect();
+        let active = to.active.filter(|a| here(a)).map(Some);
+        self.set_ui(UiPatch { active_layer_id: active, layer_picks: Some(picks), ..Default::default() });
     }
 
     /// After Undo or Redo: keeps the selected shapes that are still there.
@@ -1095,7 +1143,7 @@ impl Store {
         self.nested = None;
         self.follow = None;
         self.blobs = blobs;
-        let entry = |s: Step, blobs: &Blobs| HistoryEntry { id: next_id(), weight: weigh_patches(&s.patches, blobs) + weigh_patches(&s.inverse, blobs), patches: s.patches, inverse: s.inverse, label: s.label, coalesce: None, at: s.at, view: s.view, rerun: None, undo_ui: None, redo_ui: None };
+        let entry = |s: Step, blobs: &Blobs| HistoryEntry { id: next_id(), weight: weigh_patches(&s.patches, blobs) + weigh_patches(&s.inverse, blobs), patches: s.patches, inverse: s.inverse, label: s.label, coalesce: None, at: s.at, view: s.view, rerun: None, undo_ui: None, redo_ui: None, at_layers: None, then_layers: None };
         match history {
             Some(h) => {
                 let (undo, redo) = h.as_stacks(self.history_steps);

@@ -51,6 +51,7 @@ pub mod quick;
 pub mod text;
 pub mod text_commands;
 pub mod text_panel;
+pub mod text_look;
 pub mod text_ops;
 pub mod swap_ui;
 pub mod tile;
@@ -660,7 +661,9 @@ impl Draw {
             self.finish(d, cx.store);
         }
         self.pump_select(cx);
+        self.text_look_take();
         self.text_frame(cx);
+        self.text_look_tell();
         self.psel_watch(cx);
         self.tsel_watch(cx);
         self.psel_follow(cx);
@@ -1373,6 +1376,9 @@ impl Draw {
             return Some(Live::Dab(d));
         }
         if let Some(l) = self.tile_live(store) {
+            return Some(l);
+        }
+        if let Some(l) = self.text_try_live(store) {
             return Some(l);
         }
         if let Some(l) = self.pixel_text_live() {

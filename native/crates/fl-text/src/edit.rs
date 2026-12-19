@@ -7,7 +7,7 @@
 use fl_geom::jsmath::{cos, sin};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::layout::{Rect, TextLayout};
+use crate::layout::{ascent_of, descent_of, Rect, TextLayout};
 
 /// The letters of the text (graphemes), line breaks included.
 pub fn letters(text: &str) -> Vec<&str> {
@@ -74,16 +74,39 @@ pub fn word_at(text: &str, at: usize) -> (usize, usize) {
         return (0, 0);
     }
     let i = at.min(l.len() - 1);
-    let kind = |g: &str| if g == "\n" { 2 } else if is_word(g) { 0 } else { 1 };
-    let k = kind(l[i]);
+    // An apostrophe inside a word belongs to it (don't).
+    let inside = |i: usize| matches!(l[i], "'" | "\u{2019}") && i > 0 && is_word(l[i - 1]) && l.get(i + 1).is_some_and(|g| is_word(g));
+    let kind = |i: usize| if l[i] == "\n" { 2 } else if is_word(l[i]) || inside(i) { 0 } else { 1 };
+    let k = kind(i);
     let (mut a, mut b) = (i, i + 1);
-    while a > 0 && kind(l[a - 1]) == k {
+    while a > 0 && kind(a - 1) == k {
         a -= 1;
     }
-    while b < l.len() && kind(l[b]) == k {
+    while b < l.len() && kind(b) == k {
         b += 1;
     }
     (a, b)
+}
+
+/// The word a double click picks, where `at` is the gap between letters nearest to it: right at the end of a word that's still the word,
+/// not the space after it.
+pub fn word_clicked(text: &str, at: usize) -> (usize, usize) {
+    let l = letters(text);
+    let at = at.min(l.len());
+    let after = at > 0 && is_word(l[at - 1]) && !l.get(at).is_some_and(|g| is_word(g));
+    word_at(text, if after { at - 1 } else { at })
+}
+
+/// Dragging on from a double click picks whole words: the end that stays and the end that moves, from the word first picked to the one at
+/// `at`.
+pub fn word_drag(text: &str, word: (usize, usize), at: usize) -> (usize, usize) {
+    if at < word.0 {
+        (word.1, word_at(text, at).0)
+    } else if at > word.1 {
+        (word.0, word_at(text, at - 1).1)
+    } else {
+        word
+    }
 }
 
 /// Which line a position is on, and its column on that line.
@@ -126,6 +149,8 @@ pub struct Spot {
     pub x: f64,
     pub y: f64,
     pub rot: f64,
+    /// The size of the letters there, for how tall the caret is.
+    pub size: f64,
 }
 
 /// Where the caret goes for a position.
@@ -137,21 +162,22 @@ pub fn spot(text: &str, layout: &TextLayout, at: usize) -> Spot {
     let gi = if on_path { at } else { at - line };
     let here = if on_path { layout.glyphs.get(gi) } else { layout.glyphs.get(gi).filter(|g| g.line == line) };
     if let Some(g) = here {
-        return Spot { x: g.x, y: g.y, rot: g.rot.unwrap_or(0.0) };
+        return Spot { x: g.x, y: g.y, rot: g.rot.unwrap_or(0.0), size: g.size };
     }
     if on_path {
         return match layout.glyphs.last() {
             Some(g) => {
                 let r = g.rot.unwrap_or(0.0);
-                Spot { x: g.x + g.w * cos(r), y: g.y + g.w * sin(r), rot: r }
+                Spot { x: g.x + g.w * cos(r), y: g.y + g.w * sin(r), rot: r, size: g.size }
             }
-            None => Spot { x: 0.0, y: 0.0, rot: 0.0 },
+            None => Spot { x: 0.0, y: 0.0, rot: 0.0, size: layout.ascent / 0.8 },
         };
     }
-    let _ = col;
+    // After the last letter of a line the caret is as tall as that letter.
+    let before = col.checked_sub(1).and_then(|_| layout.glyphs.get(gi.wrapping_sub(1))).filter(|g| g.line == line);
     match layout.lines.get(line) {
-        Some(l) => Spot { x: l.x + l.w, y: l.y, rot: 0.0 },
-        None => Spot { x: 0.0, y: 0.0, rot: 0.0 },
+        Some(l) => Spot { x: l.x + l.w, y: l.y, rot: 0.0, size: before.map_or(l.size, |g| g.size) },
+        None => Spot { x: 0.0, y: 0.0, rot: 0.0, size: layout.ascent / 0.8 },
     }
 }
 
@@ -169,9 +195,8 @@ pub fn index_at(text: &str, layout: &TextLayout, x: f64, y: f64) -> usize {
         }
         return best.1;
     }
-    let n_lines = layout.lines.len().max(1);
-    let lh = if layout.lines.len() > 1 { layout.lines[1].y - layout.lines[0].y } else { layout.ascent + layout.descent };
-    let line = (((y + layout.ascent) / lh.max(1e-6)).floor().max(0.0) as usize).min(n_lines - 1);
+    // The last line whose letters start above the point (lines can be of different heights).
+    let line = layout.lines.iter().rposition(|l| l.y - ascent_of(l.size) <= y).unwrap_or(0);
     let (start, count) = line_span(text, line);
     let mut col = count;
     for c in 0..count {
@@ -197,7 +222,7 @@ pub fn selection_boxes(text: &str, layout: &TextLayout, a: usize, b: usize) -> V
     if on_path {
         for i in a..b.min(layout.glyphs.len()) {
             let g = &layout.glyphs[i];
-            out.push((Rect { x: 0.0, y: -layout.ascent, w: g.w, h: layout.ascent + layout.descent }, g.rot.unwrap_or(0.0), (g.x, g.y)));
+            out.push((Rect { x: 0.0, y: -ascent_of(g.size), w: g.w, h: ascent_of(g.size) + descent_of(g.size) }, g.rot.unwrap_or(0.0), (g.x, g.y)));
         }
         return out;
     }
@@ -213,8 +238,8 @@ pub fn selection_boxes(text: &str, layout: &TextLayout, a: usize, b: usize) -> V
             if lo < hi || breaks {
                 let x0 = if lo < hi { x_of(lo) } else { ln.x + ln.w };
                 let x1 = if lo < hi { x_of(hi) } else { ln.x + ln.w };
-                let w = (x1 - x0) + if breaks { layout.ascent * 0.3 } else { 0.0 };
-                out.push((Rect { x: x0, y: ln.y - layout.ascent, w, h: layout.ascent + layout.descent }, 0.0, (0.0, 0.0)));
+                let w = (x1 - x0) + if breaks { ascent_of(ln.size) * 0.3 } else { 0.0 };
+                out.push((Rect { x: x0, y: ln.y - ascent_of(ln.size), w, h: ascent_of(ln.size) + descent_of(ln.size) }, 0.0, (0.0, 0.0)));
             }
         }
         if end >= l.len() {

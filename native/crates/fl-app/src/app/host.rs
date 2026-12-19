@@ -425,7 +425,8 @@ impl App {
             let model = dock.model.clone();
             crate::app::brushes::commands::register(&mut shell.commands, &shell.registry, &brushes, &store, Rc::new(move |id: &str| model.borrow_mut().show_panel(id)), &draw.cmds);
         }
-        dock.plug(Box::new(crate::app::tool_options::ToolOptionsPanel::new(tool_state.clone(), shell.prefs_win.choices.clone()).with_boards(boards.clone()).with_rig(rig_acts.clone()).with_view(overlays.opts.clone()).with_library(brushes.clone()).with_tiles(tile_hub.clone()).with_marks(draw.marks.clone())));
+        let edit_state = Rc::new(crate::app::edit::state::EditState::default());
+        dock.plug(Box::new(crate::app::tool_options::ToolOptionsPanel::new(tool_state.clone(), shell.prefs_win.choices.clone()).with_boards(boards.clone()).with_rig(rig_acts.clone()).with_view(overlays.opts.clone()).with_library(brushes.clone()).with_tiles(tile_hub.clone()).with_marks(draw.marks.clone()).with_numbers(edit_state.clone(), draw.cmds.clone())));
         dock.plug(Box::new(crate::app::tiles::panel::TilesetPanel::new(tile_hub.clone())));
         let pal_reqs: crate::app::palette::Reqs = Default::default();
         dock.plug(Box::new(crate::app::palette::PalettePanel::new(shell.prefs_win.choices.clone(), recent.clone(), wells.clone(), grad_wells.clone()).with_reqs(pal_reqs.clone())));
@@ -437,7 +438,6 @@ impl App {
         dock.plug(Box::new(crate::app::drawings::DrawingsPanel::new(timeline.clone(), hub.clone(), find_drawing.clone())));
         dock.register_drawings(&mut shell, find_drawing);
         // Align, Position and size, the Repeat set and Grow, shrink and feather: commands for the drawing tools, and their Properties sections.
-        let edit_state = Rc::new(crate::app::edit::state::EditState::default());
         crate::app::edit::commands::register(&mut shell.commands, &store, &draw.cmds, &dock.model, &edit_state, &shell.asks.clone(), &cc.egui_ctx);
         dock.plug(Box::new(crate::app::edit::panels::AlignPanel::new(store.clone(), draw.cmds.clone(), edit_state.clone())));
         dock.plug(Box::new(crate::app::edit::panels::PositionPanel::new(store.clone(), draw.cmds.clone(), edit_state.clone())));
@@ -749,6 +749,17 @@ impl App {
         let mut cx = crate::app::draw::Cx { store: &mut store, choices: &self.shell.prefs_win.choices, pen: &self.pen.settings, zoom, camera };
         self.draw.cancel(&mut cx);
         self.draw.set_pixel_selection(None, &mut cx);
+    }
+
+    /// Puts down pixels being moved, a transform or words being typed, as their own undo step.
+    fn land_loose(&mut self) {
+        {
+            let mut store = self.store.borrow_mut();
+            let (camera, zoom) = (crate::app::canvas::compose::through_camera(&self.canvas.settings, store.ui().playing), self.canvas.zoom());
+            let mut cx = crate::app::draw::Cx { store: &mut store, choices: &self.shell.prefs_win.choices, pen: &self.pen.settings, zoom, camera };
+            self.draw.land_loose(&mut cx);
+        }
+        self.shell.loose = self.draw.is_loose();
     }
 
     /// What the file side asked the window to do.
@@ -1480,7 +1491,17 @@ impl eframe::App for App {
         }
         // A question or sheet from the file side takes the keys, so Escape closes it and nothing else.
         self.shell.env.modal_up = self.files.dialog_up() || self.pass6.pen_check.is_open();
+        let loose = self.draw.is_loose();
+        self.shell.loose = loose;
+        // A press in the layers, the timeline or the artboards is about to change what the moved pixels are on.
+        if loose && pressed_on_structure(&ctx) {
+            self.land_loose();
+        }
         self.shell.begin(&ctx);
+        if self.shell.has_held() {
+            self.land_loose();
+            self.shell.run_held(&ctx);
+        }
         // Quill: any input wakes him, and less motion keeps him still.
         crate::app::mascot::stage::note_input(&ctx);
         crate::app::mascot::stage::set_still(&ctx, self.shell.prefs.reduce_motion);
@@ -1676,6 +1697,10 @@ impl eframe::App for App {
             if m.show(&ctx, &mut self.shell) {
                 self.sel_menu = Some(m);
             }
+        }
+        // What the text options changed on words being typed, and the font under the pointer in the open font list.
+        if self.draw.text_look_after_options(crate::app::controls::font_picker::is_open(&ctx)) {
+            ctx.request_repaint();
         }
         self.ways.show(&ctx, &mut self.shell);
         self.offset_card.show(&ctx, &mut self.shell, &self.edit_state);
@@ -2445,6 +2470,8 @@ impl App {
         if let Ok(s) = self.store.try_borrow() {
             st.gest_info = self.draw.gest_info(&s);
             st.xf_info = self.draw.xf_info(&s);
+            *self.edit_state.picked.borrow_mut() = self.draw.picked_box(&s);
+            *self.edit_state.who.borrow_mut() = self.edit_state.typing.take().then(|| self.draw.who_now(&s));
         }
         // A dash, arrow head or width chosen: the picked shapes get it on the next frame.
         for r in st.style_reqs.drain(..) {
@@ -2563,7 +2590,7 @@ impl App {
             // The typing of a frame, while text is being typed into (the Text tool reads the keys, as the pen's samples are read above).
             // Not while a font list is open: its search box has the keyboard, and what is typed there is not for the page.
             if self.draw.text.active() && !crate::app::controls::font_picker::is_open(ctx) {
-                let events = ctx.input(|i| i.events.clone());
+                let events = crate::app::draw::text::keys_for_the_page(ctx, ctx.input(|i| i.events.clone()));
                 self.draw.text_events(&events, ctx, &mut cx);
             }
             // What came since the last frame: the answers to a question, and the commands the shell queued.
@@ -2911,4 +2938,25 @@ fn drawings_among(dropped: &[PathBuf]) -> Vec<String> {
         .filter(|p| !crate::app::sound::Sound::is_sound_file(p) && !crate::app::imports::Imports::handles(p) && !crate::app::brush_import::handles(p))
         .map(|p| p.to_string_lossy().into_owned())
         .collect()
+}
+
+fn structure_key() -> egui::Id {
+    egui::Id::NULL.with("frameling structure panels")
+}
+
+/// Says that this panel changes layers, frames or artboards straight from a press (`pressed_on_structure`).
+pub fn structure_panel(ui: &egui::Ui) {
+    let (rect, pass) = (ui.max_rect().intersect(ui.clip_rect()), ui.ctx().cumulative_pass_nr());
+    ui.ctx().data_mut(|d| {
+        let all = d.get_temp_mut_or_default::<Vec<(egui::Rect, u64)>>(structure_key());
+        all.retain(|(_, p)| *p + 1 >= pass);
+        all.push((rect, pass));
+    });
+}
+
+/// Was the mouse pressed this frame on one of those panels, as they stood last frame?
+fn pressed_on_structure(ctx: &egui::Context) -> bool {
+    let Some(at) = ctx.input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()).flatten()) else { return false };
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data(|d| d.get_temp::<Vec<(egui::Rect, u64)>>(structure_key())).is_some_and(|all| all.iter().any(|(r, p)| *p + 1 >= pass && r.contains(at)))
 }
