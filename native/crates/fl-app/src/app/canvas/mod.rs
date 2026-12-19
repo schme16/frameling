@@ -399,10 +399,14 @@ impl CanvasView {
                 let key = (std::rc::Rc::as_ptr(sess) as usize as u64).wrapping_add(self.extra_key);
                 if self.moved_gen != Some(key) || self.erased_doc.is_none() {
                     let mut doc = store.doc().clone();
-                    for hide in std::iter::once(sess).chain(self.extras.iter().map(|(x, _)| x)).filter_map(|x| x.borrow().hide.clone()) {
+                    for (hide, words) in std::iter::once(sess).chain(self.extras.iter().map(|(x, _)| x)).filter_map(|x| x.borrow().hide.clone().map(|h| (h, x.borrow().words_out.clone()))) {
                         if let Some(d) = fl_format::packed::drawing_mut(&mut doc, hide.as_str()) {
                             d["width"] = serde_json::json!(0);
                             d["height"] = serde_json::json!(0);
+                            // Words being moved are in the tiles, where they are now.
+                            if let Some(serde_json::Value::Array(texts)) = d.get_mut("texts").filter(|_| !words.is_empty()) {
+                                texts.retain(|t| !t.get("id").and_then(serde_json::Value::as_str).is_some_and(|i| words.iter().any(|w| w == i)));
+                            }
                         }
                     }
                     self.erased_doc = Some(doc);
@@ -875,6 +879,8 @@ impl CanvasView {
         let erased = match &self.live {
             Some(Live::Erased { .. } | Live::Cells { .. }) => self.live_ver.max(1),
             Some(Live::Moved { serial, .. }) => moved_page_name(*serial),
+            // The page without the words being typed into has a name of its own, or the old picture stays up with the old words under the new.
+            Some(Live::TextOut { .. }) => (1 << 42) + (self.moved_gen.unwrap_or(0) & 0xffff_ffff),
             Some(Live::Dab(sess)) if sess.borrow().hide.is_some() => (1 << 41) + ((std::rc::Rc::as_ptr(sess) as usize as u64).wrapping_add(self.extra_key) & 0xffff_ffff),
             _ => 0,
         };
@@ -1440,5 +1446,29 @@ mod tile_copy_tests {
             assert!(places.iter().any(|(o, _, _)| *o == want), "a copy at {want:?}");
         }
         assert!(!places.iter().any(|(o, _, _)| *o == (0.0, 0.0)), "the middle is the tile itself");
+    }
+}
+
+#[cfg(test)]
+mod text_out_tests {
+    use super::*;
+
+    // Words on a pixel layer being typed into are left off the page: that page has a name of its own, so it is drawn again. Without one the
+    // old picture stayed up, with the old words under the new ones.
+    #[test]
+    fn words_being_typed_into_make_the_page_draw_again_without_them() {
+        let doc = serde_json::json!({"id": "d", "width": 10, "height": 10, "layers": [], "drawings": {"d1": {"id": "d1", "kind": "pixel", "width": 0, "height": 0, "texts": [{"id": "t1", "text": "Hi"}, {"id": "t2", "text": "Yo"}]}}});
+        let store = Store::new(doc);
+        let mut view = CanvasView::new();
+        let plain = view.draw_key(&store, (10, 10), 1.0);
+        let out = |t: &str| Some(Live::TextOut { drawing_id: "d1".into(), text_id: t.into() });
+        view.set_live(out("t1"), 1, &store, None);
+        let without = view.draw_key(&store, (10, 10), 1.0);
+        assert!(without != plain, "the page without the words is another picture");
+        assert_eq!(view.erased_doc.as_ref().unwrap()["drawings"]["d1"]["texts"].as_array().unwrap().len(), 1);
+        view.set_live(out("t2"), 2, &store, None);
+        assert!(view.draw_key(&store, (10, 10), 1.0) != without, "and so is the page without other words");
+        view.set_live(None, 3, &store, None);
+        assert!(view.draw_key(&store, (10, 10), 1.0) == plain, "done typing, the whole page is back");
     }
 }

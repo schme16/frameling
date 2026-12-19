@@ -421,6 +421,10 @@ impl Prefs {
 /// Where the files live: `FRAMELING_CONFIG_DIR` if set (the screenshot harness uses it), else the platform's config folder.
 pub fn config_dir() -> Option<PathBuf> {
     std::env::var_os("FRAMELING_CONFIG_DIR").map(PathBuf::from).or_else(|| {
+        // Tests never read or write the settings of whoever runs them: without a folder of their own they have none.
+        if cfg!(test) {
+            return None;
+        }
         if cfg!(target_os = "windows") {
             std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("frameling"))
         } else if cfg!(target_os = "macos") {

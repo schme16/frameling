@@ -2537,39 +2537,19 @@
   "hasChecked": true
  },
  {
-  "id": "layers.draw.pixel",
-  "label": "Draw pixels (Pixels)",
-  "category": "Layers",
-  "description": "The same as pressing Pixels on the tool rail. Your next stroke is pixels: it goes on a pixel layer next to this one, made for you if there is not one yet. You stay where you are until you draw.",
-  "help": "draw-anywhere",
-  "keywords": [
-   "draw anywhere",
-   "switch",
-   "toggle",
-   "pair",
-   "sibling",
-   "other half",
-   "pixels",
-   "vectors",
-   "drawing mode",
-   "layer kind",
-   "pixel"
-  ],
-  "hasEnabled": false,
-  "hasReason": false,
-  "hasChecked": true
- },
- {
   "id": "layers.go.pixel",
   "label": "Go to a pixel layer",
   "category": "Layers",
-  "description": "Picks the top pixel layer, which is where the Shade, Dither and Spray tools work, or offers to make one.",
+  "description": "Picks this layer's pixel half, else the top pixel layer, which is where the Shade, Dither and Spray tools work, or offers to make one.",
   "help": "drawing-mode",
   "keywords": [
    "layer",
    "pick",
    "tools missing",
    "tools gone",
+   "draw pixels",
+   "switch",
+   "toggle",
    "drawing mode",
    "layer kind",
    "pixels",
@@ -2579,41 +2559,21 @@
   "hasEnabled": false,
   "hasReason": false,
   "hasChecked": false
- },
- {
-  "id": "layers.draw.vector",
-  "label": "Draw vectors (Vectors)",
-  "category": "Layers",
-  "description": "The same as pressing Vectors on the tool rail. Your next stroke is vectors: it goes on a vector layer next to this one, made for you if there is not one yet. You stay where you are until you draw.",
-  "help": "draw-anywhere",
-  "keywords": [
-   "draw anywhere",
-   "switch",
-   "toggle",
-   "pair",
-   "sibling",
-   "other half",
-   "pixels",
-   "vectors",
-   "drawing mode",
-   "layer kind",
-   "vector"
-  ],
-  "hasEnabled": false,
-  "hasReason": false,
-  "hasChecked": true
  },
  {
   "id": "layers.go.vector",
   "label": "Go to a vector layer",
   "category": "Layers",
-  "description": "Picks the top vector layer, which is where the Text, Gradient and curve tools work, or offers to make one.",
+  "description": "Picks this layer's vector half, else the top vector layer, which is where the Edit points and Shape builder tools work, or offers to make one.",
   "help": "drawing-mode",
   "keywords": [
    "layer",
    "pick",
    "tools missing",
    "tools gone",
+   "draw vectors",
+   "switch",
+   "toggle",
    "drawing mode",
    "layer kind",
    "pixels",
@@ -2625,22 +2585,22 @@
   "hasChecked": false
  },
  {
-  "id": "layers.draw.swap",
-  "label": "Swap Pixels and Vectors",
+  "id": "layers.go.other",
+  "label": "Go to the other kind of layer (pixels or vectors)",
   "category": "Layers",
   "keys": [
    "Mod+Alt+X"
   ],
-  "description": "Flips the switch on the tool rail to the other side: if your next stroke is vectors it becomes pixels, and the other way round. You stay where you are until you draw.",
-  "help": "draw-anywhere",
+  "description": "From a vector layer to pixels, or from a pixel layer to vectors: the other half of this layer if it has one, else the top layer of that kind. The tools change with the layer. With no layer of that kind, offers to make one.",
+  "help": "drawing-mode",
   "keywords": [
-   "draw anywhere",
+   "swap",
    "switch",
    "toggle",
    "flip",
    "pixels",
    "vectors",
-   "other kind",
+   "other half",
    "drawing mode"
   ],
   "hasEnabled": false,

@@ -606,7 +606,7 @@ impl LayersPanel {
             self.swipe_start = Some((Col::Eye, hidden_n > 0, l.id.clone()));
         }
         let names_right = bx - pitch * 0.0 - 16.0;
-        // The two chips, Pixels then Vectors, like the switch on the tool rail.
+        // The two chips, Pixels then Vectors.
         let halves = if l.kind == "pixel" { [l, other] } else { [other, l] };
         let chip_w = 26.0;
         let chips_w = chip_w * 2.0 + 4.0;

@@ -25,7 +25,7 @@ ENTRIES = [
     C("properties", [("wait", 1.0), ("key", "ctrl+shift+p"), ("wait", 1.5)], run=["view.properties"], crop="full"),
     P("panels", run=["view.allPanels"]),
     P("tool-strip", crop="left"),
-    P("drawing-mode", doc="hero-sprites", run=["layers.go.vector"], crop="left"),
+    P("drawing-mode", doc="hero-sprites", run=["tools.brush", "layers.addHalf", "view.panel.layers"], crop="below-menu"),
     P("menus", run=[], crop="top"),
     P("status-bar", crop=[0, 740, 1280, 60]),
     P("document-name", crop="top"),

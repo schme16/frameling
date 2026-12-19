@@ -2,6 +2,7 @@
 //!
 //! - `fonts`: the fonts Frameling ships and the ones on this computer, and which family list a font name means.
 //! - `interface_fonts`: a system font for each script the interface's own text needs (Japanese, Arabic and so on), found through fontique.
+//! - `preview`: a font's name written in the font itself, for the font list.
 //! - `shape`: a run of text in a font becomes glyphs with places and a width (parley, harfrust and fontique underneath).
 //! - `style`, `layout`, `on_path`: where every letter goes: lines, alignment, spacing, text on a curve.
 //! - `anim`: the text animators (Fade, Slide, Grow, Spin, Typewriter, Wave).
@@ -23,6 +24,7 @@ pub mod outline;
 pub mod pixel;
 pub mod pixel_font;
 pub mod pixel_outline;
+pub mod preview;
 pub mod shape;
 pub mod sprites;
 pub mod style;

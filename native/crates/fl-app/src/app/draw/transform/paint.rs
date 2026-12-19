@@ -18,7 +18,7 @@ fn with_alpha(c: Color32, a: f32) -> Color32 {
 impl Draw {
     /// The box, its handles and the pivot, over the page. Nothing when nothing is selected.
     pub fn xf_paint(&self, painter: &egui::Painter, to_win: &dyn Fn((f64, f64)) -> Pos2, zoom: f64, store: &Store, ink: Color32) {
-        let Some(f) = self.xf_current_frame(store) else { return };
+        let Some(f) = self.xf_shown_frame(store) else { return };
         let q: Vec<Pos2> = corners(&f).iter().map(|p| to_win(*p)).collect();
         // Several shapes each get a thin box of their own, so you can see what is in.
         let picked: Vec<serde_json::Value> = match self.xf_picked() {
@@ -62,6 +62,15 @@ impl Draw {
             painter.circle_stroke(pv, 5.0, Stroke::new(1.5, ink));
             painter.circle_filled(pv, 1.6, ink);
         }
+    }
+
+    /// The box where the shapes are on screen: while they are dragged with Select, it goes with them.
+    pub(in crate::app::draw) fn xf_shown_frame(&self, store: &Store) -> Option<super::maths::Frame> {
+        let f = self.xf_current_frame(store)?;
+        Some(match self.select_dragged() {
+            Some(m) if self.xf.session().is_none() => super::maths::Frame { m, ..f },
+            _ => f,
+        })
     }
 
     fn xf_selection_is_pixel(&self, store: &Store) -> bool {

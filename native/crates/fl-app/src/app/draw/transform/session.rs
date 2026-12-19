@@ -222,6 +222,11 @@ impl Draw {
         }
         let kind = li.and_then(|i| s(&list(store.doc(), "layers")[i], "kind").map(String::from));
         let Some(kind) = kind.filter(|k| k == "vector" || k == "pixel") else { return Some(PICK_LAYER.into()) };
+        if kind == "pixel" {
+            if let Some(why) = self.words_in_the_way(store) {
+                return Some(why.into());
+            }
+        }
         if self.xf_selection_box(store).is_none() {
             return Some(if kind == "pixel" { PICK_PIXELS.into() } else { PICK_SHAPE_SELECT.into() });
         }

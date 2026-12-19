@@ -3,6 +3,7 @@
 //! and held to the slider maths of today's (`fl_doc::tool_options`). Plain words, big targets, theme colours only.
 
 pub mod colour_field;
+pub mod font_picker;
 pub mod inline;
 pub use colour_field::{colour_field, ColourField};
 

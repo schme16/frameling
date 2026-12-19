@@ -267,7 +267,8 @@ impl Draw {
                 return x >= 0 && y >= 0 && x < m.columns && y < m.rows && m.cells.get((y * m.columns + x) as usize).is_some_and(|c| cell_key(*c) != 0);
             }
             let c = doc_to_pixel(e.x, e.y, jv::f_or(l, "pixelSize", 1.0).max(1.0));
-            block_seen(&block_of(Some(d), blobs, false).0, c.x, c.y)
+            // Words kept on a pixel layer are there to be picked as much as its pixels are.
+            block_seen(&block_of(Some(d), blobs, false).0, c.x, c.y) || fl_text::pixel::kept_text_at(d, c.x, c.y).is_some()
         };
         let looked = look(doc, ui.frame, &self.kinds, e.x, e.y, HIT_TOL / cx.zoom, self.sel.prefs.locked, &seen_at);
         if looked.skipped_locked && cx.choices.remembered_choice(LOCKED_CHOICE).is_none() {
@@ -303,6 +304,8 @@ impl Draw {
                 set_selection(cx.store, Vec::new());
                 cx.store.set_ui(UiPatch { active_layer_id: Some(Some(layer_id)), tool: Some("select".into()), ..Default::default() });
                 self.live_changed = true;
+                // This is the same click handed on, not a second one.
+                self.forget_select_click();
                 let t = Tool::Select(Way::Box);
                 self.down(t, e, cx);
                 self.up(e, cx);

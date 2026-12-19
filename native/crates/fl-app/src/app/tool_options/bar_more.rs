@@ -124,16 +124,16 @@ impl ToolOptionsPanel {
                 }
             }
             PxTextFont | PxTextSize | PxTextBold | PxTextSpacing | PxTextLineGap | PxTextAlign => {
-                use crate::app::draw::pixel_text::{font_choices, font_index, set_style, style};
-                use fl_text::pixel::{PixelAlign, MAX_LINE_GAP, MAX_SCALE, MAX_SIZE, MAX_SPACING, MIN_LINE_GAP, MIN_SCALE, MIN_SIZE};
+                use crate::app::controls::font_picker::font_picker;
+                use crate::app::draw::pixel_text::{font_choices, font_entry, set_style, style};
+                use fl_text::pixel::{PixelAlign, PixelFont, MAX_LINE_GAP, MAX_SCALE, MAX_SIZE, MAX_SPACING, MIN_LINE_GAP, MIN_SCALE, MIN_SIZE};
                 let t = style();
                 match item {
                     PxTextFont => {
-                        let fonts = font_choices(&t.font);
-                        let names: Vec<&str> = fonts.iter().map(|(_, n)| n.as_str()).collect();
-                        if let Some(i) = pick_list(ui, "bar-pxt-font", 200.0, &names, font_index(&fonts, &t.font)) {
-                            let f = fonts[i].0.clone();
-                            set_style(|s| s.font = f);
+                        let (r, _) = ui.allocate_exact_size(vec2(220.0, ROW_H), Sense::hover());
+                        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r).layout(egui::Layout::left_to_right(egui::Align::Center)));
+                        if let Some(f) = font_picker(&mut child, s, "bar-pxt-font", 220.0, &font_entry(&t.font), || font_choices(&t.font)) {
+                            set_style(|s| s.font = PixelFont::of(&f));
                         }
                     }
                     PxTextSize if !t.font.is_builtin() => {

@@ -1179,7 +1179,6 @@ fn anywhere_run() -> Run {
         run.draw.tool_layers.insert(t.into(), l.into_iter().map(String::from).collect());
     }
     anywhere::forget_told();
-    anywhere::with_intent(|i| i.clear());
     run.store.set_ui(fl_doc::store::UiPatch { active_layer_id: Some(Some("A".into())), ..Default::default() });
     run
 }
@@ -1190,20 +1189,25 @@ fn layer_kinds(run: &Run) -> Vec<String> {
 
 #[test]
 fn a_stroke_for_the_other_kind_makes_the_other_half_and_goes_on_it() {
-    use fl_doc::tl::anywhere::Side;
     let mut run = anywhere_run();
-    // Pressing Pixels says what the next stroke is; nothing moves yet.
-    anywhere::with_intent(|i| i.set(Some(Side::Pixel), Some("A")));
-    assert_eq!(layer_kinds(&run).len(), 2);
-    press(&mut run, "brush", 10.0);
+    press(&mut run, "shade", 10.0);
     assert_eq!(layer_kinds(&run), ["Ink:vector", "Ink (pixels):pixel", "Locked:vector"]);
     let made = fl_doc::jv::s_or_empty(&list(run.store.doc(), "layers")[1], "id").to_string();
     assert_eq!(run.store.ui().active_layer_id.as_deref(), Some(made.as_str()), "you are on it");
     // The first time a stroke makes a layer, it says so, and what Undo will do.
     assert_eq!(run.says.len(), 1);
     assert!(run.says[0].contains("Ink (pixels)") && run.says[0].contains("Its squares are 1 wide"), "{:?}", run.says);
-    // The side you pressed was for that one stroke, so it is spent.
-    anywhere::with_intent(|i| assert!(i.for_layer(Some("A")).is_none(), "the intent is spent"));
+}
+
+#[test]
+fn a_tool_for_both_kinds_follows_the_layer() {
+    let mut run = anywhere_run();
+    press(&mut run, "brush", 10.0);
+    assert_eq!(layer_kinds(&run).len(), 2, "shapes on the vector layer");
+    press(&mut run, "shade", 10.0);
+    let pixels = run.store.ui().active_layer_id.clone();
+    press(&mut run, "brush", 20.0);
+    assert_eq!(run.store.ui().active_layer_id, pixels, "pixels on the pixel half, and you stay there");
 }
 
 #[test]
@@ -1222,28 +1226,24 @@ fn a_tool_that_works_on_what_is_there_never_makes_a_layer() {
     let mut run = anywhere_run();
     press(&mut run, "eraser", 10.0);
     press(&mut run, "brush", 10.0);
-    assert_eq!(layer_kinds(&run).len(), 2, "no side was pressed, the brush draws vectors on a vector layer");
+    assert_eq!(layer_kinds(&run).len(), 2, "the brush draws vectors on a vector layer");
 }
 
 #[test]
 fn a_locked_layer_refuses_and_changes_nothing() {
-    use fl_doc::tl::anywhere::Side;
     let mut run = anywhere_run();
     run.store.set_ui(fl_doc::store::UiPatch { active_layer_id: Some(Some("L".into())), ..Default::default() });
-    anywhere::with_intent(|i| i.set(Some(Side::Pixel), Some("L")));
     let before = run.store.doc().clone();
-    press(&mut run, "brush", 10.0);
+    press(&mut run, "shade", 10.0);
     assert_eq!(*run.store.doc(), before);
     assert_eq!(run.hints, ["This layer is locked. Unlock it in the timeline to draw on it."]);
 }
 
 #[test]
 fn someone_who_said_dont_make_layers_for_me_is_given_the_reason_and_no_layer() {
-    use fl_doc::tl::anywhere::Side;
     let mut run = anywhere_run();
     run.choices.set_choice("toggle.makeLayer", Some("tell"));
-    anywhere::with_intent(|i| i.set(Some(Side::Pixel), Some("A")));
-    press(&mut run, "brush", 10.0);
+    press(&mut run, "shade", 10.0);
     assert_eq!(layer_kinds(&run).len(), 2);
     assert!(run.hints[0].starts_with("There is no pixel layer next to \"Ink\" yet."), "{:?}", run.hints);
 }
@@ -2469,4 +2469,41 @@ fn the_transform_tool_boxes_a_turned_plain_shape_along_its_axes_too() {
     let (cx, draw) = run.cx(1.0);
     let r = draw.xf_info(cx.store).readout.expect("a box");
     assert!((r.turn - 30.0).abs() < 0.01 && (r.w - 80.0).abs() < 0.01 && (r.h - 40.0).abs() < 0.01, "{r:?}");
+}
+
+#[test]
+fn the_transform_box_goes_with_what_is_dragged_and_handles_never_take_a_double_click_on_text() {
+    use crate::app::draw::transform::maths::corners;
+    let doc = scenes()[0]["doc"].clone();
+    let mut run = Run::new(&doc);
+    run.store.set_ui_with(|ui| {
+        ui.tool = "text".into();
+        ui.zoom = 1.0;
+    });
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.down(Tool::Text, &text_pointer(60.0, 60.0, 0.0), &mut cx);
+    }
+    typed(&mut run, &[egui::Event::Text("abc".into()), key(egui::Key::Escape, egui::Modifiers::NONE)]);
+    run.store.set_ui_with(|ui| ui.tool = "select".into());
+    let way = Tool::Select(super::select::Way::Box);
+    let (mut cx, draw) = run.cx(1.0);
+    draw.down(way, &text_pointer(75.0, 90.0, 5000.0), &mut cx);
+    draw.up(&text_pointer(75.0, 90.0, 5010.0), &mut cx);
+    let before = corners(&draw.xf_shown_frame(cx.store).expect("a box round the text"));
+    draw.down(way, &text_pointer(75.0, 90.0, 9000.0), &mut cx);
+    draw.move_to(&text_pointer(95.0, 120.0, 9010.0), &mut cx);
+    draw.move_to(&text_pointer(115.0, 150.0, 9020.0), &mut cx);
+    let during = corners(&draw.xf_shown_frame(cx.store).unwrap());
+    assert!((during[0].0 - before[0].0).abs() > 20.0 && (during[0].1 - before[0].1).abs() > 20.0, "the box goes with the drag: {before:?} {during:?}");
+    draw.up(&text_pointer(115.0, 150.0, 9030.0), &mut cx);
+    let after = corners(&draw.xf_shown_frame(cx.store).unwrap());
+    assert!((0..4).all(|i| (after[i].0 - during[i].0).abs() < 0.01 && (after[i].1 - during[i].1).abs() < 0.01), "and stays there when it lands: {during:?} {after:?}");
+    // A double click right on the corner handle, over the words, still opens them.
+    let (x, y) = (after[0].0 + 2.0, after[0].1 + 2.0);
+    draw.down(way, &text_pointer(x, y, 20000.0), &mut cx);
+    draw.up(&text_pointer(x, y, 20010.0), &mut cx);
+    draw.down(way, &text_pointer(x, y, 20150.0), &mut cx);
+    draw.up(&text_pointer(x, y, 20160.0), &mut cx);
+    assert!(draw.text.active() && cx.store.ui().tool == "text");
 }

@@ -239,6 +239,7 @@ struct Perf {
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, args: Args) -> App {
+        fl_text::fonts::find_system_fonts_soon();
         let registry = Registry::new(Owners::new());
         let canvas = CanvasView::new();
         canvas.register(&registry);
@@ -262,7 +263,9 @@ impl App {
         shell.add_native_features();
         hand_over(&registry, &mut shell, &store);
         let mut draw = crate::app::draw::Draw::new();
-        draw.tool_layers = registry.all_tools().iter().map(|t| (t.id.clone(), t.layers.clone())).collect();
+        // From the shell's registry: it holds the tools already, where `registry` may not yet. Empty, no stroke would find its other half.
+        draw.tool_layers = shell.registry.all_tools().iter().map(|t| (t.id.clone(), t.layers.clone())).collect();
+        debug_assert!(draw.tool_layers.contains_key("shade"), "the tools are registered before the canvas asks which layers they draw on");
         // The tile workspace: its state is shared by the tools, the panel, the options and the commands.
         let tile_hub = crate::app::tiles::TileHub::default();
         draw.tile.tiles = tile_hub.tiles.clone();
@@ -1642,7 +1645,8 @@ impl eframe::App for App {
         if self.open_swap.take() {
             self.swap.start(&self.store.borrow(), &self.shell.prefs_win.choices);
         }
-        self.swap.show(&ctx, &self.store, &self.shell.prefs_win.choices, &self.shell.asks);
+        let (pal, look) = (self.shell.palette().clone(), self.shell.look());
+        self.swap.show(&ctx, &self.store, &self.shell.prefs_win.choices, &self.shell.asks, &pal, look);
         for id in self.hub.take_layer_windows() {
             self.layer_win.open(&id, &self.store.borrow());
         }
@@ -2557,7 +2561,8 @@ impl App {
             let _p = crate::app::prof::span("draw.apply");
             self.draw.apply(&outs, &mut cx);
             // The typing of a frame, while text is being typed into (the Text tool reads the keys, as the pen's samples are read above).
-            if self.draw.text.active() {
+            // Not while a font list is open: its search box has the keyboard, and what is typed there is not for the page.
+            if self.draw.text.active() && !crate::app::controls::font_picker::is_open(ctx) {
                 let events = ctx.input(|i| i.events.clone());
                 self.draw.text_events(&events, ctx, &mut cx);
             }

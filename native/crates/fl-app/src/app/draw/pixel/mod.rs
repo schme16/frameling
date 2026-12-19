@@ -20,6 +20,7 @@ pub mod shapes;
 pub mod slices;
 pub mod slices_panel;
 pub mod stroke;
+pub mod words;
 
 #[cfg(test)]
 mod tests;
@@ -127,6 +128,8 @@ pub struct Pixel {
     last_end: Option<LastEnd>,
     /// The pixel selection: painting stays inside it (`selection()` is what painting sees, with lifted pixels where they are now).
     pub sel: Option<Mask>,
+    /// Selections made by clicking words, which take the words and not the pixels under them (`words.rs`).
+    letters: Vec<words::Letters>,
     pub(in crate::app::draw) float: Option<select::Floating>,
     pub(in crate::app::draw) sg: Option<select::Gesture>,
     pub(in crate::app::draw) hist: select::History,

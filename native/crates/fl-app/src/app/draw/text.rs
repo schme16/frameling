@@ -140,9 +140,7 @@ impl Draw {
     /// you clicked. True when it did (the click is then not a Select click).
     pub(super) fn select_double_text(&mut self, e: &ToolPointer, cx: &mut Cx) -> bool {
         let tol = 4.0 / cx.zoom.max(1e-6);
-        let dbl = self.text.select_click.is_some_and(|(x, y, t)| e.time - t < 400.0 && (x - e.x).hypot(y - e.y) < tol);
-        self.text.select_click = Some((e.x, e.y, e.time));
-        if !dbl || self.text.active() {
+        if !self.select_clicked_twice(e, cx.zoom) || self.text.active() {
             return false;
         }
         // Only the shape on top counts: a double click on a shape that sits over text is not for the text.
@@ -161,6 +159,17 @@ impl Draw {
         self.text.last_click = None;
         self.live_changed = true;
         true
+    }
+
+    /// Is this press of Select the second of a double click? Either way it is remembered as the last one.
+    pub(super) fn select_clicked_twice(&mut self, e: &ToolPointer, zoom: f64) -> bool {
+        let last = self.text.select_click.replace((e.x, e.y, e.time));
+        last.is_some_and(|(x, y, t)| e.time - t < 400.0 && (x - e.x).hypot(y - e.y) < 4.0 / zoom.max(1e-6))
+    }
+
+    /// The next press of Select is a first click, whatever came before it.
+    pub(super) fn forget_select_click(&mut self) {
+        self.text.select_click = None;
     }
 
     /// Types into the text with this id on the canvas: the Text tool takes over with the caret at the end of the words.
@@ -564,6 +573,10 @@ pub fn focus_and_ime(ctx: &egui::Context, rect: egui::Rect, to_win: &dyn Fn((f64
         if ctx.memory(|m| m.has_focus(id)) {
             ctx.memory_mut(|m| m.surrender_focus(id));
         }
+        return;
+    }
+    // A font list's search box has the keyboard while it is open; the typing takes it back when the list closes.
+    if crate::app::controls::font_picker::is_open(ctx) {
         return;
     }
     egui::Area::new(id.with("area")).fixed_pos(rect.min).order(egui::Order::Background).interactable(false).show(ctx, |ui| {

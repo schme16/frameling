@@ -22,7 +22,7 @@ ENTRIES = [
     P("timeline-clips-markers", doc=W, run=["timeline.addMarker"], ws="animate", crop="timeline"),
     C("clip-play", [("wait", 3.0)], doc=W, run=["view.panel.clip-play", "timeline.clipBackAndForth", "timeline.play"], ws="animate", crop="right"),
     P("reference-layers", doc=W, run=["layers.toggleReference"], ws="animate"),
-    C("draw-anywhere", stroke_clip(), doc="hero-sprites", run=["tools.brush", "layers.draw.vector"], ws="animate"),
+    C("draw-anywhere", stroke_clip(), doc="hero-sprites", run=["tools.brush", "layers.addHalf"], ws="animate"),
     P("animation-add", doc=W, run=["animation.add"], ws="animate"),
     C("artboards", [("wait", 3.0)], doc="blank-vector", run=["view.panel.artboards", "artboards.new", "artboards.fitAll"], ws="animate"),
     P("artboards-shots", run=["view.panel.artboards", "artboards.new"], ws="animate"),

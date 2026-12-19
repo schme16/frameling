@@ -1087,3 +1087,94 @@ fn a_click_on_a_tile_goes_to_its_tile_map_and_the_tile_select() {
     assert_eq!(run.store.ui().tool, "tile-select");
     assert_eq!(picked(&run), 0, "the pixels let go");
 }
+
+/// A small pixel layer with a red line painted under the words "Hi" at 10, 10.
+fn words_run() -> Run {
+    let mut run = Run::new(&blank_pixel_doc());
+    run.store.set_ui_with(|ui| ui.color = "#ff0000".into());
+    run.stroke("pencil", &[at(10.5, 12.5, 0.0), at(20.5, 12.5, 8.0), at(20.5, 12.5, 12.0)], false);
+    let mut doc = run.store.doc().clone();
+    let k = fl_text::pixel::KeptText { id: "t1".into(), text: "Hi".into(), x: 10, y: 10, color: "#0000ff".into(), style: fl_text::pixel::DEFAULT_PIXEL_TEXT };
+    for (_, d) in doc["drawings"].as_object_mut().unwrap() {
+        d["texts"] = json!([k.to_json()]);
+    }
+    let blobs = run.store.blobs.clone();
+    run = Run::new(&doc);
+    run.store.blobs = blobs;
+    run
+}
+
+fn the_drawing(run: &Run) -> &Value {
+    run.store.doc()["drawings"].as_object().unwrap().values().next().expect("a drawing")
+}
+
+fn words_of(run: &Run) -> Vec<(String, i64, i64)> {
+    fl_text::pixel::kept_texts(the_drawing(run)).into_iter().map(|k| (k.text, k.x, k.y)).collect()
+}
+
+fn paint_of(run: &Run) -> Vec<u8> {
+    fill::place_on_grid(&block_placed(the_drawing(run), &run.store.blobs), 40, 40)
+}
+
+#[test]
+fn words_on_a_pixel_layer_are_picked_by_a_click_and_dragged_without_the_paint_under_them() {
+    let mut run = words_run();
+    let paint = paint_of(&run);
+    assert!(paint.chunks(4).any(|p| p[3] != 0), "there is paint under the words");
+    run.stroke("pixel-select", &[at(11.5, 11.5, 0.0), at(11.5, 11.5, 8.0)], false);
+    assert!(run.draw.px.has_selection(), "a click on words picks them");
+    assert_eq!(words_of(&run), vec![("Hi".to_string(), 10, 10)]);
+    run.stroke("pixel-select", &[at(11.5, 11.5, 2000.0), at(16.5, 14.5, 2008.0), at(16.5, 14.5, 2012.0)], false);
+    {
+        let mut cx = Cx { store: &mut run.store, choices: &run.choices, pen: &run.pen, zoom: 1.0, camera: false };
+        run.draw.drop_floating(&mut cx);
+    }
+    run.settle();
+    assert_eq!(words_of(&run), vec![("Hi".to_string(), 15, 13)], "they moved, and are still words");
+    assert_eq!(paint_of(&run), paint, "the paint under them stayed");
+    assert_eq!(run.store.undo_label(), Some("Move text"));
+    run.store.undo();
+    run.settle();
+    assert_eq!(words_of(&run), vec![("Hi".to_string(), 10, 10)]);
+}
+
+#[test]
+fn a_lasso_round_words_picks_them_and_delete_copy_and_paste_take_them_as_words() {
+    use crate::app::draw::clip::ToolCmd;
+    let mut run = words_run();
+    let cmd = |run: &mut Run, c: ToolCmd| {
+        let mut cx = Cx { store: &mut run.store, choices: &run.choices, pen: &run.pen, zoom: 1.0, camera: false };
+        assert!(run.draw.pixel_cmd(&c, &mut cx));
+    };
+    let round = [at(5.5, 5.5, 0.0), at(35.5, 5.5, 8.0), at(35.5, 30.5, 16.0), at(5.5, 30.5, 24.0), at(5.5, 6.5, 32.0)];
+    run.stroke("pixel-select-lasso", &round, false);
+    cmd(&mut run, ToolCmd::Copy);
+    cmd(&mut run, ToolCmd::Delete);
+    run.settle();
+    assert!(words_of(&run).is_empty(), "Delete takes the words");
+    assert!(paint_of(&run).iter().all(|b| *b == 0), "and the paint the lasso went round");
+    cmd(&mut run, ToolCmd::Paste);
+    cmd(&mut run, ToolCmd::SelectNone);
+    run.settle();
+    assert_eq!(words_of(&run), vec![("Hi".to_string(), 10, 10)], "pasted as words");
+    // Only part way round: the words stay where they are, and the app says why.
+    run.hints.clear();
+    run.stroke("pixel-select", &[at(2.5, 2.5, 50.0), at(11.5, 30.5, 58.0), at(11.5, 30.5, 62.0)], false);
+    assert!(run.hints.iter().any(|h| h.starts_with("Words are picked whole")), "{:?}", run.hints);
+}
+
+#[test]
+fn a_double_click_on_words_with_select_opens_them_in_the_text_tool_and_a_single_click_does_not() {
+    let mut run = words_run();
+    run.stroke("pixel-select", &[at(11.5, 11.5, 5000.0), at(11.5, 11.5, 5010.0)], false);
+    assert!(!run.draw.text.active() && run.store.ui().tool == "pixel-select", "one click picks them");
+    run.stroke("pixel-select", &[at(11.5, 11.5, 5200.0), at(11.5, 11.5, 5210.0)], false);
+    assert_eq!(run.store.ui().tool, "text", "the Text tool takes over");
+    assert!(run.draw.text.pixel.as_ref().is_some_and(|s| s.text == "Hi" && s.editing.is_some()), "with the words open");
+    assert!(!run.draw.px.has_selection() && !run.draw.text.dragging());
+    // Two slow clicks are two clicks.
+    let mut run = words_run();
+    run.stroke("pixel-select", &[at(11.5, 11.5, 5000.0), at(11.5, 11.5, 5010.0)], false);
+    run.stroke("pixel-select", &[at(11.5, 11.5, 6000.0), at(11.5, 11.5, 6010.0)], false);
+    assert!(!run.draw.text.active());
+}

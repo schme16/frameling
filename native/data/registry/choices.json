@@ -710,8 +710,8 @@
  },
  {
   "id": "toggle.makeLayer",
-  "title": "Drawing pixels or vectors with no layer of that kind",
-  "question": "You pressed Pixels or Vectors, or picked a tool that draws one of them, and there is no layer of that kind yet. Make one for you?",
+  "title": "Going to a kind of layer you don't have yet",
+  "question": "There is no layer of that kind yet. Make one for you?",
   "category": "Layers",
   "help": "drawing-mode",
   "default": "make",
@@ -721,7 +721,7 @@
     "value": "make",
     "label": "Make one",
     "did": "Made the layer you asked for.",
-    "detail": "When you draw, a new layer of that kind goes right next to the one you are on and shows as one row with it. Undo takes the layer and the stroke back together."
+    "detail": "A new layer of that kind, picked and ready to draw on. A tool that only draws the other kind, like Shade on a vector layer, gets one too, right next to yours."
    },
    {
     "value": "tell",
@@ -742,8 +742,8 @@
    {
     "value": "hide",
     "label": "Hide them",
-    "did": "Tools that do not work on this layer are hidden. The line at the top of the rail says what is off.",
-    "detail": "A shorter rail. The line at the top says which layer you are on and how many tools are off."
+    "did": "Tools that do not work on this layer are hidden. Each group says how many are off.",
+    "detail": "A shorter rail. Each group says beside its name how many are off."
    },
    {
     "value": "grey",

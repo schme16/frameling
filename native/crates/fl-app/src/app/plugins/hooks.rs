@@ -265,7 +265,7 @@ pub fn known_font(name: &str) -> Option<String> {
     if want.is_empty() {
         return None;
     }
-    fl_text::fonts::SHIPPED_FONTS.iter().find(|f| f.name.to_lowercase() == want).map(|f| f.name.to_string()).or_else(|| fl_text::fonts::system_fonts().into_iter().find(|f| f.to_lowercase() == want))
+    fl_text::fonts::SHIPPED_FONTS.iter().find(|f| f.name.to_lowercase() == want).map(|f| f.name.to_string()).or_else(|| fl_text::fonts::system_fonts().iter().find(|f| f.to_lowercase() == want).cloned())
 }
 
 /// Adds one of a plugin's shapes to the drawing, or draws one again, as one step in Undo. The new shape is picked, so it can be moved or changed

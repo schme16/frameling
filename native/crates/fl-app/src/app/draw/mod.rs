@@ -784,11 +784,13 @@ impl Draw {
             Tool::PixelSelect(mode) => return self.psel_down(mode, e, cx),
             Tool::Select(way) => {
                 self.sync_select_prefs(cx.choices);
-                // A press on a Transform handle is the Transform code's (the options of the selection tool).
-                if self.select_xf_down(e, cx) {
+                // A double click on text types into it, before the handles the first click put round it can take the press: on small
+                // words they cover most of it.
+                if way == select::Way::Box && self.select_double_text(e, cx) {
                     return;
                 }
-                if way == select::Way::Box && self.select_double_text(e, cx) {
+                // A press on a Transform handle is the Transform code's (the options of the selection tool).
+                if self.select_xf_down(e, cx) {
                     return;
                 }
                 self.select_down(way, e, cx);

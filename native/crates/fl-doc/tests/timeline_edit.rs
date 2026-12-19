@@ -13,7 +13,7 @@ use fl_doc::tl::record_ops::{RecordRoom, RecordSet, SavedUi, Take};
 use fl_doc::doc::set_uid_source;
 use fl_doc::settle::add_app_settlers;
 use fl_doc::store::{Store, UiPatch};
-use fl_doc::tl::anywhere::{self, DrawIntent, Pressed, Side};
+use fl_doc::tl::anywhere::{self, Pressed, Side};
 use fl_doc::tl::convert::{KeyConverter, Raster};
 use fl_doc::tl::edit::{Clash, Repeat};
 use fl_doc::tl::effects_edit::{Drop, Node};
@@ -229,8 +229,6 @@ struct Keep {
     clip: Option<FrameClip>,
     solo: SoloMemory,
     choices: HashMap<String, String>,
-    /// What the next stroke is (the side of the Pixels | Vectors switch you pressed on a layer).
-    intent: DrawIntent,
     /// The Marks pen: its colour and thickness carry from one op to the next.
     pen: fl_doc::marks::MarksPen,
     /// Detail, Keep and Face as last set, and the recording just made.
@@ -442,19 +440,19 @@ fn run_op(store: &mut Store, keep: &mut Keep, op: &str, a: &Args) -> Value {
             Value::Null
         }
         "addHalfNow" => {
-            anywhere::add_half_now(&mut ops, &mut keep.intent, 8.0);
+            anywhere::add_half_now(&mut ops, 8.0);
             Value::Null
         }
         "beginStroke" => {
             let make = keep.choice("toggle.makeLayer", "make");
-            match anywhere::begin_stroke(&mut ops, &mut keep.intent, a.st(0), &a.strings(1), &make, 8.0) {
+            match anywhere::begin_stroke(&mut ops, a.st(0), &a.strings(1), &make, 8.0) {
                 anywhere::Began::Refused(why) => json!({ "refused": why }),
                 _ => json!({}),
             }
         }
-        "pressSide" | "goToSide" => {
+        "goToSide" => {
             let side = if a.st(0) == "pixel" { Side::Pixel } else { Side::Vector };
-            let p = if op == "pressSide" { anywhere::press_side(&mut ops, &mut keep.intent, side, None) } else { anywhere::go_to_side(&mut ops, side, None) };
+            let p = anywhere::go_to_side(&mut ops, side);
             // No layer of that kind: asked whether to make one, and the answer is the remembered one, or the usual (make).
             if let Pressed::AskToMake(side) = p {
                 if keep.choice("toggle.makeLayer", "make") == "make" {
@@ -822,7 +820,7 @@ fn run_script(name: &str, file: &Value) {
     // Starting the view off is not a change to the file.
     s.set_ui(UiPatch { dirty: Some(false), ..Default::default() });
     let choices: HashMap<String, String> = file["choices"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect()).unwrap_or_default();
-    let mut keep = Keep { picked: Vec::new(), clip: None, solo: SoloMemory::default(), choices, intent: DrawIntent::default(), pen: Default::default(), rec: RecordSet { detail: 0.5, keep: RecKeep::Keys, face: false }, take: None };
+    let mut keep = Keep { picked: Vec::new(), clip: None, solo: SoloMemory::default(), choices, pen: Default::default(), rec: RecordSet { detail: 0.5, keep: RecKeep::Keys, face: false }, take: None };
     for (i, step) in file["steps"].as_array().unwrap().iter().enumerate() {
         let at = format!("{name}, step {i} ({})", {
             let mut t = step.clone();
@@ -890,6 +888,11 @@ fn every_script_matches_today() {
             continue;
         }
         let file = read(p);
+        // Today's app had a Pixels | Vectors switch on the tool rail. It is gone here: the tools follow the layer (the tests in
+        // `fl-app` `draw/tests.rs` and `timeline/edit/anywhere.rs` hold what does its work now).
+        if file["steps"].as_array().unwrap().iter().any(|s| s["op"] == "pressSide") {
+            continue;
+        }
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_script(&name, &file)));
         if let Err(e) = r {
             let msg = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();

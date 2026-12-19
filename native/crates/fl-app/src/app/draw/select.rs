@@ -872,6 +872,11 @@ impl Draw {
         Some(Live::Moved { drawing_id: g.drawing_id.clone(), serial: g.serial, hide: g.hide.clone()?, page: g.page.clone(), moved: Rc::new(moved), bounds, shift: None })
     }
 
+    /// How far a drag of the selection has taken it, before it lands: the drawing still has the shapes where they were.
+    pub(in crate::app::draw) fn select_dragged(&self) -> Option<fl_geom::matrix::Matrix> {
+        self.sel.g.as_ref().filter(|g| g.moved && g.mode != Mode::Marquee)?.m
+    }
+
     pub(super) fn select_up(&mut self, e: &ToolPointer, cx: &mut Cx) {
         let zoom = cx.zoom;
         let Some(mut s_) = self.sel.g.take() else { return };

@@ -10,7 +10,7 @@ Each font is one row:
 
 - Its name, and a red note when it is **not on this computer**.
 - How many texts use it, and which boards and layers they are on, so you know what you are about to change.
-- A **Swap to** list of the fonts you can use here, and a sample of your words in the font you pick.
+- A list of every font you can use here, each name written in the font itself. Type in the search box at the top to find one quickly.
 
 At the top, **Only the missing fonts** leaves the fonts you have alone. **Every font** lets any row change. Below the list, **Or use one font for all of these** gives every row the same one.
 

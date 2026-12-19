@@ -4,6 +4,7 @@
 
 use super::{fmt, GAP};
 use crate::app::ask::ToastOpts;
+use crate::app::controls::font_picker::{font_entries, font_picker, Entry};
 use crate::app::controls::{self, slider, Skin, SliderSpec};
 use crate::app::dock::panel::PanelCx;
 use crate::app::draw::text::{defaults, set_defaults};
@@ -81,29 +82,20 @@ pub(super) fn align_index(a: &str) -> usize {
 impl super::ToolOptionsPanel {
     /// The Text tool's options on a pixel layer (`PixelTextOptions.tsx`): the font, the size in whole pixels, bold, spacing and line up.
     pub(super) fn pixel_text(&mut self, ui: &mut Ui, sk: Skin) {
-        use crate::app::draw::pixel_text::{font_choices, font_index, set_style, style};
-        use fl_text::pixel::{PixelAlign, MAX_LINE_GAP, MAX_SCALE, MAX_SIZE, MAX_SPACING, MIN_LINE_GAP, MIN_SCALE, MIN_SIZE};
+        use crate::app::draw::pixel_text::{font_choices, font_entry, set_style, style};
+        use fl_text::pixel::{PixelAlign, PixelFont, MAX_LINE_GAP, MAX_SCALE, MAX_SIZE, MAX_SPACING, MIN_LINE_GAP, MIN_SCALE, MIN_SIZE};
         let t = style();
         controls::tip(ui, sk, "Click on the picture and type. Press Esc when you're done.");
         ui.add_space(GAP);
-        let fonts = font_choices(&t.font);
-        let names: Vec<&str> = fonts.iter().map(|(_, n)| n.as_str()).collect();
-        let at = font_index(&fonts, &t.font);
-        controls::head(ui, sk, "Font", None);
-        ui.add_space(4.0);
-        let mut pick = None;
-        egui::ComboBox::from_id_salt("pxt-font").width(ui.available_width()).selected_text(names.get(at).copied().unwrap_or("")).show_ui(ui, |ui| {
-            for (i, n) in names.iter().enumerate() {
-                if ui.selectable_label(i == at, *n).clicked() {
-                    pick = Some(i);
-                }
+        if !controls::is_hidden(&"pxt-font") {
+            controls::head(ui, sk, "Font", None);
+            ui.add_space(4.0);
+            let w = ui.available_width();
+            if let Some(f) = font_picker(ui, sk, "pxt-font", w, &font_entry(&t.font), || font_choices(&t.font)) {
+                set_style(|s| s.font = PixelFont::of(&f));
             }
-        });
-        if let Some(i) = pick {
-            let f = fonts[i].0.clone();
-            set_style(|s| s.font = f);
+            ui.add_space(GAP);
         }
-        ui.add_space(GAP);
         if t.font.is_builtin() {
             let shown = if t.scale == 1 { "Normal".to_string() } else { format!("{} times bigger", t.scale) };
             if let Some(v) = slider(ui, sk, "pxt-size", "Size", t.scale as f64, &SliderSpec::new(MIN_SCALE as f64, MAX_SCALE as f64).step(1.0), &shown, true).value {
@@ -172,17 +164,8 @@ impl super::ToolOptionsPanel {
         if !controls::is_hidden(&"text-font") {
             controls::head(ui, sk, "Font", None);
             ui.add_space(4.0);
-            let (shipped, system) = fl_text::fonts::replacement_fonts(std::slice::from_ref(&font));
-            let here = fl_text::fonts::font_is_here(&font);
-            let mut pick: Option<String> = None;
-            egui::ComboBox::from_id_salt("text-font").width(ui.available_width()).selected_text(if here { font.clone() } else { format!("{font} (not on this computer)") }).show_ui(ui, |ui| {
-                for f in shipped.iter().chain(system.iter()) {
-                    if ui.selectable_label(f.eq_ignore_ascii_case(&font), f).clicked() {
-                        pick = Some(f.clone());
-                    }
-                }
-            });
-            if let Some(f) = pick {
+            let w = ui.available_width();
+            if let Some(f) = font_picker(ui, sk, "text-font", w, &Entry::font(&font), || font_entries(&font)) {
                 apply::font(cx, f);
             }
         }

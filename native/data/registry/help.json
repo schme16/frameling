@@ -1032,12 +1032,15 @@
  },
  {
   "id": "drawing-mode",
-  "title": "Pixels or Vectors",
-  "summary": "The switch at the top of the tool strip says what your next stroke is, pixels or vectors, and flips when you pick a tool that needs the other kind.",
+  "title": "Tools follow the layer",
+  "summary": "The same Brush paints pixels on a pixel layer and makes shapes on a vector layer. Change layer and your tools change with it.",
   "section": "Basics",
   "keywords": [
    "layer kind",
    "drawing mode",
+   "pixels or vectors",
+   "switch",
+   "toggle",
    "pixel layer",
    "vector layer",
    "tools missing",
@@ -4068,8 +4071,8 @@
  },
  {
   "id": "draw-anywhere",
-  "title": "Draw pixels or vectors anywhere",
-  "summary": "Press Pixels or Vectors, then draw. If the layer you are on is the other kind, the stroke lands on a layer of the right kind next to it, and the two show as one row.",
+  "title": "Pixels and vectors in one drawing",
+  "summary": "Give a layer its other half and you have smooth lines and pixels side by side, shown as one row, with the same frames.",
   "section": "Drawing",
   "keywords": [
    "pixels on a vector layer",
@@ -6643,7 +6646,12 @@
    "typography",
    "outline",
    "convert to shapes",
-   "create outlines"
+   "create outlines",
+   "find a font",
+   "search fonts",
+   "installed fonts",
+   "font list",
+   "font preview"
   ],
   "media": "text.png"
  },

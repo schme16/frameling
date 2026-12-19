@@ -8,6 +8,7 @@
 use super::pixel::edit::PixelEdit;
 use super::edit::EditOpts;
 use super::{Cx, Draw, Then};
+use crate::app::controls::font_picker::{font_entries, Entry, Face};
 use fl_doc::colour::parse_hex;
 use fl_doc::jv::{f_or, list, s};
 use fl_doc::store::UiPatch;
@@ -76,26 +77,21 @@ pub fn bigger(by: i64) {
     set_style(|s| s.bigger(by));
 }
 
-/// The fonts pixel text offers, with the words the picker shows: the two built-in pixel fonts, then the fonts Frameling ships and the ones on
-/// this computer. A font in use that this computer lacks is listed too, so the picker can show it.
-pub fn font_choices(current: &fl_text::pixel::PixelFont) -> Vec<(fl_text::pixel::PixelFont, String)> {
-    use fl_text::pixel::PixelFont;
-    let mut out = vec![(PixelFont::Classic, "Classic (pixel font)".to_string()), (PixelFont::Tiny, "Tiny (pixel font)".to_string())];
-    let (shipped, system) = fl_text::fonts::replacement_fonts(&[]);
-    for f in shipped.into_iter().chain(system) {
-        out.push((PixelFont::Outline(f.clone()), f));
+/// A pixel text font as a row of the font list.
+pub fn font_entry(f: &fl_text::pixel::PixelFont) -> Entry {
+    if f.is_builtin() {
+        Entry { key: f.id().into(), label: f.name().into(), note: "", face: Face::Pixel(f.clone()), top: true }
+    } else {
+        Entry::font(f.name())
     }
-    if !out.iter().any(|(f, _)| f.id().eq_ignore_ascii_case(current.id())) {
-        let name = current.name().to_string();
-        let shown = if fl_text::fonts::font_is_here(&name) { name.clone() } else { format!("{name} (not on this computer)") };
-        out.push((current.clone(), shown));
-    }
-    out
 }
 
-/// Where a font sits in `font_choices`.
-pub fn font_index(choices: &[(fl_text::pixel::PixelFont, String)], f: &fl_text::pixel::PixelFont) -> usize {
-    choices.iter().position(|(c, _)| c.id().eq_ignore_ascii_case(f.id())).unwrap_or(0)
+/// The fonts pixel text offers: the two built-in pixel fonts, then the fonts Frameling ships and every one on this computer. A font in use
+/// that this computer lacks is listed too, so the list can show it.
+pub fn font_choices(current: &fl_text::pixel::PixelFont) -> Vec<Entry> {
+    use fl_text::pixel::PixelFont;
+    let own = [PixelFont::Classic, PixelFont::Tiny].map(|f| Entry { note: "pixel font", ..font_entry(&f) });
+    own.into_iter().chain(font_entries(if current.is_builtin() { "" } else { current.name() })).collect()
 }
 
 /// The colour the words are drawn in: a kept text's own, until colour A is changed while it is typed into.
@@ -235,6 +231,29 @@ impl Draw {
         self.text.pdrag = Some(i);
         self.text.pixel = Some(Session { layer_id: layer_id.to_string(), frame, at: (k.x, k.y), text: k.text, start: i, end: i, preedit: String::new(), moved: std::time::Instant::now(), editing: Some((k.id, drawing_id)), colour: Some(k.color), colour_a: cx.store.ui().color.clone() });
         self.live_changed = true;
+        true
+    }
+
+    /// A double click on kept words with the Select tool types into them: the Text tool takes over, with the caret where you clicked. True
+    /// when it did (the click is then not a Select click).
+    pub(super) fn select_double_pixel_text(&mut self, layer: &Value, e: &ToolPointer, cx: &mut Cx) -> bool {
+        if !self.select_clicked_twice(e, cx.zoom) || self.text.active() {
+            return false;
+        }
+        // Words still being moved land first, so they are where they look to be.
+        if self.px.is_floating() {
+            self.drop_floating(cx);
+        }
+        let cell = doc_to_pixel(e.x, e.y, f_or(layer, "pixelSize", 1.0).max(1.0));
+        if !self.pixel_text_open(s(layer, "id").unwrap_or(""), cell.x, cell.y, cx) {
+            return false;
+        }
+        self.forget_select_click();
+        self.text.pdrag = None;
+        self.px.sg = None;
+        // The outline round the letters as they were would be wrong as soon as you type.
+        self.set_pixel_selection(None, cx);
+        cx.store.set_ui(UiPatch { tool: Some("text".into()), ..Default::default() });
         true
     }
 

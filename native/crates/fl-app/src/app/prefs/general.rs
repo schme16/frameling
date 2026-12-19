@@ -252,7 +252,7 @@ pub fn rows() -> Vec<GRow> {
         GRow {
             key: "newPixelSize",
             label: "New pixel layer size",
-            hint: "How wide each square is on a pixel layer you make from the Pixels and Vectors switch, when no other pixel layer is there to copy. Bigger squares, chunkier art.",
+            hint: "How wide each square is on a pixel layer Frameling makes for you, when no other pixel layer is there to copy. Bigger squares, chunkier art.",
             ctl: Seg(["1", "2", "4", "8", "16", "32"].iter().map(|s| Opt::new(s, s)).collect(), |p| format!("{}", p.new_pixel_size), |p, v| p.new_pixel_size = v.parse().unwrap_or(NEW_PIXEL_DEFAULT)),
             later: None,
             when: None,

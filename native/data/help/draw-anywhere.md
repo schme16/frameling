@@ -1,16 +1,12 @@
-You never have to hop to the right layer first. Press **Pixels** or **Vectors** at the top of the tool strip, then just draw. If the layer you are on is the other kind, your stroke lands on a layer of the right kind right next to it.
+Smooth lines and pixels can live side by side in one drawing. A layer can have another half of the other kind: the same frames, shown as one row, so "Ink" and "Ink (pixels)" stay together.
 
-## What happens
+## Add the other half
 
-You are on a vector layer called "Ink" and press **Pixels**. Nothing moves yet. The switch just lights Pixels.
+Run **Add the other half (pixels or vectors) beside this layer** from the **Layers and artboards** menu. You are moved to the new half, and your tools draw that kind.
 
-Draw. Frameling makes a pixel layer called "Ink (pixels)" beside it, and the stroke lands there. The first time, a note names the layer it made. After that it just happens.
+Press **Ctrl+Alt+X** to hop between the two halves.
 
-Your next stroke goes straight on. Press **Vectors** to go back to the vector half and draw smooth lines again.
-
-Press **Ctrl+Alt+X** to swap the switch from the keyboard.
-
-Tools that only work on one kind do the same. Pick Shade on a vector layer and your next stroke goes on a pixel layer beside it.
+A tool that only draws the other kind adds it for you. Pick **Shade** while you are on a vector layer called "Ink", draw, and the stroke lands on "Ink (pixels)" beside it. The first time, a note names the layer it made. After that it just happens.
 
 ## One row, two halves
 
@@ -43,4 +39,4 @@ One **Undo** takes back the stroke and the layer it made, together. The document
 - Tile layers, the camera and a bones layer cannot have a pair.
 - Files from before this open exactly as they were.
 
-See also [Pixels or Vectors](help:drawing-mode) and [Layers](help:timeline-layers).
+See also [Tools follow the layer](help:drawing-mode) and [Layers](help:timeline-layers).

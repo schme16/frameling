@@ -13,6 +13,7 @@ use crate::app::dock::panel::PanelCx;
 use crate::app::draw::bucket::Gap;
 use crate::app::draw::commands::{merge_layer, set_draw_mode};
 use crate::app::draw::select::SCOPE_CHOICE;
+use crate::app::controls::font_picker::{self, font_entries, font_picker, Entry};
 use crate::app::draw::text::defaults;
 use crate::app::draw::text_ops as ops;
 use crate::app::shell::theme::font;
@@ -176,11 +177,15 @@ pub fn has_extra(tool: &str, pixel: bool, has_options: bool) -> bool {
     has_options && !matches!(tool, "eyedropper" | "notes" | "zoom" | "hand" | "camera" | "fill") && !(pixel && matches!(tool, "polygon" | "star" | "pen"))
 }
 
+/// The tools that only paint pixels. On a vector layer their stroke goes on its pixel half (`fl_doc::tl::anywhere`), made if it is missing.
+const PAINTS_PIXELS: [&str; 8] = ["soft-brush", "airbrush", "highlighter", "charcoal", "shade", "dither", "spray", "pixel-brush"];
+
 /// The line the bar shows after the options when there is room: how the tool is used. Empty when there is nothing to say.
 pub fn hint(tool: &str, pixel: bool) -> &'static str {
-    let needs_pixels = "This tool paints on a pixel layer. Pick one in the timeline.";
+    let needs_pixels = "This tool works on a pixel layer. Pick one in the timeline.";
     match tool {
-        "soft-brush" | "airbrush" | "highlighter" | "soft-eraser" | "smudge" | "charcoal" | "clone-stamp" | "blur-brush" | "sharpen-brush" | "slice" | "shade" | "dither" | "spray" | "pixel-brush" if !pixel => needs_pixels,
+        t if !pixel && PAINTS_PIXELS.contains(&t) => "Draw, and your stroke goes on a pixel layer beside this one.",
+        "soft-eraser" | "smudge" | "clone-stamp" | "blur-brush" | "sharpen-brush" | "slice" if !pixel => needs_pixels,
         "polygon" | "star" | "pen" if pixel => "Drawn in pixels with Colour A. Hold Shift to keep it even.",
         "select" | "select-lasso" | "select-polygon" => "Click a shape, or drag round several. Hold Shift to add more.",
         "select-magnetic" => "Trace roughly round a shape and the line clings to its edge.",
@@ -336,7 +341,9 @@ impl ToolOptionsPanel {
     fn bar_more_popup(&mut self, resp: &egui::Response, cx: &mut PanelCx<'_>, sk: Skin, m: &MoreCx) {
         let max_h = (resp.ctx.content_rect().height() - 160.0).clamp(200.0, 640.0);
         let id = egui::Id::new("bar-more-pop");
-        let popup = egui::Popup::from_toggle_button_response(resp).id(id).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).align(egui::RectAlign::BOTTOM_END).width(360.0);
+        // A font list opened from here hangs outside this dropdown, so a click in it is not a click away.
+        let close = if font_picker::is_open(&resp.ctx) { egui::PopupCloseBehavior::IgnoreClicks } else { egui::PopupCloseBehavior::CloseOnClickOutside };
+        let popup = egui::Popup::from_toggle_button_response(resp).id(id).close_behavior(close).align(egui::RectAlign::BOTTOM_END).width(360.0);
         let hide = super::bar_hide::hidden_for(m.items);
         popup.show(|ui| {
             ui.set_width(360.0);
@@ -596,18 +603,9 @@ impl ToolOptionsPanel {
         match item {
             Item::TextFont => {
                 let font_name = one.as_ref().and_then(|t| jstr(t, "font")).unwrap_or(&d.font).to_string();
-                let (shipped, system) = fl_text::fonts::replacement_fonts(std::slice::from_ref(&font_name));
                 let (r, _) = ui.allocate_exact_size(vec2(190.0, ROW_H), Sense::hover());
                 let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r).layout(egui::Layout::left_to_right(egui::Align::Center)));
-                let mut pick: Option<String> = None;
-                egui::ComboBox::from_id_salt("bar-text-font").width(170.0).selected_text(font_name.clone()).show_ui(&mut child, |ui| {
-                    for f in shipped.iter().chain(system.iter()) {
-                        if ui.selectable_label(f.eq_ignore_ascii_case(&font_name), f).clicked() {
-                            pick = Some(f.clone());
-                        }
-                    }
-                });
-                if let Some(f) = pick {
+                if let Some(f) = font_picker(&mut child, s, "bar-text-font", 190.0, &Entry::font(&font_name), || font_entries(&font_name)) {
                     apply::font(cx, f);
                 }
             }
