@@ -6,12 +6,15 @@
 // If FRAMELING_INGEST_KEY is in the environment it also builds the beta copy, the same program with that key compiled in so it can send
 // reports, as frameling-beta next to it, with a settings folder of its own (no launcher: start it by hand). --no-beta skips that. The ordinary copy is
 // always built without the key (and without the updater), and is checked for the key before it is installed. --no-build installs the
-// last build. The program is put in with a rename, so a copy that is running keeps running.
+// last build.
+//
+// Each build counts the version in native/Cargo.toml up by one patch number (both copies share it), to commit with your work. A build
+// that fails puts it back; --no-build leaves it alone. The program is put in with a rename, so a copy that is running keeps running.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { betaNativeEnv, betaSkipReason, carries, desktopEntry, ingestKey, nativePaths, ordinaryNativeEnv } from './install-plan-native.mjs';
+import { betaNativeEnv, betaSkipReason, bumpPatch, carries, desktopEntry, ingestKey, nativePaths, ordinaryNativeEnv } from './install-plan-native.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dir = process.env.FRAMELING_NATIVE_INSTALL_DIR ?? '/mnt/109313D2109313D2/applications/frameling';
@@ -43,6 +46,14 @@ const key = ingestKey(process.env);
 const skipReason = !wantBeta ? 'No beta copy: --no-beta was given.' : betaSkipReason(process.env);
 mkdirSync(dir, { recursive: true });
 
+const versionFiles = ['native/Cargo.toml', 'native/Cargo.lock'].map((f) => path.join(root, f));
+const before = versionFiles.map((f) => readFileSync(f));
+if (!skipBuild) {
+  const { text, version } = bumpPatch(before[0].toString());
+  writeFileSync(versionFiles[0], text);
+  console.log(`Building Frameling ${version}`);
+}
+
 // The beta copy goes first, so the build left in native/target is the ordinary one.
 let betaInstalled = false;
 if (!skipReason && !skipBuild) {
@@ -56,7 +67,15 @@ if (!skipReason && !skipBuild) {
   }
 }
 
-if (!skipBuild) build(ordinaryNativeEnv(process.env));
+if (!skipBuild) {
+  try {
+    build(ordinaryNativeEnv(process.env));
+  } catch (err) {
+    // Nothing went out with the new number, so it is put back. (A beta copy already installed keeps it.)
+    if (!betaInstalled) versionFiles.forEach((f, i) => writeFileSync(f, before[i]));
+    throw err;
+  }
+}
 if (!existsSync(built)) {
   console.error(`No program at ${built}.`);
   process.exit(1);

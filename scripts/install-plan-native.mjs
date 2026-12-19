@@ -26,6 +26,17 @@ export function betaNativeEnv(env) {
   return out;
 }
 
+/** native/Cargo.toml's text with the version one patch number up (0.5.0 to 0.5.1), and the new version. */
+export function bumpPatch(toml) {
+  let version = null;
+  const text = toml.replace(/^version = "(\d+)\.(\d+)\.(\d+)[^"]*"/m, (_, a, b, c) => {
+    version = `${a}.${b}.${Number(c) + 1}`;
+    return `version = "${version}"`;
+  });
+  if (!version) throw new Error('native/Cargo.toml has no version I can read');
+  return { text, version };
+}
+
 /** Where the two copies, their icons and their launchers go. The beta copy keeps its settings apart, so it never mixes with the other. */
 export function nativePaths(dir, home = os.homedir(), dataHome = process.env.XDG_DATA_HOME || path.join(home, '.local/share')) {
   const apps = path.join(dataHome, 'applications');

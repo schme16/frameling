@@ -83,7 +83,7 @@ cargo test -p fl-app audit -- --nocapture   # the help audit, with the long-topi
 ### Install on this Linux machine
 
 ```bash
-npm run install-local                 # build the release and install it
+npm run install-local                 # count the version up by one, build the release and install it
 npm run install-local -- --no-build   # install the last build without rebuilding
 ```
 
