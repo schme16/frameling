@@ -91,6 +91,9 @@ pub struct App {
     rig_acts: Rc<crate::app::rig::actions::Acts>,
     /// The artboards (`boards/`): the panel, the Artboard tool, the pasteboard and the `artboards.*` commands.
     boards: Rc<crate::app::boards::Boards>,
+    /// The font maker (`font/`): the letters as they are now, for the panel and the lines on the canvas; and its export window.
+    font: Rc<crate::app::font::FontMaker>,
+    font_export: crate::app::font::export::FontExport,
     /// The quests: the guide card, the ring, the badge card and the panel.
     quests: crate::app::quests::runtime::Quests,
     /// The clip flow (`flow/`): the panel and Try it.
@@ -417,6 +420,11 @@ impl App {
             let model = dock.model.clone();
             crate::app::timeline::edit::symbols::register(&mut shell.commands, &store, &timeline, &hub, Rc::new(move |id: &str| model.borrow_mut().show_panel(id)));
         }
+        let font = crate::app::font::FontMaker::new(store.clone(), boards.clone(), true);
+        crate::app::font::register(&mut shell, &font);
+        let font_export = crate::app::font::export::FontExport::new(font.clone());
+        font_export.register(&mut shell);
+        dock.plug(Box::new(crate::app::font::panel::FontPanel::new(font.clone())));
         dock.plug(Box::new(crate::app::draw::pixel::slices_panel::SlicesPanel::new(boards.clone(), tool_state.clone(), draw.slice.picked.clone())));
         dock.plug(Box::new(crate::app::draw::text_panel::TextPanel::new(crate::app::tool_options::ToolOptionsPanel::for_text_panel(tool_state.clone(), shell.prefs_win.choices.clone()), draw.cmds.clone())));
         let brushes = crate::app::brushes::Library::new(store.clone(), tool_state.clone(), shell.asks.clone(), cc.egui_ctx.clone(), shell.prefs_win.choices.clone());
@@ -533,7 +541,7 @@ impl App {
             lines.push("done".into());
             let _ = std::fs::write(path, lines.join("\n"));
         }
-        let mut app = App { colour_wheel, colour_ring: Vec::new(), colour_pins: crate::app::wheel::colours::load(), sel_menu: None, slots_ui: Default::default(), still_timeline: Default::default(), onboarding: Default::default(), pending_name: None, meet: meet.clone(), scripted: Vec::new(), store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, layer_win: crate::app::effects::layer_window::LayerWindow::new(hub.clone()), hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, brush_import, swap: Default::default(), open_swap, recent, start_pair, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs.clone()), edit_state, sound, lipsync, release, sharing, plugins, quests, stream, perf_set, gpu, copy_gpu_report, door, door_on, delayed_runs: Vec::new(), frames_seen: 0, grad_wells: grad_wells.clone(), last_pick: String::new(), last_tool: String::new(), repeat_tool: Default::default(), recolour, timers, tablet, snap_options, rotate_card: crate::app::edit::rotate_card::RotateCard::new(draw_cmds_for_dialogs.clone()), last_remembered: None, brushes, more, tone_card: crate::app::edit::tone_card::ToneCard::new(draw_cmds_for_dialogs.clone()), tiles: tile_hub, tile_sync: false, tile_loads: 0, feed: crate::app::cmd_feed::CmdFeed::new(args.cmd_file.clone()), pass6, status_bar: Default::default(), ways, pen_script: crate::app::pen_script::PenScript::from_env(), offset_card: crate::app::edit::offset_card::OffsetCard::new(store_for_cards.clone(), draw_cmds_for_dialogs.clone()), note_pins: Default::default(), stroke_line_card: crate::app::edit::stroke_line_card::StrokeLineCard::new(store_for_cards, draw_cmds_for_dialogs), convert, tip_editor: crate::app::brushes::tip_editor::TipEditor::new(brushes_for_editor), mark_pins: Default::default(), note_card: Default::default(), wheel, size_link: Default::default() };
+        let mut app = App { colour_wheel, colour_ring: Vec::new(), colour_pins: crate::app::wheel::colours::load(), sel_menu: None, slots_ui: Default::default(), still_timeline: Default::default(), onboarding: Default::default(), pending_name: None, meet: meet.clone(), scripted: Vec::new(), store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, layer_win: crate::app::effects::layer_window::LayerWindow::new(hub.clone()), hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, font, font_export, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, brush_import, swap: Default::default(), open_swap, recent, start_pair, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs.clone()), edit_state, sound, lipsync, release, sharing, plugins, quests, stream, perf_set, gpu, copy_gpu_report, door, door_on, delayed_runs: Vec::new(), frames_seen: 0, grad_wells: grad_wells.clone(), last_pick: String::new(), last_tool: String::new(), repeat_tool: Default::default(), recolour, timers, tablet, snap_options, rotate_card: crate::app::edit::rotate_card::RotateCard::new(draw_cmds_for_dialogs.clone()), last_remembered: None, brushes, more, tone_card: crate::app::edit::tone_card::ToneCard::new(draw_cmds_for_dialogs.clone()), tiles: tile_hub, tile_sync: false, tile_loads: 0, feed: crate::app::cmd_feed::CmdFeed::new(args.cmd_file.clone()), pass6, status_bar: Default::default(), ways, pen_script: crate::app::pen_script::PenScript::from_env(), offset_card: crate::app::edit::offset_card::OffsetCard::new(store_for_cards.clone(), draw_cmds_for_dialogs.clone()), note_pins: Default::default(), stroke_line_card: crate::app::edit::stroke_line_card::StrokeLineCard::new(store_for_cards, draw_cmds_for_dialogs), convert, tip_editor: crate::app::brushes::tip_editor::TipEditor::new(brushes_for_editor), mark_pins: Default::default(), note_card: Default::default(), wheel, size_link: Default::default() };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -1657,6 +1665,7 @@ impl eframe::App for App {
         let acts = self.files.show(&ctx, &mut self.shell);
         self.do_acts(acts);
         self.export.show(&ctx, &mut self.shell);
+        self.font_export.show(&ctx, &mut self.shell);
         let acts = self.imports.show(&ctx, &mut self.shell, &mut self.files);
         self.do_acts(acts);
         self.brush_import.show(&ctx, &mut self.shell);
@@ -2397,6 +2406,7 @@ impl App {
             self.boards.vp.set((r.width() as f64, r.height() as f64));
         }
         self.boards.sync();
+        self.font.frame(self.shell.registry.get_command("font.new").is_some(), ctx);
         crate::app::boards::underlay::set_frames(self.boards.view.borrow().frames());
         self.flow.tick(self.canvas.came_round());
         for m in std::mem::take(&mut self.flow.tried.borrow_mut().says) {
@@ -2800,6 +2810,9 @@ impl App {
             crate::app::draw::marks::paint(&painter, rect, &|d| canvas.art_to_window(d, rect), canvas.zoom(), inks, &mut self.draw, &store, &tool);
             crate::app::draw::text::focus_and_ime(ctx, rect, &|d| canvas.art_to_window(d, rect), &self.draw, &store);
             self.repeat_tool.paint(&painter, &|d| canvas.art_to_window(d, rect), canvas.zoom(), self.shell.palette(), &store, &crate::app::draw::kinds::kinds());
+            if self.shell.registry.get_command("font.new").is_some() {
+                crate::app::font::guides::paint(&self.font, &painter, &|d| canvas.art_to_window(d, rect), self.shell.palette(), self.shell.look(), &store);
+            }
             crate::app::boards::overlay::paint(&self.boards, &painter, &|d| canvas.art_to_window(d, rect), canvas.zoom(), self.shell.palette(), self.shell.look(), &store);
             self.rig.paint(&painter, &|d| canvas.art_to_window(d, rect), canvas.zoom(), self.shell.palette(), &store, &self.shell.prefs_win.choices);
             if let Ok(ns) = self.more.notes.try_borrow() {

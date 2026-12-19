@@ -129,6 +129,9 @@ pub fn register(table: &mut CommandTable, store: &Sto, hub: &Rc<Hub>, pen: &Shar
 
 // ---------------------------------------------------------------- the words box
 
+/// How far round the words their dashed ring sits.
+const RING: f32 = 3.0;
+
 /// What the words box said this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Typed {
@@ -160,19 +163,21 @@ pub fn typing_box(ctx: &egui::Context, to: paint::To, zoom: f64, pen: &Shared, f
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         out = Some(Typed::Drop);
     }
-    egui::Area::new(id).order(egui::Order::Foreground).fixed_pos(at).show(ctx, |ui| {
+    egui::Area::new(id).order(egui::Order::Foreground).fixed_pos(at - egui::vec2(RING, RING)).show(ctx, |ui| {
+        // The box reaches out to its ring, so a highlight can start a little before the first letter.
         let te = egui::TextEdit::multiline(&mut text)
             .id(id.with("edit"))
             .font(egui::FontId::proportional(size))
             .text_color(colour)
             .frame(egui::Frame::NONE)
-            .margin(egui::Margin::symmetric(2, 0))
+            .margin(egui::Margin::symmetric(2 + RING as i8, RING as i8))
             .desired_rows(lines)
-            .desired_width(widest * size * 0.55)
+            .desired_width(widest * size * 0.55 + 2.0 * RING)
             .hint_text("Type, then Enter");
         let resp = ui.add(te);
+        crate::app::controls::one_line::one_line(ui.ctx(), resp.id, lines == 1);
         // The dashed ring that says "you are typing here".
-        ui.painter().rect_stroke(resp.rect.expand(3.0), 3.0, egui::Stroke::new(2.0, focus), egui::StrokeKind::Outside);
+        ui.painter().rect_stroke(resp.rect, 3.0, egui::Stroke::new(2.0, focus), egui::StrokeKind::Outside);
         if young || out.is_some() {
             resp.request_focus();
         } else if !resp.has_focus() {

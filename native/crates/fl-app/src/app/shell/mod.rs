@@ -191,6 +191,7 @@ impl Shell {
         let dynamic: HashSet<String> = menu_json["situations"][0]["dynamic"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
         let icons = Icons::from_json(&serde_json::from_str(data::ICONS).expect("icons.json"));
         fonts::install(ctx);
+        ctx.add_plugin(crate::app::controls::one_line::OneLine::default());
         let pal = Palette::from_theme(themes.pick(Mode::Dark, &prefs.dark_theme));
         let logo = load_logo(ctx);
         let keymap = Keymap::build(&registry, &prefs.keymap_set, &prefs.keymap);

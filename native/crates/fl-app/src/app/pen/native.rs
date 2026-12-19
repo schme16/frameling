@@ -137,11 +137,21 @@ pub struct Sink {
     pub name: &'static str,
     /// What the pen was doing at the last frame, so a pen that leaves while pressed ends its stroke.
     pub last: std::sync::Arc<std::sync::Mutex<Option<RawPen>>>,
+    /// Where the mouse last was: the system can say it moved when only a window under it did.
+    pub mouse: std::sync::Arc<std::sync::Mutex<Option<(i32, i32)>>>,
 }
 
 impl Sink {
     pub fn new(status: SharedStatus, queue: Queue, buttons: Buttons, source: Source, name: &'static str) -> Sink {
-        Sink { status, queue, buttons, source, name, last: Default::default() }
+        Sink { status, queue, buttons, source, name, last: Default::default(), mouse: Default::default() }
+    }
+
+    /// A real mouse (not a pen acting as one) says it is at this place.
+    pub fn mouse_moved(&self, at: (i32, i32)) {
+        let was = self.mouse.lock().unwrap_or_else(|e| e.into_inner()).replace(at);
+        if was.is_some_and(|w| w != at) {
+            self.status.update(|s| s.mouse_at = Some(super::sample::clock()));
+        }
     }
 
     /// Takes frames oldest first.
@@ -149,11 +159,11 @@ impl Sink {
         let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
         for f in frames {
             if !f.in_range {
-                // Gone while pressed: one last sample with the pen up, so a stroke ends rather than waits.
-                if let Some(mut s) = last.take().filter(|s| s.touching) {
+                // Gone: one last sample with the pen up, so a stroke ends rather than waits, and the mouse is the mouse's again at once.
+                if let Some(mut s) = last.take() {
                     s.touching = false;
                     s.pressure = 0.0;
-                    s.buttons &= !bits::TIP;
+                    s.buttons = 0;
                     s.in_range = false;
                     s.arrived = 0.0;
                     self.queue.push(s);
@@ -162,7 +172,12 @@ impl Sink {
                 self.buttons.release_all();
                 continue;
             }
+            let pressed = f.touching || f.barrel != 0;
+            let fresh = pressed && !last.is_some_and(|l| l.touching || l.buttons & !bits::ERASER != 0);
             self.status.update(|st| {
+                if fresh {
+                    st.pen_press_at = Some(super::sample::clock());
+                }
                 st.active = true;
                 st.problem = None;
                 st.device.get_or_insert_with(|| self.name.to_owned());

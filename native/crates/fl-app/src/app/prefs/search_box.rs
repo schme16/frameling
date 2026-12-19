@@ -21,8 +21,6 @@ pub struct Outcome {
     pub escape_cleared: bool,
 }
 
-/// How far the first line of the text sits above where egui would centre it, so its letters land where the browser puts them.
-const TEXT_UP: f32 = 0.5;
 
 /// Draws the box (inside the row `r`). The arrow keys and Enter are the list's, so they are taken before the box can use them.
 pub fn draw_box(ui: &mut Ui, cx: &mut Cx, r: Rect, query: &mut String, focus: &mut bool, hits: usize, at: &mut usize, id: Id) -> Outcome {
@@ -54,9 +52,9 @@ pub fn draw_box(ui: &mut Ui, cx: &mut Cx, r: Rect, query: &mut String, focus: &m
     let box_r = Rect::from_min_size(pos2(r.left() + 15.0, r.center().y - box_h / 2.0), vec2(w, box_h));
     let p = ui.painter().clone();
     p.rect_filled(box_r, cr(m.radius_small), pal.bg);
-    let te = egui::TextEdit::singleline(query).id(id).frame(egui::Frame::NONE).margin(0.0).font(font(cx.look, 400, m.fs)).text_color(pal.text).hint_text(egui::RichText::new("Search settings: dark mode, smoothing, hotkeys...").color(pal.faint)).desired_width(w - 40.0).align(egui::Align2::LEFT_CENTER);
+    let te = egui::TextEdit::singleline(query).id(id).font(font(cx.look, 400, m.fs)).text_color(pal.text).hint_text(egui::RichText::new("Search settings: dark mode, smoothing, hotkeys...").color(pal.faint));
     // The text starts 33 in (border and `padding-left: 32px`) and sits in the middle of the box.
-    let resp = ui.put(Rect::from_min_max(pos2(box_r.left() + 33.0, box_r.top() + TEXT_UP), pos2(box_r.right() - 9.0, box_r.top() + TEXT_UP + 26.0)), te);
+    let resp = crate::app::controls::edit_in(ui, box_r, Rect::from_min_max(pos2(box_r.left() + 33.0, box_r.top()), pos2(box_r.right() - 9.0, box_r.bottom())), te);
     if *focus {
         // Asked for until it has it: the window's first frame is only for measuring.
         resp.request_focus();

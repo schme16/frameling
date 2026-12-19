@@ -15,6 +15,7 @@ use super::new_doc::{self, NewDoc};
 use super::recent::RecentStore;
 use super::recovery::{Autosaves, AutosaveMeta};
 use super::saver::{Job, Outcome, Purpose, Worker, show_in_folder};
+use super::font_chooser::{self, FontChooser};
 use super::pixel_chooser::{self, PixelChooser, PixelOut};
 use super::sheet::{self, Sheet, SheetMode, SheetOut};
 use super::snapshot::{Progress, SnapJob, slice_for};
@@ -48,6 +49,7 @@ pub enum Cmd {
     NewSheet { custom: bool },
     Examples,
     PixelChooser,
+    FontChooser,
     Open,
     OpenRecent,
     Recover,
@@ -256,6 +258,7 @@ pub enum Modal {
     None,
     Sheet(Box<Sheet>),
     Pixel(Box<PixelChooser>),
+    Font(Box<FontChooser>),
     Recent(Box<RecentList>),
     Recover(Box<RecoverList>),
 }
@@ -338,11 +341,12 @@ impl Files {
 
     /// Hands the file commands to the shell, and the question for a choice that needs the person to answer.
     pub fn register(&self, shell: &mut Shell) {
-        let table: [(&str, Cmd); 18] = [
+        let table: [(&str, Cmd); 19] = [
             ("file.new", Cmd::NewSheet { custom: false }),
             ("file.newCustom", Cmd::NewSheet { custom: true }),
             ("file.openExample", Cmd::Examples),
             ("pixel.new", Cmd::PixelChooser),
+            ("font.new", Cmd::FontChooser),
             ("file.open", Cmd::Open),
             ("file.openRecent", Cmd::OpenRecent),
             ("file.recover", Cmd::Recover),
@@ -403,6 +407,7 @@ impl Files {
             "welcome" => self.open_welcome(),
             "examples" => self.push(Cmd::Examples),
             "pixel" => self.push(Cmd::PixelChooser),
+            "newfont" => self.push(Cmd::FontChooser),
             "recent" => self.push(Cmd::OpenRecent),
             "recover" => self.push(Cmd::Recover),
             "tabs" => self.show_tabs_demo(),
@@ -550,6 +555,7 @@ impl Files {
             Cmd::NewSheet { custom } => self.modal = Modal::Sheet(Box::new(Sheet::new(SheetMode::New, custom, &self.recent_for_cards()))),
             Cmd::Examples => self.modal = Modal::Sheet(Box::new(Sheet::examples(&self.recent_for_cards()))),
             Cmd::PixelChooser => self.modal = Modal::Pixel(Box::new(PixelChooser::new())),
+            Cmd::FontChooser => self.modal = Modal::Font(Box::new(FontChooser::new())),
             Cmd::Open => acts.push(HostAction::OpenDialog),
             Cmd::OpenRecent => self.modal = Modal::Recent(Box::new(RecentList::new(&self.ctx, self.recent.list()))),
             Cmd::Recover => self.modal = Modal::Recover(Box::new(RecoverList::new(self.kept_copies()))),

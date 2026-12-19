@@ -31,6 +31,7 @@ pub mod extras;
 pub mod files;
 pub mod help;
 pub mod flow;
+pub mod font;
 pub mod history;
 pub mod help_cmds;
 pub mod host;

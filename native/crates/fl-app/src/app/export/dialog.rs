@@ -125,7 +125,7 @@ const PAD: f32 = 20.0;
 /// The space between one section of the right column and the next.
 const SECTION_GAP: f32 = 18.0;
 
-pub(super) fn heading(ui: &mut Ui, cx: &Cx, text: &str, width: f32) {
+pub(in crate::app) fn heading(ui: &mut Ui, cx: &Cx, text: &str, width: f32) {
     ui::words(ui, text, 800, cx.look.metrics().fs, cx.pal.text, cx.look, width);
     ui::gap(ui, 8.0);
 }
@@ -152,7 +152,7 @@ pub(super) fn link(ui: &mut Ui, cx: &Cx, _id: Id, text: &str, enabled: bool) -> 
     enabled && resp.clicked()
 }
 
-pub(super) fn note(ui: &mut Ui, cx: &Cx, text: &str, width: f32) {
+pub(in crate::app) fn note(ui: &mut Ui, cx: &Cx, text: &str, width: f32) {
     ui::words(ui, text, 400, cx.look.metrics().fs_small, cx.pal.muted, cx.look, width);
     ui::gap(ui, 4.0);
 }
@@ -250,7 +250,7 @@ pub fn pills(ui: &mut Ui, cx: &Cx, id: &str, width: f32, items: &[Pill], on: Opt
 }
 
 /// A tick box with its words (`Check`), faint with a reason under it when it can't be used.
-pub(super) fn check(ui: &mut Ui, cx: &Cx, id: &str, on: bool, label: &str, enabled: bool, why: &str, width: f32) -> Option<bool> {
+pub(in crate::app) fn check(ui: &mut Ui, cx: &Cx, id: &str, on: bool, label: &str, enabled: bool, why: &str, width: f32) -> Option<bool> {
     let mut v = on && enabled;
     let colour = if enabled { cx.pal.text } else { with_alpha(cx.pal.text, 0.6) };
     let pressed = ui::tick(ui, cx, Id::unique(("export-check", id)), &mut v, label, 400, colour, cx.look.metrics().fs);

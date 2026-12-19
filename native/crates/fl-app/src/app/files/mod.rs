@@ -10,6 +10,7 @@ pub mod ctl;
 pub mod dialogs;
 pub mod disk;
 pub mod favourites;
+pub mod font_chooser;
 pub mod new_doc;
 pub mod names;
 pub mod pictures;

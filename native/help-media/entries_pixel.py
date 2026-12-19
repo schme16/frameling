@@ -18,6 +18,7 @@ ENTRIES = [
     P("palette-panel", doc=H, ws="pixel", crop="left"),
     P("palette-lock", doc=H, run=["pixel.paletteLock"], ws="pixel", crop="left"),
     P("pixel-new", args=["--show", "pixel"]),
+    P("make-a-font", doc="my-font", run=["view.panel.font", "artboards.fitAll"]),
     C("pixel-ways", [("wait", 3.0)], doc=H, run=["pixel.changeWay"]),
     P("pixel-shared-layers", doc=H, run=["pixel.shareLayers"], crop="timeline"),
     P("pixel-wells", doc=H, run=["pixel.swapPaintBack"], ws="pixel", crop="left"),

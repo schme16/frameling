@@ -7442,5 +7442,29 @@
   ],
   "media": "twitch-links.png",
   "order": 23
+ },
+ {
+  "id": "make-a-font",
+  "title": "Make your own pixel font",
+  "summary": "Draw each letter on its own artboard, see your words set in it as you go, then export a font file you can type with or a bitmap font for a game.",
+  "section": "Pixel art",
+  "keywords": [
+   "font",
+   "typeface",
+   "letters",
+   "alphabet",
+   "glyph",
+   "font maker",
+   "ttf",
+   "bmfont",
+   "bitmap font",
+   "kerning",
+   "baseline",
+   "monospace",
+   "spacing",
+   "install a font",
+   "export font"
+  ],
+  "media": "make-a-font.png"
  }
 ]

@@ -389,8 +389,9 @@ impl ColoursPanel {
             let (r, _) = child.allocate_exact_size(bx.size(), Sense::hover());
             child.painter().rect_filled(r, CornerRadius::same(s.look.metrics().radius_small.round() as u8), s.pal.raised);
             child.painter().rect_stroke(r, CornerRadius::same(s.look.metrics().radius_small.round() as u8), Stroke::new(1.0, s.pal.line), StrokeKind::Inside);
-            let mut inner = child.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(r.min, pos2(r.right() - 20.0, r.bottom()))));
-            let te = egui::TextEdit::singleline(&mut self.pct).id(id_t).frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 0))).font(font(s.look, 400, s.look.metrics().fs)).min_size(vec2(r.width() - 20.0, r.height())).align(egui::Align2::RIGHT_CENTER).desired_width(r.width() - 20.0);
+            // The % is inside the box too, so a press on it is a press on the number.
+            let mut inner = child.new_child(egui::UiBuilder::new().max_rect(r));
+            let te = egui::TextEdit::singleline(&mut self.pct).id(id_t).frame(egui::Frame::NONE.inner_margin(egui::Margin { left: 4, right: 24, top: 0, bottom: 0 })).font(font(s.look, 400, s.look.metrics().fs)).min_size(r.size()).align(egui::Align2::RIGHT_CENTER).desired_width(r.width());
             let te_r = inner.add(te);
             child.painter().text(pos2(r.right() - 7.0, r.center().y), Align2::RIGHT_CENTER, "%", font(s.look, 400, s.look.metrics().fs_small), s.pal.muted);
             if te_r.has_focus() {

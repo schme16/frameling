@@ -21624,5 +21624,107 @@
   "hasEnabled": false,
   "hasReason": false,
   "hasChecked": true
+ },
+ {
+  "id": "font.new",
+  "label": "New pixel font...",
+  "category": "File",
+  "description": "Make a font of your own: an artboard for every letter, number and sign, named after it. Draw them and export a font you can type with.",
+  "help": "make-a-font",
+  "keywords": [
+   "font",
+   "typeface",
+   "letters",
+   "make a font",
+   "font maker",
+   "alphabet",
+   "glyph",
+   "ttf",
+   "type",
+   "lettering",
+   "create"
+  ],
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "font.export",
+  "label": "Export font...",
+  "category": "Export",
+  "description": "Your letters as a font file (.ttf) to install and type with, or a bitmap font (.fnt and .png) for a game.",
+  "help": "make-a-font",
+  "keywords": [
+   "font",
+   "ttf",
+   "truetype",
+   "bitmap font",
+   "bmfont",
+   "fnt",
+   "typeface",
+   "letters",
+   "install",
+   "game"
+  ],
+  "hasEnabled": true,
+  "hasReason": true,
+  "hasChecked": false
+ },
+ {
+  "id": "font.lines",
+  "label": "Font lines",
+  "category": "View",
+  "description": "Show the line letters stand on, and how tall capitals and small letters are, on a font's artboards.",
+  "help": "make-a-font",
+  "keywords": [
+   "font",
+   "baseline",
+   "x-height",
+   "cap height",
+   "guides",
+   "metrics"
+  ],
+  "hasEnabled": true,
+  "hasReason": true,
+  "hasChecked": true
+ },
+ {
+  "id": "font.ghosts",
+  "label": "Faint letters on empty artboards",
+  "category": "View",
+  "description": "Show a faint letter on each of a font's artboards that has nothing drawn yet.",
+  "help": "make-a-font",
+  "keywords": [
+   "font",
+   "ghost",
+   "trace",
+   "placeholder",
+   "which letter"
+  ],
+  "hasEnabled": true,
+  "hasReason": true,
+  "hasChecked": true
+ },
+ {
+  "id": "view.panel.font",
+  "label": "Font",
+  "category": "View",
+  "description": "Show or hide the Font panel.",
+  "help": "make-a-font",
+  "keywords": [
+   "panel",
+   "window",
+   "show",
+   "hide",
+   "typeface",
+   "letters",
+   "spacing",
+   "kerning",
+   "baseline",
+   "glyph"
+  ],
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": true
  }
 ]

@@ -47,6 +47,7 @@ pub fn show(ui: &mut Ui, env: &Env, rect: Rect, text: &mut String, first_frame: 
         .margin(egui::Margin::symmetric(5, 0))
         .char_limit(MAX_NAME)
         .desired_width(rect.width())
+        .min_size(rect.size())
         .align(egui::Align2::LEFT_CENTER)
         .show(&mut child);
     if first_frame {

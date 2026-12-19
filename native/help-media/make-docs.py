@@ -126,3 +126,7 @@ with wave.open(os.path.join(out, "voice.wav"), "wb") as w:
         v = syl * (math.sin(2 * math.pi * f * t) + 0.5 * math.sin(2 * math.pi * 2 * f * t) + 0.25 * math.sin(2 * math.pi * 3 * f * t)) / 1.75
         frames += struct.pack("<h", int(v * 22000))
     w.writeframes(bytes(frames))
+
+# A finished pixel font, for the font maker's topic: `FL_FONT_OUT=<dir> cargo test -p fl-font` writes it again as letters.frameling.
+import shutil
+shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "docs", "my-font.frameling"), os.path.join(out, "my-font.frameling"))

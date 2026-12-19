@@ -129,6 +129,10 @@ a newer minor version). `read_ext` and `keep_unknown_shape` in `fl-format/src/lo
   `constructor` or `prototype` are skipped, nesting over 24 deep, over 1,000,000 values or over 8 MB as JSON drops that
   entry (with a plain warning), entry names must match `[A-Za-z0-9][A-Za-z0-9._:-]{0,79}`. The owning feature validates
   its own entry when it is active. Lip sync writes `ext.lipsync = { used: true }` on the document.
+- A font is a drawing with `ext.font`: one artboard a character, named after it (`a`, `space`, `nbsp`, `U+00AD` for one that can't be
+  seen, `.notdef` for the missing-letter box). The entry holds the name, style, maker, licence, the lines (baseline, capitals, small
+  letters, line gap), the spacing, and what single letters and pairs change, all in art pixels from the top left and all optional
+  (`fl-font/src/info.rs`). An older Frameling keeps it untouched and shows the artboards.
 - A shape of an unknown `type` goes to `VectorDrawing.kept` as `{ at, shape }` (`at` = how many known shapes came before
   it) and is written back in that place. It is never drawn or edited.
 

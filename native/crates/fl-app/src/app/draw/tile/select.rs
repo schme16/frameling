@@ -233,6 +233,11 @@ impl Draw {
     // ---------------------------------------------------------------- the pointer
 
     pub(super) fn tsel_down(&mut self, e: &ToolPointer, cx: &mut Cx) {
+        // On a locked or hidden layer, a press on something on another layer goes there instead.
+        let shut = super::super::edit::active_layer(cx.store.doc(), cx.store.ui().active_layer_id.as_deref()).1.is_some();
+        if shut && self.leave_shut_layer(e, cx) {
+            return;
+        }
         let Some(layer) = self.tile_layer(cx) else { return };
         let session = self.tile_session(cx, &layer);
         let lid = session.layer_id.clone();

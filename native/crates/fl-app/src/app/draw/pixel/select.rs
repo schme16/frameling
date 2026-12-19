@@ -297,6 +297,8 @@ impl Draw {
         let Some((layer, w, h)) = grid_of(cx) else {
             let (_, problem) = active_layer(cx.store.doc(), cx.store.ui().active_layer_id.as_deref());
             return match problem {
+                // Locked or hidden: a press on something on another layer goes there instead.
+                Some(_) if self.leave_shut_layer(e, cx) => {}
                 Some(p) => self.say(p),
                 None => self.hints.push("Select works on pixel and vector layers. Pick one in the timeline first.".into()),
             };

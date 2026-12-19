@@ -220,8 +220,34 @@ impl PenInput {
         self.egui_events.extend(raw.events.iter().filter(|e| matches!(e, egui::Event::PointerMoved(_) | egui::Event::PointerButton { .. } | egui::Event::PointerGone | egui::Event::WindowFocused(false) | egui::Event::Touch { .. })).cloned());
     }
 
-    /// A pen is at the tablet: in range now, or seen within the last few seconds and not gone.
+    /// The mouse is in hand: it moved since the pen last pressed, and the pen isn't pressing now. A pen set down on or beside the tablet
+    /// can go on sending hovers for as long as it lies there, so how lately the pen was seen says nothing about whose click this is.
+    fn mouse_in_hand(&self) -> bool {
+        !self.edges.pen_pressed() && self.status.get().mouse_last()
+    }
+
+    /// Under X11 the window can hear of the pen's press a moment before the listener does. With a pen right there, give the listener a few
+    /// milliseconds to say so before the press is taken for the mouse's.
+    fn settle_press(&self, raw: &egui::RawInput) {
+        let pressed = raw.events.iter().any(|e| matches!(e, egui::Event::PointerButton { pressed: true, .. }));
+        let from = clock();
+        if !pressed || self.status.get().via != Some("X11 raw events") || !pen_near_at(self.pen_seen_at, from) {
+            return;
+        }
+        while self.mouse_in_hand() && clock() - from < 0.004 {
+            std::thread::sleep(std::time::Duration::from_micros(250));
+        }
+    }
+
+    /// A pen is at the tablet, so a key or click that stands for its button is its button: in range now, or seen within the last few seconds
+    /// and not gone; and nobody has picked up the mouse (it is moving, or the pen has gone quiet and it has moved since).
     pub fn pen_present(&self) -> bool {
+        let now = clock();
+        let moving = self.status.get().mouse_at.is_some_and(|t| now - t < 1.0);
+        self.pen_present_lately() && !(self.mouse_in_hand() && (moving || !pen_near_at(self.pen_seen_at, now)))
+    }
+
+    fn pen_present_lately(&self) -> bool {
         self.pen_seen_at.is_some_and(|t| self.pen_now - t <= learned::PRESENT_FOR)
     }
 
@@ -233,6 +259,7 @@ impl PenInput {
             self.learned_from = self.settings.learned.clone();
             self.learned.set(&self.learned_from);
         }
+        self.settle_press(raw);
         let present = self.pen_present();
         self.held = self.learned.filter(&mut raw.events, pad_down, present, !off);
     }
@@ -332,7 +359,7 @@ impl PenInput {
     /// A pen is at the tablet (in range, or seen a moment ago): its buttons are the pen's (Preferences, Pen), and the mouse button
     /// the system also reports for them (a pen's lower button often comes as the middle button) is only a copy, not a second press.
     pub fn pen_near(&self) -> bool {
-        pen_near_at(self.pen_seen_at, self.pen_now)
+        pen_near_at(self.pen_seen_at, self.pen_now) && !self.mouse_in_hand()
     }
 
     /// End of the frame: how long its work took counts against the 20 ms a frame is allowed under a pen.
@@ -362,7 +389,10 @@ impl PenInput {
         let held_bits = learned::bits_for(self.held, self.settings.pen.swap_buttons);
         learned::inject(&mut pen, self.last_pen.as_ref(), held_bits, self.held != self.held_applied, now);
         self.held_applied = self.held;
-        let pen_in_play = here || pen_near_at(self.pen_seen_at, now);
+        // Unless the mouse is what the hand is on: then its samples are its own, and a pen lying there hovering doesn't end its drags.
+        let pressing = self.edges.pen_pressed() || pen.iter().any(|s| s.source.is_pen() && s.in_range && (s.touching || s.buttons & !sample::bits::ERASER != 0));
+        let mouse = !pressing && status.mouse_last();
+        let pen_in_play = !mouse && (here || pen_near_at(self.pen_seen_at, now));
         for s in &pen {
             let ms = s.arrived * 1000.0;
             if s.in_range {
@@ -389,6 +419,9 @@ impl PenInput {
             }
         }
         self.last_pointer = pair::fill_positions(&mut pen, &path, self.last_pointer);
+        if mouse && (self.edges.mouse_pressed() || status.mouse_at.is_some_and(|t| now - t < 1.0)) {
+            pen.retain(|s| !s.source.is_pen());
+        }
         let mut all = pen;
         all.extend(other);
         // Stable: samples that arrived together keep the order they came in.

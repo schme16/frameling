@@ -181,6 +181,11 @@ pub(super) enum Plan {
     Stop(String),
 }
 
+/// The layer you are on is locked or hidden, so nothing can be picked or changed on it.
+fn on_shut_layer(store: &Store) -> bool {
+    super::edit::active_layer(store.doc(), store.ui().active_layer_id.as_deref()).1.is_some()
+}
+
 fn in_select_tool(store: &Store) -> bool {
     matches!(Tool::of(&store.ui().tool), Some(Tool::Select(_)))
 }
@@ -253,8 +258,10 @@ impl Draw {
 
     /// What a click does about picking from any layer: look from the top down, and when the topmost thing is on another layer, plan to move
     /// the layer list there. The first time a click goes through a locked layer, the other way is offered (it does the usual thing meanwhile).
+    ///
+    /// On a locked or hidden layer there is nothing the tool could do there, so it looks whatever the option says.
     pub(super) fn auto_layer_plan(&self, e: &ToolPointer, cx: &Cx) -> Plan {
-        if !self.sel.prefs.auto_layer {
+        if !self.sel.prefs.auto_layer && !on_shut_layer(cx.store) {
             return Plan::Normal;
         }
         let ui = cx.store.ui();
@@ -285,6 +292,38 @@ impl Draw {
             Seen::Pixels { layer_id } => Plan::Pixels(layer_id),
             Seen::Tiles { layer_id } => Plan::Tiles(layer_id),
         }
+    }
+
+    /// A press of a pixel or tile Select on a layer that is locked or hidden: when it lands on something on a layer you can work on, the layer
+    /// list goes there and the press carries on there, with the Select for that kind of layer. False when there is nothing to go to.
+    pub(super) fn leave_shut_layer(&mut self, e: &ToolPointer, cx: &mut Cx) -> bool {
+        self.sync_select_prefs(cx.choices);
+        let tool = cx.store.ui().tool.clone();
+        let way = tool.strip_prefix("pixel-select").unwrap_or("");
+        let (layer_id, tool) = match self.auto_layer_plan(e, cx) {
+            Plan::Normal => return false,
+            Plan::Stop(name) => {
+                self.hints.push(format!("That's on \"{name}\", which is locked. Unlock it in the timeline to select it."));
+                return true;
+            }
+            // The same way of selecting where there is one: a lasso stays a lasso. The wand is only for pixels.
+            Plan::Switch(id) => (id, if way == "-wand" { "select".to_string() } else { format!("select{way}") }),
+            Plan::Pixels(id) => (id, if tool.starts_with("pixel-select") { tool } else { "pixel-select".to_string() }),
+            Plan::Tiles(id) => (id, TILE_SELECT.to_string()),
+        };
+        self.set_pixel_selection(None, cx);
+        set_selection(cx.store, Vec::new());
+        cx.store.set_ui(UiPatch { active_layer_id: Some(Some(layer_id)), tool: Some(tool.clone()), ..Default::default() });
+        self.live_changed = true;
+        self.forget_select_click();
+        // Never round and round: the press goes on only where there is something it can do.
+        if on_shut_layer(cx.store) {
+            return false;
+        }
+        if let Some(t) = Tool::of(&tool) {
+            self.down(t, e, cx);
+        }
+        true
     }
 
     /// A click (not a drag) with Select on a pixel layer, when picking from any layer is on: the topmost thing you can see is picked and the
@@ -617,6 +656,36 @@ mod tests {
         assert_eq!((run.selection(), run.active()), (Vec::<String>::new(), "low".to_string()));
         run.click((40.0, 40.0));
         assert_eq!((run.selection(), run.active()), (vec!["a".to_string()], "low".to_string()));
+    }
+
+    #[test]
+    fn a_locked_layer_in_hand_never_stops_a_pick_on_another() {
+        for kind in ["vector", "pixel", "tilemap"] {
+            for auto in ["on", "off"] {
+                let doc = doc_with(|d| {
+                    d["layers"][0]["locked"] = json!(true);
+                    if kind != "vector" {
+                        d["layers"][0] = json!({ "id": "low", "name": "low", "kind": kind, "pixelSize": 1, "visible": true, "locked": true, "opacity": 1, "cels": [] });
+                    }
+                });
+                let tool = match kind { "pixel" => "pixel-select", "tilemap" => TILE_SELECT, _ => "select" };
+                let mut run = Run::new(&doc, "low", &[]);
+                run.choices.set_choice(AUTO_LAYER_CHOICE, Some(auto));
+                run.store.set_ui(UiPatch { tool: Some(tool.into()), ..Default::default() });
+                // A press, a drag and the let go: the shape is picked and goes with the pointer, all in the one go.
+                let (mut cx, draw) = run.cx();
+                draw.down(Tool::of(tool).unwrap(), &ptr(60.0, 60.0, false), &mut cx);
+                draw.move_to(&ptr(65.0, 60.0, false), &mut cx);
+                draw.move_to(&ptr(70.0, 60.0, false), &mut cx);
+                draw.up(&ptr(70.0, 60.0, false), &mut cx);
+                drop(cx);
+                run.settle();
+                assert_eq!((run.selection(), run.active()), (vec!["b".to_string()], "high".to_string()), "{kind} {auto}");
+                assert_eq!(run.store.ui().tool, "select");
+                assert!(run.draw.hints.is_empty(), "{kind} {auto}: {:?}", run.draw.hints);
+                near(run.bounds("dh", "b"), (40.0, 30.0, 80.0, 70.0));
+            }
+        }
     }
 
     #[test]

@@ -58,6 +58,8 @@ pub enum SheetOut {
     ShowWelcome(bool),
     /// The Pixel art card: Quill's chooser opens in place of the sheet.
     PixelChooser,
+    /// The Pixel font card: its name and size are asked in place of the sheet.
+    FontChooser,
     /// A short note for a toast (a favourite kept, the list full).
     Say { msg: String, warn: bool },
     /// A favourite was taken off: a toast with Undo puts it back at this place.
@@ -77,6 +79,8 @@ pub struct Sheet {
     dpi_text: String,
     /// The person's units (the Units preference): sizes on the cards and in the Custom form follow them. Set by the caller each frame.
     pub units: String,
+    /// The font maker is switched on (Preferences, Features), so its card shows.
+    pub fonts: bool,
     /// The unit and dots per inch the width and height boxes are showing right now.
     text_unit: String,
     text_dpi: f64,
@@ -145,7 +149,7 @@ impl Sheet {
     }
 
     fn build(mode: SheetMode, custom: bool, spec: CustomSpec, recent: &[RecentFile], to_examples: bool) -> Sheet {
-        let mut s = Sheet { mode, custom_open: custom, name: spec.name.clone(), w_text: String::new(), h_text: String::new(), dpi_text: String::new(), units: "px".into(), text_unit: "px".into(), text_dpi: 96.0, fps_text: String::new(), ps_text: String::new(), spec, recent: recent.to_vec(), pics: Pictures::empty(), pics_made: false, logo: None, scroll_to_examples: to_examples, clock: Clock::from_env(), dont_show: false, thumbs: None, px_size: SizeState::new(), favs: Vec::new(), favs_ver: u64::MAX, naming: None, renaming: None, naming_focused: false, tab_yours: false, yours: None };
+        let mut s = Sheet { mode, custom_open: custom, name: spec.name.clone(), w_text: String::new(), h_text: String::new(), dpi_text: String::new(), units: "px".into(), fonts: true, text_unit: "px".into(), text_dpi: 96.0, fps_text: String::new(), ps_text: String::new(), spec, recent: recent.to_vec(), pics: Pictures::empty(), pics_made: false, logo: None, scroll_to_examples: to_examples, clock: Clock::from_env(), dont_show: false, thumbs: None, px_size: SizeState::new(), favs: Vec::new(), favs_ver: u64::MAX, naming: None, renaming: None, naming_focused: false, tab_yours: false, yours: None };
         s.sync_text();
         s
     }
@@ -655,7 +659,7 @@ pub fn show(ctx: &Context, cx: &mut Cx, s: &mut Sheet, found: Option<&Found>, tz
                         return;
                     }
                     let (n, w) = columns(inner_w, 140.0, 12.0);
-                    let list: Vec<(usize, &Template)> = all.iter().enumerate().filter(|(_, t)| !t.blank).collect();
+                    let list: Vec<(usize, &Template)> = all.iter().enumerate().filter(|(_, t)| !t.blank && (s.fonts || t.id != templates::FONT)).collect();
                     let heights: Vec<f32> = list.iter().map(|(_, t)| example_height(ui, look, &ex_of(t), w)).collect();
                     let (rects, total) = lay_out(&heights, n, w, 12.0);
                     let (area, _) = ui.allocate_exact_size(vec2(inner_w, total), Sense::hover());
@@ -667,8 +671,12 @@ pub fn show(ctx: &Context, cx: &mut Cx, s: &mut Sheet, found: Option<&Found>, tz
                             crate::app::quests::targets::note(ui.ctx(), "example:bouncing-ball", r);
                         }
                         if example_card(ui, cx, Id::unique(("files-sheet-example", i)), r, &ex_of(t), tex) {
-                            let (doc, blobs) = t.make();
-                            out = SheetOut::Make { doc, blobs, label: t.name.to_lowercase() };
+                            out = if t.id == templates::FONT {
+                                SheetOut::FontChooser
+                            } else {
+                                let (doc, blobs) = t.make();
+                                SheetOut::Make { doc, blobs, label: t.name.to_lowercase() }
+                            };
                         }
                     }
                     // Blank starters in a compact row of sizes.
@@ -1260,7 +1268,7 @@ fn start_thumbs(ctx: &Context) -> Thumbs {
                 if t.blank {
                     continue;
                 }
-                let (doc, blobs) = t.make();
+                let (doc, blobs) = t.picture();
                 if let Some(ci) = draw_thumb(&doc, &blobs, t.thumbnail) {
                     if tx.send((i, ci)).is_err() {
                         return;

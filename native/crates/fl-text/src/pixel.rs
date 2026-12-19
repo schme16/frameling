@@ -660,7 +660,12 @@ pub fn kept_texts(drawing: &serde_json::Value) -> Vec<KeptText> {
 
 /// The kept text under a cell of the layer (the last drawn first, as it is on top), with a cell of give round each.
 pub fn kept_text_at(drawing: &serde_json::Value, x: i64, y: i64) -> Option<KeptText> {
-    kept_texts(drawing).into_iter().rev().find(|k| inside_text(&k.layout(), x - k.x, y - k.y, 1))
+    kept_text_near(drawing, x, y, 1)
+}
+
+/// The same, with this many cells of give round the letters.
+pub fn kept_text_near(drawing: &serde_json::Value, x: i64, y: i64, give: i64) -> Option<KeptText> {
+    kept_texts(drawing).into_iter().rev().find(|k| inside_text(&k.layout(), x - k.x, y - k.y, give))
 }
 
 #[cfg(test)]

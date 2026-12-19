@@ -295,8 +295,8 @@ fn search_row(pc: &mut PageCx, st: &mut State, can_reset: bool, slot: Rect) -> T
     let p = pc.ui.painter().clone();
     p.rect_filled(box_r, cr(m.radius_small), pal.bg);
     let id = pc.salt.with("key-search");
-    let te = egui::TextEdit::singleline(&mut st.query).id(id).frame(egui::Frame::NONE).margin(0.0).font(font(pc.cx.look, 400, m.fs)).text_color(pal.text).hint_text(egui::RichText::new("Search commands or keys").color(pal.faint)).desired_width(box_r.width() - 38.0).align(egui::Align2::LEFT_CENTER);
-    let resp = pc.ui.put(Rect::from_min_max(box_r.min + vec2(30.0, 3.0), box_r.max - vec2(8.0, 3.0)).translate(vec2(0.0, -crate::app::shell::widgets::text_lift(m.fs))), te);
+    let te = egui::TextEdit::singleline(&mut st.query).id(id).font(font(pc.cx.look, 400, m.fs)).text_color(pal.text).hint_text(egui::RichText::new("Search commands or keys").color(pal.faint));
+    let resp = crate::app::controls::edit_in(&mut *pc.ui, box_r, Rect::from_min_max(box_r.min + vec2(30.0, 0.0), box_r.max - vec2(8.0, 0.0)), te);
     if st.focus {
         resp.request_focus();
         st.focus = false;

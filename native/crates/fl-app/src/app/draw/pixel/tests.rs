@@ -624,6 +624,32 @@ fn a_brush_made_from_the_selection_paints_the_picture() {
 }
 
 #[test]
+fn pixel_words_are_highlighted_from_just_outside_either_end() {
+    let sc = first_pixel_scene();
+    let layer = sc["doc"]["layers"].as_array().unwrap().iter().find(|l| l["kind"] == "pixel").unwrap().clone();
+    let ps = layer["pixelSize"].as_f64().unwrap_or(1.0).max(1.0);
+    let at = |x: f64, y: f64, t: f64| ToolPointer { x: x * ps + 0.5, y: y * ps + 0.5, pressure: 0.5, has_pressure: false, shift: false, alt: false, modifier: false, button: 0, pointer_type: PointerType::Mouse, time: t, tilt_x: None, tilt_y: None, twist: None };
+    let ctx = egui::Context::default();
+    let mut run = Run::new(&sc["doc"]);
+    run.store.set_ui(fl_doc::store::UiPatch { active_layer_id: Some(Some(layer["id"].as_str().unwrap().to_string())), tool: Some("text".into()), ..Default::default() });
+    let mut cx = Cx { store: &mut run.store, choices: &run.choices, pen: &run.pen, zoom: 1.0, camera: false };
+    run.draw.down(Tool::Text, &at(10.0, 10.0, 0.0), &mut cx);
+    run.draw.up(&at(10.0, 10.0, 5.0), &mut cx);
+    run.draw.text_events(&[egui::Event::Text("Hi".into())], &ctx, &mut cx);
+    let b = run.draw.text.pixel.as_ref().unwrap().layout().box_;
+    let (left, right, y) = (10.0 + b.x as f64, 10.0 + (b.x + b.w) as f64, 12.0);
+    let give = 15.0 / ps;
+    for (t, from, to, ends) in [(1000.0, right + give, left - give, (2, 0)), (3000.0, left - give, right + give, (0, 2))] {
+        run.draw.down(Tool::Text, &at(from, y, t), &mut cx);
+        run.draw.move_to(&at((from + to) / 2.0, y, t + 50.0), &mut cx);
+        run.draw.move_to(&at(to, y, t + 100.0), &mut cx);
+        run.draw.up(&at(to, y, t + 110.0), &mut cx);
+        let s = run.draw.text.pixel.as_ref().expect("still typing into the same words");
+        assert_eq!((s.start, s.end, s.text.as_str()), (ends.0, ends.1, "Hi"));
+    }
+}
+
+#[test]
 fn a_click_away_from_pixel_text_finishes_it_and_starts_new_words_only_when_the_choice_says_so() {
     let sc = first_pixel_scene();
     let layer = sc["doc"]["layers"].as_array().unwrap().iter().find(|l| l["kind"] == "pixel").unwrap().clone();
@@ -1039,6 +1065,49 @@ fn a_click_with_select_picks_the_pixels_you_can_see_and_the_layer_list_follows()
     run.stroke("pixel-select", &[at(35.5, 35.5, 0.0), at(35.5, 35.5, 12.0)], false);
     assert_eq!(picked(&run), 0);
     assert_eq!(run.store.ui().active_layer_id.as_deref(), Some("l2"));
+}
+
+#[test]
+fn a_locked_layer_in_hand_never_stops_a_pick_on_another() {
+    let change = |run: &mut Run, layer: &str, key: &str, on: bool| {
+        let mut doc = run.store.doc().clone();
+        doc["layers"].as_array_mut().unwrap().iter_mut().find(|l| l["id"] == layer).unwrap()[key] = json!(on);
+        let blobs = run.store.blobs.clone();
+        *run = Run::new(&doc);
+        run.store.blobs = blobs;
+        run.store.set_ui(fl_doc::store::UiPatch { active_layer_id: Some(Some(layer.into())), tool: Some("pixel-select".into()), ..Default::default() });
+    };
+    for (key, shut) in [("locked", true), ("visible", false)] {
+        for auto in ["on", "off"] {
+            // On the shut upper layer, a click on the lower one's line picks it.
+            let mut run = two_painted_layers();
+            change(&mut run, "l2", key, shut);
+            run.choices.set_choice(crate::app::draw::sel_xf::AUTO_LAYER_CHOICE, Some(auto));
+            run.stroke("pixel-select", &[at(10.5, 10.5, 0.0), at(10.5, 10.5, 12.0)], false);
+            assert_eq!(run.store.ui().active_layer_id.as_deref(), Some("l1"), "{key} {auto}");
+            assert!(run.hints.is_empty() && run.draw.hints.is_empty(), "{:?}", run.hints);
+            if auto == "on" {
+                assert_eq!(picked(&run), seen_on(&run, "l1"));
+            }
+        }
+    }
+    // A drag that begins on the lower layer's line draws its box there.
+    let mut run = two_painted_layers();
+    change(&mut run, "l2", "locked", true);
+    run.stroke("pixel-select", &[at(10.5, 10.5, 0.0), at(14.5, 14.5, 8.0), at(14.5, 14.5, 12.0)], false);
+    assert_eq!((run.store.ui().active_layer_id.as_deref(), picked(&run)), (Some("l1"), 25));
+    // The wand picks there too.
+    let mut run = two_painted_layers();
+    change(&mut run, "l2", "locked", true);
+    run.stroke("pixel-select-wand", &[at(10.5, 10.5, 0.0), at(10.5, 10.5, 12.0)], false);
+    assert_eq!(run.store.ui().active_layer_id.as_deref(), Some("l1"));
+    assert!(picked(&run) > 0);
+    // Nothing there but the page: the layer stays, and it says why nothing happens.
+    let mut run = two_painted_layers();
+    change(&mut run, "l2", "locked", true);
+    run.stroke("pixel-select", &[at(35.5, 35.5, 0.0), at(35.5, 35.5, 12.0)], false);
+    assert_eq!(run.store.ui().active_layer_id.as_deref(), Some("l2"));
+    assert!(run.hints.iter().chain(&run.draw.hints).any(|h| h.contains("locked")));
 }
 
 #[test]

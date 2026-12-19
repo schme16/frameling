@@ -196,9 +196,9 @@ fn gap_box(ui: &mut Ui, s: Skin, id: Id, text: &mut String, suffix: &str) {
     let boxr = Rect::from_min_size(pos2(r.left(), r.top() + label_h), vec2(84.0, 28.0));
     ui.painter().rect_filled(boxr, cr(m.radius_small), s.pal.bg);
     let edit_r = Rect::from_min_max(pos2(boxr.left() + 8.0, boxr.top()), pos2(boxr.right() - if suffix.is_empty() { 4.0 } else { 24.0 }, boxr.bottom()));
-    let te = egui::TextEdit::singleline(text).id(id).frame(egui::Frame::NONE).margin(egui::Margin::ZERO).font(font(s.look, 400, m.fs)).text_color(s.pal.text).hint_text(egui::RichText::new("even").color(s.pal.faint)).align(egui::Align2::LEFT_CENTER).desired_width(edit_r.width());
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(edit_r));
-    let resp = child.add(te).tip_full("Gap", Some("Leave this empty to share out the room the shapes already take. Type a number to set the gap between each one exactly."), &[]);
+    let te = egui::TextEdit::singleline(text).id(id).font(font(s.look, 400, m.fs)).text_color(s.pal.text).hint_text(egui::RichText::new("even").color(s.pal.faint));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(boxr));
+    let resp = crate::app::controls::edit_in(&mut child, boxr, edit_r, te).tip_full("Gap", Some("Leave this empty to share out the room the shapes already take. Type a number to set the gap between each one exactly."), &[]);
     if !suffix.is_empty() {
         let g = ui.painter().layout_no_wrap(suffix.to_string(), font(s.look, 400, m.fs_small), s.pal.faint);
         ui.painter().galley(pos2(boxr.right() - 8.0 - g.size().x, boxr.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);

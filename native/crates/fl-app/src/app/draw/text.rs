@@ -226,8 +226,14 @@ impl Draw {
         }
         let tol = 4.0 / cx.zoom.max(1e-6);
         // In the text being typed in: the caret goes there (a double click takes the word, a triple click all of it, Shift keeps the other end).
+        let near = grab(cx.zoom);
+        let on = |v: &Value, t: f64| s(v, "type") == Some("text") && fl_text::draw::hit(v, e.x, e.y, t);
         if let Some(sh) = current_shape(self, cx.store) {
-            if fl_text::draw::hit(&sh, e.x, e.y, tol) {
+            let mine = s(&sh, "id").unwrap_or("").to_string();
+            // A little outside the letters still counts, as that is where a highlight from either end begins; another text right under the
+            // press has it first, and an empty one has no letters to miss.
+            let inside = on(&sh, tol) || (!s(&sh, "text").unwrap_or("").is_empty() && on(&sh, near) && !active_shapes(cx.store).iter().any(|v| s(v, "id") != Some(mine.as_str()) && on(v, tol)));
+            if inside {
                 let at = text_index(&sh, e.x, e.y);
                 let clicks = self.text.clicked(e, cx.zoom);
                 let ses = self.text.session.as_mut().expect("checked");
@@ -251,7 +257,8 @@ impl Draw {
             }
         }
         self.text_stop(cx);
-        let hit = active_shapes(cx.store).into_iter().rev().find(|v| s(v, "type") == Some("text") && fl_text::draw::hit(v, e.x, e.y, tol));
+        let shapes = active_shapes(cx.store);
+        let hit = [tol, near].into_iter().find_map(|t| shapes.iter().rev().find(|v| on(v, t))).cloned();
         self.text.clicks_so_far(e, 1);
         match hit {
             Some(sh) => {
@@ -546,6 +553,14 @@ impl Draw {
             _ => {}
         }
     }
+}
+
+/// How far outside its letters a press still lands in a text, in screen pixels.
+const GRAB_PX: f64 = 20.0;
+
+/// `GRAB_PX` as document pixels.
+pub(super) fn grab(zoom: f64) -> f64 {
+    GRAB_PX / zoom.max(1e-6)
 }
 
 /// The letter position nearest a point on the stage, for a text shape.

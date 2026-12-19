@@ -1125,6 +1125,34 @@ fn picked(run: &Run) -> (usize, usize) {
 }
 
 #[test]
+fn words_are_highlighted_from_just_outside_either_end() {
+    let doc = scenes()[0]["doc"].clone();
+    let mut run = Run::new(&doc);
+    run.store.set_ui_with(|ui| {
+        ui.tool = "text".into();
+        ui.zoom = 1.0;
+    });
+    tap(&mut run, Tool::Text, text_pointer(100.0, 60.0, 0.0), &[]);
+    typed(&mut run, &[egui::Event::Text("hello".into())]);
+    let b = fl_text::draw::prepared(&texts(&run)[0]).layout.bbox;
+    let p = |x: f64, t: f64| text_pointer(x, 85.0, t);
+    let (left, right) = (100.0 + b.x, 100.0 + b.x + b.w);
+    // Right to left, from a little past the last letter to a little before the first; then the other way.
+    tap(&mut run, Tool::Text, p(right + 15.0, 1000.0), &[p(right - 30.0, 1100.0), p(left - 15.0, 1200.0)]);
+    let ends = |run: &Run| { let s = run.draw.text.session.as_ref().unwrap(); (s.anchor, s.caret) };
+    assert_eq!(ends(&run), (5, 0));
+    tap(&mut run, Tool::Text, p(left - 15.0, 3000.0), &[p(right + 15.0, 3200.0)]);
+    assert_eq!(ends(&run), (0, 5));
+    // The same with the text not yet opened.
+    typed(&mut run, &[key(egui::Key::Escape, egui::Modifiers::NONE)]);
+    tap(&mut run, Tool::Text, p(right + 15.0, 5000.0), &[p(left - 15.0, 5200.0)]);
+    assert_eq!(ends(&run), (5, 0));
+    // Well away from the letters is still a new text.
+    tap(&mut run, Tool::Text, p(right + 60.0, 7000.0), &[]);
+    assert!(run.draw.text.session.as_ref().unwrap().id.is_none());
+}
+
+#[test]
 fn a_double_click_in_text_takes_the_word_a_triple_click_all_of_it_and_shift_the_stretch_between() {
     let doc = scenes()[0]["doc"].clone();
     let mut run = Run::new(&doc);

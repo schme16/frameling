@@ -47,9 +47,9 @@ pub fn num_field(ui: &mut Ui, s: Skin, id: Id, text: &str, suffix: &str, boxr: R
     let mut now = draft.clone().unwrap_or_else(|| text.to_string());
     let suffix_w = if suffix.is_empty() { 0.0 } else { ui.painter().layout_no_wrap(suffix.to_string(), font(s.look, 400, m.fs_small), s.pal.faint).size().x + 10.0 };
     let edit_r = Rect::from_min_max(pos2(boxr.left() + 8.0, boxr.top()), pos2(boxr.right() - suffix_w - 4.0, boxr.bottom()));
-    let te = egui::TextEdit::singleline(&mut now).id(id).frame(egui::Frame::NONE).margin(egui::Margin::ZERO).font(font(s.look, 400, m.fs)).text_color(s.pal.text).align(egui::Align2::LEFT_CENTER).desired_width(edit_r.width());
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(edit_r));
-    let resp = child.add(te);
+    let te = egui::TextEdit::singleline(&mut now).id(id).font(font(s.look, 400, m.fs)).text_color(s.pal.text);
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(boxr));
+    let resp = crate::app::controls::edit_in(&mut child, boxr, edit_r, te);
     if !suffix.is_empty() {
         let g = ui.painter().layout_no_wrap(suffix.to_string(), font(s.look, 400, m.fs_small), s.pal.faint);
         ui.painter().galley(pos2(boxr.right() - 8.0 - g.size().x, boxr.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);

@@ -22,6 +22,7 @@ fl-text = { path = "../fl-text" }
 fl-particles = { path = "../fl-particles" }
 fl-geom = { path = "../fl-geom" }
 fl-export = { path = "../fl-export" }
+fl-font = { path = "../fl-font" }
 fl-audio = { path = "../fl-audio" }
 fl-lipsync = { path = "../fl-lipsync" }
 fl-import = { path = "../fl-import" }

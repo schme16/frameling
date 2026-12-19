@@ -16,7 +16,7 @@ use fl_pen::stream::ToolPointer;
 use fl_pixel::ink::Ink;
 use fl_pixel::px::doc_to_pixel;
 use fl_text::edit;
-use fl_text::pixel::{caret_rect, index_at, inside_text, kept_text_at, kept_texts, layout_pixel_text, selection_rects, KeptText, PixelLayout, PixelTextStyle, DEFAULT_PIXEL_TEXT};
+use fl_text::pixel::{caret_rect, index_at, inside_text, kept_text_at, kept_text_near, kept_texts, selection_rects, KeptText, PixelLayout, PixelTextStyle, DEFAULT_PIXEL_TEXT};
 use serde_json::Value;
 use super::text_look::set_pixel_look;
 use fl_text::parts::Look;
@@ -137,7 +137,7 @@ fn chars_at(t: &str, (a, b): (usize, usize)) -> (usize, usize) {
 }
 
 impl Session {
-    fn layout(&self) -> PixelLayout {
+    pub(super) fn layout(&self) -> PixelLayout {
         self.layout_trying(None)
     }
 
@@ -209,10 +209,16 @@ impl Draw {
         let ps = f_or(layer, "pixelSize", 1.0).max(1.0);
         let cell = doc_to_pixel(e.x, e.y, ps);
         let layer_id = s(layer, "id").unwrap_or("").to_string();
+        let give = ((super::text::grab(cx.zoom) / ps).ceil() as i64).max(1);
         if let Some(ses) = self.text.pixel.as_ref() {
             let l = ses.layout();
             let (x, y) = (cell.x - ses.at.0, cell.y - ses.at.1);
-            if ses.layer_id == s(layer, "id").unwrap_or("") && inside_text(&l, x, y, 1) {
+            // A little outside the letters still counts, as that is where a highlight from either end begins; other words right under the press
+            // have it first, and an empty box has no letters to miss.
+            let mine = ses.editing.as_ref().map(|(id, _)| id.clone());
+            let other = || drawing_at(cx.store.doc(), &layer_id, cx.store.ui().frame).and_then(|d| kept_text_at(d, cell.x, cell.y)).is_some_and(|k| Some(k.id) != mine);
+            let near = inside_text(&l, x, y, 1) || (!ses.text.is_empty() && inside_text(&l, x, y, give) && !other());
+            if ses.layer_id == layer_id && near {
                 // The caret goes there: a double click takes the word, a triple click all of it, Shift keeps the other end.
                 let i = index_at(&l, x, y);
                 let clicks = self.text.clicked(e, cx.zoom);
@@ -236,14 +242,14 @@ impl Draw {
             let again = cx.choices.current_choice("text.pixelClickAway").as_deref() == Some("new");
             self.pixel_text_stop(cx);
             // Words already kept there open for typing whatever the choice says.
-            if !again && !self.pixel_text_open(&layer_id, cell.x, cell.y, cx) {
+            if !again && !self.pixel_text_open(&layer_id, cell.x, cell.y, give, cx) {
                 return;
             }
             if self.text.pixel.is_some() {
                 self.text.clicks_so_far(e, 1);
                 return;
             }
-        } else if self.pixel_text_open(&layer_id, cell.x, cell.y, cx) {
+        } else if self.pixel_text_open(&layer_id, cell.x, cell.y, give, cx) {
             self.text.clicks_so_far(e, 1);
             return;
         }
@@ -259,10 +265,11 @@ impl Draw {
 
     /// Opens the kept text under a cell of a layer for typing, with the caret where the click was: its look becomes the tool's. False when
     /// there are no kept words there.
-    fn pixel_text_open(&mut self, layer_id: &str, x: i64, y: i64, cx: &mut Cx) -> bool {
+    /// `give` is how many cells outside the letters still count.
+    fn pixel_text_open(&mut self, layer_id: &str, x: i64, y: i64, give: i64, cx: &mut Cx) -> bool {
         let frame = cx.store.ui().frame;
         let Some(d) = drawing_at(cx.store.doc(), layer_id, frame) else { return false };
-        let Some(k) = kept_text_at(d, x, y) else { return false };
+        let Some(k) = kept_text_at(d, x, y).or_else(|| kept_text_near(d, x, y, give)) else { return false };
         let drawing_id = s(d, "id").unwrap_or("").to_string();
         let i = index_at(&k.layout(), x - k.x, y - k.y);
         set_style(|st| *st = k.style.clone());
@@ -283,7 +290,7 @@ impl Draw {
             self.drop_floating(cx);
         }
         let cell = doc_to_pixel(e.x, e.y, f_or(layer, "pixelSize", 1.0).max(1.0));
-        if !self.pixel_text_open(s(layer, "id").unwrap_or(""), cell.x, cell.y, cx) {
+        if !self.pixel_text_open(s(layer, "id").unwrap_or(""), cell.x, cell.y, 1, cx) {
             return false;
         }
         self.forget_select_click();

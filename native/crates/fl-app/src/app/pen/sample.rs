@@ -151,6 +151,18 @@ pub struct Status {
     pub problem: Option<String>,
     /// Where the pen input comes from.
     pub via: Option<&'static str>,
+    /// When a real mouse last moved, and when the pen last pressed (our clock), where the listener can tell one from the other. Both drive
+    /// the one pointer, so without this a click of the mouse looks like the pen's copy of it. Only moving counts for the mouse: a tablet's
+    /// driver can send a pen button as a mouse click, and that is not a hand on the mouse.
+    pub mouse_at: Option<f64>,
+    pub pen_press_at: Option<f64>,
+}
+
+impl Status {
+    /// The mouse, not the pen, was the last one used on purpose. A pen lying on the tablet goes on sending hovers, which say nothing.
+    pub fn mouse_last(&self) -> bool {
+        self.mouse_at.is_some_and(|m| self.pen_press_at.is_none_or(|p| m > p))
+    }
 }
 
 #[derive(Clone, Default)]

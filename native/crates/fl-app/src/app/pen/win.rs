@@ -12,7 +12,7 @@ use super::native::{Frame, Sink, WinPen};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::UI::Input::Pointer::{GetPointerPenInfoHistory, GetPointerType, POINTER_PEN_INFO};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
-use windows_sys::Win32::UI::WindowsAndMessaging::{PT_PEN, WM_NCDESTROY, WM_POINTERCAPTURECHANGED, WM_POINTERDOWN, WM_POINTERLEAVE, WM_POINTERUP, WM_POINTERUPDATE};
+use windows_sys::Win32::UI::WindowsAndMessaging::{PT_PEN, GetMessageExtraInfo, WM_MOUSEMOVE, WM_NCDESTROY, WM_POINTERCAPTURECHANGED, WM_POINTERDOWN, WM_POINTERLEAVE, WM_POINTERUP, WM_POINTERUPDATE};
 
 /// Any number: it says which of this window's subclasses is ours.
 const SUBCLASS_ID: usize = 0xBA_220;
@@ -50,6 +50,12 @@ unsafe extern "system" fn subclass(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             let mut kind = 0;
             if unsafe { GetPointerType(id, &mut kind) } != 0 && kind == PT_PEN {
                 sink.push(&[Frame { in_range: false, ..Default::default() }]);
+            }
+        }
+        // A mouse that moves, unless it is a pen or a finger the system passes off as one, which it signs (`MI_WP_SIGNATURE`).
+        WM_MOUSEMOVE => {
+            if unsafe { GetMessageExtraInfo() } as u32 & 0xffff_ff00 != 0xff51_5700 {
+                sink.mouse_moved(((lparam & 0xffff) as i32, (lparam >> 16 & 0xffff) as i32));
             }
         }
         WM_NCDESTROY => {

@@ -396,9 +396,9 @@ impl Editor {
         // The name box: the page colour, a line round it, big bold words.
         let m = look.metrics();
         pc.ui.painter().rect_filled(name_r, cr(m.radius_small), pal.bg);
-        let mut child = pc.ui.new_child(egui::UiBuilder::new().max_rect(name_r.shrink2(vec2(10.0, 0.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
-        let te = egui::TextEdit::singleline(&mut name).id(id).frame(egui::Frame::NONE).margin(egui::Margin::ZERO).font(font(look, 800, 16.0)).text_color(pal.text).hint_text(egui::RichText::new("Name your theme").color(pal.faint)).desired_width(name_r.width() - 20.0).align(egui::Align2::LEFT_CENTER);
-        let resp = child.add(te);
+        let mut child = pc.ui.new_child(egui::UiBuilder::new().max_rect(name_r));
+        let te = egui::TextEdit::singleline(&mut name).id(id).font(font(look, 800, 16.0)).text_color(pal.text).hint_text(egui::RichText::new("Name your theme").color(pal.faint));
+        let resp = crate::app::controls::edit_in(&mut child, name_r, name_r.shrink2(vec2(10.0, 0.0)), te);
         pc.ui.painter().rect_stroke(name_r, cr(m.radius_small), Stroke::new(1.0, pal.line), StrokeKind::Inside);
         if resp.has_focus() {
             pc.ui.painter().rect_stroke(name_r, cr(m.radius_small), Stroke::new(2.0, pal.focus), StrokeKind::Outside);
@@ -663,9 +663,9 @@ impl Editor {
         let mut text: String = if focused { c.ui.ctx().data(|d| d.get_temp(id.with("buf"))).unwrap_or_else(|| value.to_string()) } else { value.to_string() };
         let before = text.clone();
         p.rect_filled(hr, cr(m.radius_small), pal.bg);
-        let mut child = c.ui.new_child(egui::UiBuilder::new().max_rect(hr.shrink2(vec2(8.0, 0.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
-        let te = egui::TextEdit::singleline(&mut text).id(id).frame(egui::Frame::NONE).margin(egui::Margin::ZERO).font(mono(m.fs_small)).text_color(pal.text).desired_width(hex_w - 16.0).char_limit(7).align(egui::Align2::LEFT_CENTER);
-        let resp = child.add(te);
+        let mut child = c.ui.new_child(egui::UiBuilder::new().max_rect(hr));
+        let te = egui::TextEdit::singleline(&mut text).id(id).font(mono(m.fs_small)).text_color(pal.text).char_limit(7);
+        let resp = crate::app::controls::edit_in(&mut child, hr, hr.shrink2(vec2(8.0, 0.0)), te);
         p.rect_stroke(hr, cr(m.radius_small), Stroke::new(1.0, pal.line), StrokeKind::Inside);
         if resp.has_focus() {
             p.rect_stroke(hr, cr(m.radius_small), Stroke::new(2.0, pal.focus), StrokeKind::Outside);

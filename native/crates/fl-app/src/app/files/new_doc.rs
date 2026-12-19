@@ -316,6 +316,21 @@ pub fn new_sprite_doc(way: Way, width: f64, height: f64, blobs: &mut Blobs) -> O
     Some(doc)
 }
 
+/// A font to draw: an artboard for each printable ASCII character, named after it, all on one pixel layer. It opens on the capital A.
+pub fn new_font_doc(name: &str, width: f64, height: f64) -> (Value, Blobs) {
+    let mut blobs = Blobs::new();
+    let mut doc = new_sprite_doc(Way::Picture, width, height, &mut blobs).expect("a picture is always made");
+    let list = fl_font::chars::ascii();
+    fl_font::start::make_font(&mut doc, &list);
+    doc["name"] = json!(name);
+    doc["layers"][0]["name"] = json!("Letters");
+    doc["ext"][fl_font::info::KEY]["family"] = json!(name);
+    if let Some(b) = fl_font::glyphs::boards(&doc).iter().find(|b| b.ch == Some('A')) {
+        fl_doc::boards::switch_artboard(&mut doc, &b.id);
+    }
+    (doc, blobs)
+}
+
 // ---------------------------------------------------------------- small facts about a made drawing
 
 /// True when nothing is drawn yet: no shapes and no coloured pixels in any drawing. Blank starters show as sizes.

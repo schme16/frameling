@@ -3,8 +3,11 @@
 //! and held to the slider maths of today's (`fl_doc::tool_options`). Plain words, big targets, theme colours only.
 
 pub mod colour_field;
+#[cfg(test)]
+mod edit_tests;
 pub mod font_picker;
 pub mod inline;
+pub mod one_line;
 pub use colour_field::{colour_field, ColourField};
 
 use crate::app::shell::tip::TipExt;
@@ -533,6 +536,30 @@ pub fn fold<R>(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug,
     }
     ui.add_space(FIELD_GAP * 0.5);
     Some(body(ui))
+}
+
+/// Puts a one line text box in `boxr`, the box painted for it, with its words where `words` is. The whole box takes the press, edges and
+/// icon too: a highlight often starts a little before the first letter or after the last, and a press there must not let go of the box.
+pub fn edit_in(ui: &mut Ui, boxr: Rect, words: Rect, te: egui::TextEdit<'_>) -> egui::Response {
+    // The words sit in the middle of what the margins leave, so twice the difference moves them where they were asked for.
+    let off = 2.0 * (boxr.center().y - words.center().y);
+    let pad = margin_of(words.left() - boxr.left(), boxr.right() - words.right(), (-off).max(0.0), off.max(0.0));
+    let resp = ui.put(boxr, te.frame(egui::Frame::NONE.inner_margin(pad)).min_size(boxr.size()).desired_width(boxr.width()).align(egui::Align2::LEFT_CENTER));
+    one_line::one_line(ui.ctx(), resp.id, true);
+    resp
+}
+
+/// `edit_in` for a box of several lines, whose words start at the top.
+pub fn edit_lines_in(ui: &mut Ui, boxr: Rect, words: Rect, te: egui::TextEdit<'_>) -> egui::Response {
+    let pad = margin_of(words.left() - boxr.left(), boxr.right() - words.right(), words.top() - boxr.top(), boxr.bottom() - words.bottom());
+    let resp = ui.put(boxr, te.frame(egui::Frame::NONE.inner_margin(pad)).min_size(boxr.size()).desired_width(boxr.width()));
+    one_line::one_line(ui.ctx(), resp.id, false);
+    resp
+}
+
+fn margin_of(left: f32, right: f32, top: f32, bottom: f32) -> egui::Margin {
+    let n = |v: f32| v.round().clamp(0.0, 127.0) as i8;
+    egui::Margin { left: n(left), right: n(right), top: n(top), bottom: n(bottom) }
 }
 
 /// A single line text box in the raised colour, with a line round it (`.cv-hex-input`); red round it when `bad`. Says what changed.

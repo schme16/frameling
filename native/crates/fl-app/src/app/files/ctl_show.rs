@@ -78,6 +78,7 @@ impl Files {
             Modal::None => {}
             Modal::Sheet(sheet) => {
                 sheet.units = shell.prefs.units.clone();
+                sheet.fonts = shell.registry.get_command("font.new").is_some();
                 let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
                 let found = self.found.as_ref();
                 match sheet::show(ctx, &mut cx, sheet, found, &tz, now, Qx { on, here: on, q: &self.quill }) {
@@ -98,6 +99,7 @@ impl Files {
                     }
                     SheetOut::NotNow => self.dismiss_found(),
                     SheetOut::PixelChooser => modal = Modal::Pixel(Box::new(PixelChooser::new())),
+                    SheetOut::FontChooser => modal = Modal::Font(Box::new(FontChooser::new())),
                     SheetOut::Say { msg, warn } => {
                         shell.asks.toast(&msg, ToastOpts { kind: Some(if warn { AskKind::Warn } else { AskKind::Success }), ..Default::default() });
                     }
@@ -116,6 +118,15 @@ impl Files {
             Modal::Pixel(c) => {
                 let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
                 match pixel_chooser::show(ctx, &mut cx, c, Qx { on, here: on && !unsaved_open && !ask_open, q: &self.quill }) {
+                    PixelOut::Open => {}
+                    PixelOut::Close => modal = Modal::None,
+                    PixelOut::Back => modal = Modal::Sheet(Box::new(Sheet::new(SheetMode::New, false, &self.recent_for_cards()))),
+                    PixelOut::Start { doc, blobs, label } => self.guard(After::Make { doc, blobs, label }, shell, &mut acts),
+                }
+            }
+            Modal::Font(c) => {
+                let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
+                match font_chooser::show(ctx, &mut cx, c) {
                     PixelOut::Open => {}
                     PixelOut::Close => modal = Modal::None,
                     PixelOut::Back => modal = Modal::Sheet(Box::new(Sheet::new(SheetMode::New, false, &self.recent_for_cards()))),
