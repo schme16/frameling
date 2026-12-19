@@ -3574,6 +3574,30 @@
   ]
  },
  {
+  "id": "tabs.dropNew",
+  "title": "Dropping something on the plus in the tabs",
+  "question": "Make a new drawing that starts with what you dropped?",
+  "category": "Drawings",
+  "default": "make",
+  "dismiss": "cancel",
+  "help": "send-to-drawing",
+  "mustAsk": true,
+  "rememberOff": true,
+  "options": [
+   {
+    "value": "make",
+    "label": "Make a new drawing",
+    "detail": "It opens in a tab of its own. This drawing stays as it is."
+   },
+   {
+    "value": "cancel",
+    "label": "Never mind",
+    "detail": "Nothing changes.",
+    "once": true
+   }
+  ]
+ },
+ {
   "id": "tabs.longerLayer",
   "title": "A layer longer than the animation",
   "question": "The layers you're bringing in run longer than this drawing's animation. Make the animation longer, or cut them to fit?",

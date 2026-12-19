@@ -269,3 +269,46 @@ fn an_artboard_comes_in_beside_the_others_with_its_own_drawings() {
     // The open artboard is still the one you were on.
     assert_eq!(names(&store), vec!["Back", "Front"]);
 }
+
+#[test]
+fn a_new_drawing_starts_with_the_layer_and_the_settings_it_came_from() {
+    let (mut doc, blobs) = source();
+    doc["fps"] = json!(8);
+    doc["background"] = Value::Null;
+    doc["swatches"] = json!([{"id": "k", "name": "Beak", "color": "#fa0"}]);
+    let b = take_layers(&doc, &blobs, &["px".into()]).unwrap();
+    let (new, pics) = start_new(&b, &doc).unwrap();
+    let ls = layers(&new);
+    assert_eq!(ls.len(), 1, "just that layer, no empty one beside it");
+    assert_eq!(s_or_empty(&ls[0], "name"), "Sky");
+    assert_eq!(s_or_empty(&new, "name"), "Sky");
+    assert_eq!((f(&new, "width"), f(&new, "height"), f(&new, "fps"), f(&new, "length")), (64.0, 48.0, 8.0, 6.0));
+    assert!(new["background"].is_null(), "see-through stays see-through");
+    assert_eq!(new["swatches"], doc["swatches"]);
+    assert_ne!(new["id"], doc["id"]);
+    let dr = s_or_empty(&ls[0]["cels"][0], "drawingId");
+    assert_eq!(pics.get(&format!("drawing:{dr}")), Some(&vec![1u8, 2, 3, 4]));
+}
+
+#[test]
+fn a_new_drawing_can_start_from_a_folder_a_tile_map_shapes_or_an_artboard() {
+    let (_, blobs) = source();
+    let doc = foldered();
+    let (new, _) = start_new(&take_folder(&doc, &blobs, "o").unwrap(), &doc).unwrap();
+    assert_eq!((s_or_empty(&new, "name"), layers(&new).len(), new["folders"].as_object().unwrap().len()), ("Outer", 2, 2));
+
+    let (mut td, tb) = tiled(2);
+    td["tileset"]["gridX"] = json!(1);
+    let (new, _) = start_new(&take_layers(&td, &tb, &["t".into()]).unwrap(), &td).unwrap();
+    assert_eq!(crate::tiles::model::tiles_of(&new).len(), 2, "only the tiles it uses");
+    assert_eq!(f(&new["tileset"], "gridX"), 1.0);
+
+    let shape = json!({"id": "r", "type": "path", "paths": [], "fill": "#ff0000", "stroke": null, "opacity": 1});
+    let (new, _) = start_new(&take_shapes(&doc, &blobs, vec![shape]).unwrap(), &doc).unwrap();
+    assert_eq!((s_or_empty(&new, "name"), layers(&new).len()), ("From Bird", 1));
+
+    let b = take_board(&doc, &blobs, &crate::boards::active_id(&doc)).unwrap();
+    let (new, _) = start_new(&b, &doc).unwrap();
+    assert_eq!((layers(&new).len(), f(&new, "width")), (3, 64.0));
+    assert!(list(&new, "artboards").is_empty(), "the artboard is the page");
+}

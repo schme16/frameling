@@ -803,3 +803,78 @@ fn with_no_other_drawing_open_sending_says_so() {
 fn hints(acts: &[HostAction]) -> Vec<String> {
     acts.iter().filter_map(|a| if let HostAction::Hint(w) = a { Some(w.clone()) } else { None }).collect()
 }
+
+#[test]
+fn a_layer_let_go_on_the_plus_asks_and_then_starts_a_new_drawing_with_it() {
+    let mut r = rig("tab-start");
+    let a = r.make_file("a.frameling", "bouncing-ball");
+    r.open_in_tab(&a);
+    let (layer, width, fps) = {
+        let s = r.store.borrow();
+        let l = fl_doc::doc::layers(s.doc()).last().unwrap().clone();
+        (l, s.doc()["width"].clone(), s.doc()["fps"].clone())
+    };
+    let pick = || send_impl::Pick::Layers(vec![fl_doc::jv::s_or_empty(&layer, "id").to_string()]);
+    let tabs = r.files.tabs.len();
+
+    // Never mind: nothing happens.
+    send_impl::drop_on_tab(&r.files.ctx, send_impl::NEW_TAB, pick());
+    r.files.choices.set_choice("tabs.dropNew", Some("cancel"));
+    r.settle();
+    assert_eq!(r.files.tabs.len(), tabs);
+    assert_eq!(r.store.borrow().ui().file_path.as_deref(), a.to_str());
+
+    send_impl::drop_on_tab(&r.files.ctx, send_impl::NEW_TAB, pick());
+    r.files.choices.set_choice("tabs.dropNew", Some("make"));
+    r.settle();
+    assert_eq!(r.files.tabs.len(), tabs + 1);
+    let s = r.store.borrow();
+    let ls = fl_doc::doc::layers(s.doc());
+    assert_eq!(ls.len(), 1);
+    assert_eq!(ls[0]["name"], layer["name"]);
+    assert_eq!((&s.doc()["width"], &s.doc()["fps"]), (&width, &fps));
+    assert!(s.ui().dirty && s.ui().file_path.is_none(), "unsaved, so closing it asks");
+    drop(s);
+    let _ = std::fs::remove_dir_all(&r.dir);
+}
+
+#[test]
+fn an_artboard_or_shapes_let_go_on_the_plus_start_a_new_drawing_too() {
+    let mut r = rig("tab-start-more");
+    let a = r.make_file("a.frameling", "bouncing-ball");
+    r.open_in_tab(&a);
+    r.files.choices.set_choice("tabs.dropNew", Some("make"));
+    let all = fl_doc::doc::layers(r.store.borrow().doc()).len();
+    let tabs = r.files.tabs.len();
+    send_impl::drop_on_tab(&r.files.ctx, send_impl::NEW_TAB, send_impl::Pick::Board(String::new()));
+    r.settle();
+    assert_eq!(r.files.tabs.len(), tabs + 1);
+    assert_eq!(fl_doc::doc::layers(r.store.borrow().doc()).len(), all, "the whole artboard");
+
+    let shape = {
+        let s = r.store.borrow();
+        let d = s.doc();
+        fl_doc::doc::layers(d).iter().find_map(|l| {
+            let dr = fl_format::packed::drawing_cloned(d, l["cels"][0]["drawingId"].as_str()?)?;
+            Some((l["id"].as_str()?.to_string(), dr["shapes"][0]["id"].as_str()?.to_string()))
+        }).expect("a shape on the first frame")
+    };
+    r.store.borrow_mut().set_ui(UiPatch { active_layer_id: Some(Some(shape.0)), frame: Some(0.0), selection: Some(vec![shape.1]), ..Default::default() });
+    send_impl::drop_on_tab(&r.files.ctx, send_impl::NEW_TAB, send_impl::Pick::Shapes);
+    r.settle();
+    assert_eq!(r.files.tabs.len(), tabs + 2);
+    assert_eq!(fl_doc::doc::layers(r.store.borrow().doc()).len(), 1, "a layer holding the shape");
+    let _ = std::fs::remove_dir_all(&r.dir);
+}
+
+#[test]
+fn a_drop_on_the_plus_waits_for_the_answer() {
+    let mut r = rig("tab-start-ask");
+    let a = r.make_file("a.frameling", "bouncing-ball");
+    r.open_in_tab(&a);
+    let tabs = r.files.tabs.len();
+    send_impl::drop_on_tab(&r.files.ctx, send_impl::NEW_TAB, send_impl::Pick::Layers(Vec::new()));
+    r.settle();
+    assert_eq!(r.files.tabs.len(), tabs, "nothing opens before a yes");
+    let _ = std::fs::remove_dir_all(&r.dir);
+}

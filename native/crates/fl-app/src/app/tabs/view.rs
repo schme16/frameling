@@ -40,6 +40,11 @@ pub struct RowOut {
     pub menu: Option<(u64, egui::Pos2)>,
 }
 
+/// The plus and the empty part of the row after it, up to the list button, when the tabs end at `x`.
+pub fn free_space(area: Rect, x: f32) -> Rect {
+    Rect::from_min_max(pos2(x, area.top() + 4.0), pos2((area.right() - 32.0).max(x + 32.0), area.bottom()))
+}
+
 /// Where a tab dragged along the row belongs: the place whose tab is under the pointer (`rects` are the shown tabs left to right, with
 /// their place in the whole list). None while it is still over its own place, or off the row.
 pub fn drag_target(rects: &[(usize, Rect)], from: usize, x: f32) -> Option<usize> {
@@ -86,6 +91,16 @@ pub fn show(ui: &mut Ui, tabs: &[RowTab], active: usize, pal: &Palette, look: Lo
     let mut x = area.left();
     // A layer or an artboard dragged over a tab: that tab lights up, ready to take it.
     let drop_over = crate::app::files::ctl::send_impl::hovered_tab(ui.ctx());
+    // A word under the place a drag is over, on top of whatever is below, so it's plain what letting go will do.
+    let drop_word = |ui: &Ui, r: Rect, text: &str| {
+        let words = ui.painter().layout_no_wrap(text.into(), font(look, 600, m.fs_small), pal.chosen_fg);
+        let size = words.size() + vec2(16.0, 8.0);
+        let x = (r.left() + 6.0).min(area.right() - size.x).max(area.left());
+        let pill = Rect::from_min_size(pos2(x, r.bottom() + 6.0), size);
+        let fg = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("tab-drop-word")));
+        fg.rect_filled(pill, CornerRadius::same(radius), pal.chosen_bg);
+        fg.galley(pill.min + vec2(8.0, 4.0), words, egui::Color32::PLACEHOLDER);
+    };
     let mut rects = Vec::new();
     let mut placed: Vec<(usize, Rect)> = Vec::new();
     let mut dragging: Option<(usize, u64, f32)> = None;
@@ -121,12 +136,7 @@ pub fn show(ui: &mut Ui, tabs: &[RowTab], active: usize, pal: &Palette, look: Lo
         } else if drop_over == Some(t.id) {
             ui.painter().rect_filled(r, top_round, pal.chosen_bg.gamma_multiply(0.35));
             ui.painter().rect_stroke(r.shrink(1.0), top_round, egui::Stroke::new(2.0, pal.chosen_bg), egui::StrokeKind::Inside);
-            // A word under it, over whatever is below, so it's plain what letting go will do.
-            let words = ui.painter().layout_no_wrap("Let go to copy it here".into(), font(look, 600, m.fs_small), pal.chosen_fg);
-            let pill = Rect::from_min_size(pos2(r.left() + 6.0, r.bottom() + 6.0), words.size() + vec2(16.0, 8.0));
-            let fg = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("tab-drop-word")));
-            fg.rect_filled(pill, CornerRadius::same(radius), pal.chosen_bg);
-            fg.galley(pill.min + vec2(8.0, 4.0), words, egui::Color32::PLACEHOLDER);
+            drop_word(ui, r, "Let go to copy it here");
         } else if hot {
             ui.painter().rect_filled(r, top_round, pal.hover_bg);
         }
@@ -162,7 +172,16 @@ pub fn show(ui: &mut Ui, tabs: &[RowTab], active: usize, pal: &Palette, look: Lo
         }
         x += w + GAP;
     }
+    // The plus and the empty row after it take a drop too: a new drawing. While a drag is over them a tab-to-be shows there.
+    let free = free_space(area, x);
+    rects.push((crate::app::files::ctl::send_impl::NEW_TAB, free));
     crate::app::files::ctl::send_impl::publish_tabs(ui.ctx(), rects);
+    if drop_over == Some(crate::app::files::ctl::send_impl::NEW_TAB) {
+        let r = Rect::from_min_size(free.min, vec2(free.width().min(w), free.height()));
+        ui.painter().rect_filled(r, top_round, pal.chosen_bg.gamma_multiply(0.35));
+        ui.painter().rect_stroke(r.shrink(1.0), top_round, egui::Stroke::new(2.0, pal.chosen_bg), egui::StrokeKind::Inside);
+        drop_word(ui, r, "Let go to start a new drawing");
+    }
     // A tab follows the pointer along the row, trading places as it goes, like a browser's.
     if let Some((from, id, x)) = dragging {
         if let Some(to) = drag_target(&placed, from, x) {
@@ -269,6 +288,18 @@ mod tests {
         assert_eq!(drag_target(&rects, 4, -20.0), Some(0), "past the left end: the first place");
         assert_eq!(drag_target(&rects, 0, 900.0), Some(4), "past the right end: the last place");
         assert_eq!(drag_target(&[], 0, 10.0), None);
+    }
+
+    #[test]
+    fn the_plus_and_the_row_after_it_take_a_drop_however_many_tabs_there_are() {
+        for (width, n) in [(1400.0, 1), (1400.0, 3), (1000.0, 30)] {
+            let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(width, ROW_H));
+            let (shown, w) = fit(width, n);
+            let x = shown as f32 * (w + GAP);
+            let free = free_space(area, x);
+            assert!(free.contains(pos2(x + 16.0, ROW_H / 2.0 + 2.0)), "the plus, with {n} tabs");
+            assert!(free.left() >= x && free.right() <= area.right(), "{free:?}");
+        }
     }
 
     #[test]

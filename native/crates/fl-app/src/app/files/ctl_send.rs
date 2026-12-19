@@ -44,6 +44,27 @@ fn drop_id() -> egui::Id {
     egui::Id::unique("tab-drop")
 }
 
+/// Stands for a tab that isn't there yet: the plus and the empty part of the row after it. A drop there starts a new drawing.
+pub const NEW_TAB: u64 = u64::MAX;
+
+/// A new drawing made from what was dropped, waiting for a yes.
+pub(super) struct Starting {
+    after: After,
+    answer: Rc<RefCell<Option<String>>>,
+}
+
+/// What a bundle holds, in words: `the layer "Cat"`.
+fn named(b: &Bundle) -> String {
+    let name = |v: &Value| fl_doc::jv::s_or_empty(v, "name").to_string();
+    match b.kind {
+        transfer::Kind::Layers if !b.folders.is_empty() => format!("the folder \"{}\"", name(&b.folders[0])),
+        transfer::Kind::Layers if b.items.len() == 1 => format!("the layer \"{}\"", name(&b.items[0])),
+        transfer::Kind::Layers => format!("{} layers", b.items.len()),
+        transfer::Kind::Shapes => "what you selected".to_string(),
+        transfer::Kind::Board => format!("the artboard \"{}\"", name(&b.items[0])),
+    }
+}
+
 /// The tab row says where each tab is (but the one in front, which can't take a drop) for the drags to find.
 pub fn publish_tabs(ctx: &egui::Context, rects: Vec<(u64, egui::Rect)>) {
     ctx.data_mut(|d| d.insert_temp(rects_id(), rects));
@@ -83,7 +104,7 @@ pub fn send_asking(ctx: &egui::Context, pick: Pick) {
 impl Files {
     /// Packs what goes, then sends it to `to`, or asks which drawing when there are several others.
     pub(super) fn start_send(&mut self, pick: Pick, to: Option<u64>, acts: &mut Vec<HostAction>) {
-        if self.sending.is_some() {
+        if self.sending.is_some() || self.starting.is_some() {
             return;
         }
         let made = {
@@ -106,6 +127,9 @@ impl Files {
             Ok(b) => b,
             Err(why) => return acts.push(HostAction::Hint(why)),
         };
+        if to == Some(NEW_TAB) {
+            return self.ask_start(bundle, acts);
+        }
         let others: Vec<(u64, String)> = self.tabs.tabs.iter().enumerate().filter(|(i, _)| *i != self.tabs.active).map(|(_, t)| (t.id, t.info.shown())).collect();
         if others.is_empty() {
             return acts.push(HostAction::Hint("There's no other drawing open to copy it to. Open one or start a new one (File > New), then try again.".into()));
@@ -113,13 +137,7 @@ impl Files {
         let to = to.filter(|t| others.iter().any(|(id, _)| id == t)).or_else(|| (others.len() == 1).then(|| others[0].0));
         let target = Rc::new(RefCell::new(None));
         if to.is_none() {
-            let what = match bundle.kind {
-                transfer::Kind::Layers if !bundle.folders.is_empty() => format!("the folder \"{}\"", fl_doc::jv::s_or_empty(&bundle.folders[0], "name")),
-                transfer::Kind::Layers if bundle.items.len() == 1 => format!("the layer \"{}\"", fl_doc::jv::s_or_empty(&bundle.items[0], "name")),
-                transfer::Kind::Layers => format!("{} layers", bundle.items.len()),
-                transfer::Kind::Shapes => "what you selected".to_string(),
-                transfer::Kind::Board => format!("the artboard \"{}\"", fl_doc::jv::s_or_empty(&bundle.items[0], "name")),
-            };
+            let what = named(&bundle);
             let options = others.iter().map(|(id, name)| ChoiceOption { once: Some(true), ..ChoiceOption::new(&id.to_string(), name) }).collect();
             let mut def = ChoiceDef::new("tabs.sendTo", "Copy to another drawing", &format!("Copy {what} into which drawing?"), options, &others[0].0.to_string(), "Drawings");
             def.must_ask = Some(true);
@@ -135,6 +153,54 @@ impl Files {
         self.ctx.request_repaint();
     }
 
+    /// Something was let go on the plus or the empty part of the row: asks whether to start a new drawing with a copy of it.
+    fn ask_start(&mut self, bundle: Bundle, acts: &mut Vec<HostAction>) {
+        let made = transfer::start_new(&bundle, self.store.borrow().doc());
+        let (doc, blobs) = match made {
+            Ok(m) => m,
+            Err(why) => return acts.push(HostAction::Hint(why)),
+        };
+        let what = named(&bundle);
+        let loaded = Box::new(Loaded { doc, manifest: Value::Null, warnings: Vec::new(), blobs, history: None });
+        // It has no file yet, so it shows as unsaved and closing it asks.
+        let after = After::Load { path: None, loaded, dirty: true, recent: false, hint: Some(format!("A new drawing, started with {what}.")) };
+        // The question names what was dropped, so it is worded afresh each time.
+        let plain = self.choices.get_choice_def("tabs.dropNew");
+        if let Some(plain) = &plain {
+            let mut def = (**plain).clone();
+            def.title = "Make a new drawing?".into();
+            def.question = if bundle.kind == transfer::Kind::Board {
+                format!("Make a new drawing from {what}? It gets a copy of everything on it, with the same page size, speed and background.")
+            } else {
+                format!("Make a new drawing that starts with {what}? It gets a copy, and the same page size, speed, length and background as this drawing.")
+            };
+            self.choices.register_choice(def);
+        }
+        let answer = Rc::new(RefCell::new(None));
+        let (a, ctx) = (answer.clone(), self.ctx.clone());
+        let _ = self.choices.choose("tabs.dropNew", move |v| {
+            *a.borrow_mut() = Some(v);
+            ctx.request_repaint();
+        });
+        // Preferences keeps the plain wording.
+        if let Some(plain) = plain {
+            self.choices.register_choice((*plain).clone());
+        }
+        self.starting = Some(Starting { after, answer });
+        self.ctx.request_repaint();
+    }
+
+    /// Opens the new drawing in a tab once the answer is yes. A no, or a sheet closed without an answer, drops it.
+    fn start_frame(&mut self) {
+        let Some(s) = self.starting.take() else { return };
+        let answer = s.answer.borrow().clone();
+        match answer.as_deref() {
+            Some("make") => self.tab_ops.push(tabs_impl::TabOp::Open(s.after)),
+            None if self.dialog_up() => self.starting = Some(s),
+            _ => {}
+        }
+    }
+
     /// Moves a send along, a step a frame: the drawing comes forward, a question is answered, it goes in, you go back (or not).
     pub(super) fn send_frame(&mut self, acts: &mut Vec<HostAction>) {
         if let Some((tab, pick)) = self.ctx.data_mut(|d| {
@@ -144,6 +210,7 @@ impl Files {
         }) {
             self.start_send(pick, Some(tab), acts);
         }
+        self.start_frame();
         let Some(mut s) = self.sending.take() else { return };
         let calm = matches!(self.busy, Busy::Idle | Busy::Writing { .. }) && !self.store.borrow().swap_refused() && self.unsaved.is_none() && self.quit_sheet.is_none() && self.quit_run.is_none();
         if s.to.is_none() {

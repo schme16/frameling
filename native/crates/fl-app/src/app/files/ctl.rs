@@ -188,6 +188,8 @@ pub struct Files {
     tab_ops: Vec<tabs_impl::TabOp>,
     /// Something on its way to another open drawing (`ctl_send.rs`).
     sending: Option<send_impl::Sending>,
+    /// A new drawing to start from something dropped on the plus, while it is asked about (`ctl_send.rs`).
+    starting: Option<send_impl::Starting>,
     /// The list of drawings is open under this button.
     pub tabs_list: Option<egui::Rect>,
     /// Where the row was last drawn, so the list can open under it when a command asks for it.
@@ -295,6 +297,7 @@ impl Files {
             tabs: TabList::new(),
             tab_ops: Vec::new(),
             sending: None,
+            starting: None,
             tabs_list: None,
             tabs_button: egui::Rect::NOTHING,
             tab_menu: None,

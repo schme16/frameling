@@ -625,5 +625,54 @@ pub fn put(store: &mut Store, b: &Bundle, fit: Fit) -> Result<String, String> {
     Ok(words)
 }
 
+/// What a new drawing started from a bundle is called: the layer, folder or artboard it starts with, else the drawing it came from.
+pub fn start_name(b: &Bundle) -> String {
+    let own = match (&b.kind, b.folders.first()) {
+        (Kind::Shapes, _) => "",
+        (_, Some(fo)) => s_or_empty(fo, "name"),
+        _ if b.items.len() == 1 => s_or_empty(&b.items[0], "name"),
+        _ => "",
+    };
+    match (own, b.from.as_str()) {
+        ("", "") => "Untitled".into(),
+        ("", from) => format!("From {from}"),
+        (own, _) => own.to_string(),
+    }
+}
+
+/// A new drawing that starts with what is in the bundle and nothing else, set up like the one it came from (`doc`): its page size,
+/// speed, length, background, swatches and tile grid. An artboard brings its own page instead.
+pub fn start_new(b: &Bundle, doc: &Value) -> Result<(Value, fl_format::load::Blobs), String> {
+    let mut page = crate::new_doc::new_doc(&crate::new_doc::NewDoc { name: Some(start_name(b)), ..Default::default() });
+    for k in ["width", "height", "fps", "length", "background", "animated", "swatches"] {
+        if let Some(v) = doc.get(k) {
+            page[k] = v.clone();
+        }
+    }
+    if let (false, Some(ts)) = (b.tiles.is_empty(), doc.get("tileset").filter(|t| t.is_object())) {
+        page["tileset"] = ts.clone();
+        page["tileset"]["tiles"] = json!([]);
+    }
+    let mut b = b.clone();
+    if b.kind == Kind::Board {
+        // The artboard is the page: its settings go on it, and its layers come in like any others.
+        let mut content = b.items[0].get("content").cloned().unwrap_or(Value::Null);
+        b.items = list(&content, "layers").to_vec();
+        b.kind = Kind::Layers;
+        content["layers"] = json!([]);
+        crate::boards::put_content(&mut page, &content);
+    }
+    page["layers"] = json!([]);
+    // What the page itself keeps in blobs (an artboard's sound) stays under the names it has.
+    let mut kept = BTreeSet::new();
+    walk(&page, &mut Vec::new(), &mut Vec::new(), &mut kept);
+    let mut store = Store::new(page);
+    for (k, bytes) in b.blobs.iter().filter(|(k, _)| kept.contains(k)) {
+        store.blobs.insert(k.clone(), bytes.clone());
+    }
+    put(&mut store, &b, Fit::Longer)?;
+    Ok((store.doc().clone(), store.blobs.clone()))
+}
+
 #[cfg(test)]
 mod tests;
