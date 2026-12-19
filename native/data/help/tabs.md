@@ -6,6 +6,8 @@ Work on several drawings at once. Each open drawing gets its own tab in the row 
 
 If you open a file that is already open, Frameling takes you to its tab instead of opening it twice. And if the drawing you're on is a blank page you haven't touched, the new one simply takes its place.
 
+If one of several won't open, the rest still do.
+
 ## Switching
 
 Click a tab, or press **Ctrl+Tab** to go to the next one and **Ctrl+Shift+Tab** to go back. After the last tab it goes round to the first. Switching is instant, because nothing is read from the disk again. On a Mac it's **Control+Tab**, as Cmd+Tab switches apps.

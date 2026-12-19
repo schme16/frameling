@@ -689,6 +689,99 @@ fn the_tabs_open_last_time_come_back_when_the_answer_is_to_reopen_them() {
     let _ = std::fs::remove_dir_all(&r.dir);
 }
 
+/// Runs frames, handing over each file the window is asked for; the ones named in `bad` would not open. Returns the order asked and what was told.
+fn run_queue(r: &mut Rig, bad: &[&PathBuf]) -> (Vec<PathBuf>, Vec<String>) {
+    let (mut asked, mut told) = (Vec::new(), Vec::new());
+    let t0 = std::time::Instant::now();
+    while r.files.reopen.active() {
+        assert!(t0.elapsed().as_secs() < 10, "the queue never finished");
+        for act in r.frame() {
+            match act {
+                HostAction::Open(p) if bad.contains(&&p) => {
+                    asked.push(p.clone());
+                    assert!(r.files.would_not_open(&p, "It is not a drawing."));
+                }
+                HostAction::Open(p) => {
+                    asked.push(p.clone());
+                    r.open_in_tab_no_settle(&p);
+                }
+                HostAction::Tell(t) => told.push(t),
+                _ => {}
+            }
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    r.settle();
+    (asked, told)
+}
+
+#[test]
+fn one_of_several_dropped_files_that_will_not_open_does_not_hold_up_the_next() {
+    let mut r = rig("drop-several-bad");
+    let a = r.make_file("a.frameling", "blink");
+    let bad = r.dir.join("broken.frameling");
+    let b = r.make_file("b.frameling", "bouncing-ball");
+    r.files.open_several([&a, &bad, &b].iter().map(|p| p.to_string_lossy().into_owned()).collect());
+    let (asked, told) = run_queue(&mut r, &[&bad]);
+    assert_eq!(asked, [a, bad, b.clone()]);
+    assert_eq!(r.files.tabs.len(), 2);
+    assert_eq!(r.store.borrow().ui().file_path.as_deref(), b.to_str(), "the last one is in front");
+    assert_eq!(told, ["broken.frameling did not open. It is not a drawing."]);
+    let _ = std::fs::remove_dir_all(&r.dir);
+}
+
+#[test]
+fn the_next_file_waits_while_one_is_still_being_read() {
+    let mut r = rig("drop-several-slow");
+    let a = r.make_file("a.frameling", "blink");
+    let b = r.make_file("b.frameling", "bouncing-ball");
+    r.files.open_several([&a, &b].iter().map(|p| p.to_string_lossy().into_owned()).collect());
+    let asks = |acts: Vec<HostAction>| acts.into_iter().filter(|a| matches!(a, HostAction::Open(_))).count();
+    assert_eq!(asks(r.frame()), 1);
+    r.files.reading = true;
+    let at = |r: &mut Rig, time: f64| {
+        r.ctx.begin_pass(egui::RawInput { time: Some(time), ..Default::default() });
+        let acts = r.files.frame(&mut r.shell);
+        r.ctx.end_pass().textures_delta.clear();
+        acts
+    };
+    // Two minutes of reading: nothing else is asked for, and the wait for its tab starts only when the reading is over.
+    for t in [30.0, 60.0, 120.0] {
+        assert_eq!(asks(at(&mut r, t)), 0);
+    }
+    r.files.reading = false;
+    assert_eq!(asks(at(&mut r, 121.0)), 0);
+    assert!(!r.files.would_not_open(&b, "x"), "only the file being waited for counts");
+    let _ = std::fs::remove_dir_all(&r.dir);
+}
+
+#[test]
+fn files_dropped_while_the_reopen_question_is_up_open_even_when_the_answer_is_start_fresh() {
+    let mut r = rig("drop-fresh");
+    let a = r.make_file("a.frameling", "blink");
+    let b = r.make_file("b.frameling", "bouncing-ball");
+    let c = r.make_file("c.frameling", "blink");
+    let dir = r.dir.join("config").join("autosave");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("session.json"), session_json_for(&[&a, &b], Some(&a))).unwrap();
+    r.shell.prefs_win.choices.set_choice("tabs.reopen", Some("fresh"));
+    r.files.start_reopen();
+    r.files.open_several(vec![c.to_string_lossy().into_owned()]);
+    let (asked, told) = run_queue(&mut r, &[]);
+    assert_eq!(asked, [c]);
+    assert!(told.is_empty());
+    let _ = std::fs::remove_dir_all(&r.dir);
+}
+
+#[test]
+fn several_that_would_not_open_are_named_together() {
+    let f = |n: &[&str]| super::tabs_impl::failed_words(&n.iter().map(|n| (n.to_string(), "Why.".to_string())).collect::<Vec<_>>());
+    assert_eq!(f(&[]), None);
+    assert_eq!(f(&["a"]).unwrap(), "a did not open. Why.");
+    assert_eq!(f(&["a", "b", "c"]).unwrap(), "a, b and c did not open.");
+    assert_eq!(f(&["a", "b", "c", "d"]).unwrap(), "a and 3 others did not open.");
+}
+
 #[test]
 fn the_answer_to_start_fresh_leaves_the_start_screen_alone() {
     let mut r = rig("tab-fresh");

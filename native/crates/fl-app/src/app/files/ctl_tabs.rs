@@ -57,13 +57,21 @@ pub struct Reopen {
     paths: Vec<String>,
     front: Option<String>,
     asked: Option<Rc<RefCell<Option<String>>>>,
+    /// Files dropped on the window together, still to open. They come after the last run's, whatever was answered about those.
+    dropped: Vec<String>,
+    /// The file asked for and not in a tab yet, and when it was last seen being read.
     waiting: Option<(String, f64)>,
+    /// The ones that would not open, and why: told together once the rest are in.
+    failed: Vec<(String, String)>,
 }
+
+/// How long a file that has been read may take to get its tab before the next one goes ahead (a safety net: it takes a frame or two).
+const LANDING: f64 = 20.0;
 
 impl Reopen {
     /// Still bringing tabs back (or waiting to be told whether to).
     pub fn active(&self) -> bool {
-        self.asked.is_some() || !self.paths.is_empty() || self.waiting.is_some() || self.front.is_some()
+        self.asked.is_some() || !self.paths.is_empty() || !self.dropped.is_empty() || self.waiting.is_some() || self.front.is_some() || !self.failed.is_empty()
     }
 }
 
@@ -525,7 +533,7 @@ impl Files {
         // A restart (Preferences, or Restart Frameling) brings every tab back without asking.
         if restarted {
             *answer.borrow_mut() = Some("reopen".to_string());
-            self.reopen = Reopen { paths, front, asked: Some(answer), waiting: None };
+            self.reopen = Reopen { paths, front, asked: Some(answer), ..Default::default() };
             return;
         }
         let (a, ctx) = (answer.clone(), self.ctx.clone());
@@ -533,7 +541,7 @@ impl Files {
             *a.borrow_mut() = Some(v);
             ctx.request_repaint();
         });
-        self.reopen = Reopen { paths, front, asked: Some(answer), waiting: None };
+        self.reopen = Reopen { paths, front, asked: Some(answer), ..Default::default() };
     }
 
     /// Several drawings dropped on the window at once: each opens in a tab of its own, one after another, and the last one is left in front.
@@ -541,10 +549,19 @@ impl Files {
         if paths.is_empty() {
             return;
         }
-        let mut queued = std::mem::take(&mut self.reopen.paths);
-        queued.extend(paths);
-        self.reopen.paths = queued;
+        self.reopen.dropped.extend(paths);
         self.ctx.request_repaint();
+    }
+
+    /// The window could not open this file. True when it was one of several, so it is told with the others and the next goes ahead at once.
+    pub fn would_not_open(&mut self, path: &std::path::Path, why: &str) -> bool {
+        if !self.reopen.waiting.as_ref().is_some_and(|(p, _)| std::path::Path::new(p) == path) {
+            return false;
+        }
+        self.reopen.waiting = None;
+        self.reopen.failed.push((crate::app::files::names::base_name(&path.to_string_lossy()).to_string(), why.to_string()));
+        self.ctx.request_repaint();
+        true
     }
 
     /// Brings the last run's tabs back one at a time (the window reads a file on a worker, one at a time), then the one that was in front.
@@ -557,12 +574,19 @@ impl Files {
             let Some(v) = a.borrow().clone() else { return };
             self.reopen.asked = None;
             if v != "reopen" {
-                self.reopen = Reopen::default();
-                return;
+                self.reopen.paths.clear();
+                self.reopen.front = None;
             }
         }
+        // One file is read at a time, however long it takes: asking for the next would throw this one away.
+        if self.reading {
+            if let Some((_, since)) = &mut self.reopen.waiting {
+                *since = now;
+            }
+            return;
+        }
         if let Some((p, since)) = self.reopen.waiting.clone() {
-            if self.tabs.find_path(&p).is_none() && now - since < 20.0 {
+            if self.tabs.find_path(&p).is_none() && now - since < LANDING {
                 self.ctx.request_repaint_after(Duration::from_millis(100));
                 return;
             }
@@ -570,10 +594,7 @@ impl Files {
         }
         if !self.reopen.paths.is_empty() {
             let p = self.reopen.paths.remove(0);
-            acts.push(HostAction::Open(PathBuf::from(&p)));
-            self.reopen.waiting = Some((p, now));
-            self.ctx.request_repaint_after(Duration::from_millis(100));
-            return;
+            return self.ask_for(p, now, acts);
         }
         if let Some(front) = self.reopen.front.take() {
             if let Some(i) = self.tabs.find_path(&front) {
@@ -581,6 +602,33 @@ impl Files {
                 self.tab_ops.push(TabOp::Switch(id));
             }
         }
+        if !self.reopen.dropped.is_empty() {
+            let p = self.reopen.dropped.remove(0);
+            return self.ask_for(p, now, acts);
+        }
+        if let Some(text) = failed_words(&std::mem::take(&mut self.reopen.failed)) {
+            acts.push(HostAction::Tell(text));
+        }
+    }
+
+    fn ask_for(&mut self, path: String, now: f64, acts: &mut Vec<HostAction>) {
+        acts.push(HostAction::Open(PathBuf::from(&path)));
+        self.reopen.waiting = Some((path, now));
+        self.ctx.request_repaint_after(Duration::from_millis(100));
+    }
+}
+
+/// What to say about the files that would not open: the reason when there is one, the names when there are a few, else how many.
+pub(super) fn failed_words(failed: &[(String, String)]) -> Option<String> {
+    match failed {
+        [] => None,
+        [(name, why)] => Some(format!("{name} did not open. {why}")),
+        _ if failed.len() <= 3 => {
+            let names: Vec<&str> = failed.iter().map(|(n, _)| n.as_str()).collect();
+            let (last, rest) = names.split_last()?;
+            Some(format!("{} and {last} did not open.", rest.join(", ")))
+        }
+        _ => Some(format!("{} and {} others did not open.", failed[0].0, failed.len() - 1)),
     }
 }
 

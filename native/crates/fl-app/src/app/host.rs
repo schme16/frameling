@@ -729,6 +729,11 @@ impl App {
             self.brush_import.drop_files(&[path]);
             return;
         }
+        // Another file is being read: this one waits its turn, so neither is lost.
+        if self.opening.as_ref().is_some_and(|o| o.path.is_some()) {
+            self.files.open_several(vec![path.to_string_lossy().into_owned()]);
+            return;
+        }
         self.status = Some(format!("Opening {}...", path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
         let ctx = ctx.clone();
         self.opening = Some(Opening::file(path, move || ctx.request_repaint()));
@@ -751,6 +756,7 @@ impl App {
                 HostAction::OpenDialog => self.open_dialog(&ctx),
                 HostAction::Open(p) => self.open(p, &ctx),
                 HostAction::Hint(h) => self.canvas.hint(h),
+                HostAction::Tell(t) => self.canvas.hint_long(t),
                 HostAction::Fresh => {
                     // A new drawing starts plainly: tile mode off, and the pencil for pixel art, the brush for the rest.
                     let mut o = self.overlays.opts.get();
@@ -786,7 +792,7 @@ impl App {
 
     fn take_opened(&mut self) {
         let Some(o) = self.opening.as_ref().and_then(Opening::poll) else { return };
-        self.opening = None;
+        let asked = self.opening.take().and_then(|o| o.path);
         match o {
             Opened::File { path, loaded, ms } => {
                 self.status = None;
@@ -801,8 +807,31 @@ impl App {
                 self.do_acts(acts);
                 self.pending_args = true;
             }
-            Opened::Failed { message, .. } => self.status = Some(message),
-            Opened::Cancelled => self.status = None,
+            Opened::Failed { path, message } => {
+                self.status = None;
+                self.tell_would_not_open(&path, &message);
+            }
+            // With a file named, the reading itself broke off; without, the Open dialog was closed.
+            Opened::Cancelled => {
+                self.status = None;
+                if let Some(path) = asked {
+                    self.tell_would_not_open(&path, "Frameling could not read that file.");
+                }
+            }
+        }
+    }
+
+    /// Says a file would not open. One of several is named at the end, once the rest are in. Over a drawing it is a note that goes away by
+    /// itself, never words left across the picture; with nothing open yet it stays in the middle of the window.
+    fn tell_would_not_open(&mut self, path: &std::path::Path, why: &str) {
+        if self.files.would_not_open(path, why) {
+            return;
+        }
+        let blank = crate::app::dock::timeline_panel::is_placeholder(self.store.borrow().doc());
+        if blank {
+            self.status = Some(why.to_string());
+        } else {
+            self.canvas.hint_long(why);
         }
     }
 
@@ -1459,6 +1488,7 @@ impl eframe::App for App {
         // The file commands that just ran: New, Save, Close... and what is being saved in the background.
         let acts = {
             let _p = crate::app::prof::span("files.frame");
+            self.files.reading = self.opening.as_ref().is_some_and(|o| o.path.is_some());
             self.files.frame(&mut self.shell)
         };
         self.do_acts(acts);

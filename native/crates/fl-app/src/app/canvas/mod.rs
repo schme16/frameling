@@ -335,6 +335,11 @@ impl CanvasView {
         self.hint = Some((text.into(), self.now_ms + 3200.0));
     }
 
+    /// A hint that stays up long enough to read a sentence or two.
+    pub fn hint_long(&mut self, text: impl Into<String>) {
+        self.hint = Some((text.into(), self.now_ms + 8000.0));
+    }
+
     /// The parts of a pixel stroke that have run onto other boards, shown over those boards as the open board's own part is. Set before `set_live`.
     pub fn set_extra_live(&mut self, extras: Vec<(crate::app::draw::dab::DabLive, (f64, f64))>) {
         self.extra_key = extras.iter().fold(0u64, |k, (s, _)| k.wrapping_mul(31).wrapping_add(std::rc::Rc::as_ptr(s) as usize as u64 & 0xffff_ffff));

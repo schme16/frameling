@@ -91,6 +91,8 @@ pub enum HostAction {
     Fresh,
     Open(PathBuf),
     Hint(String),
+    /// Like a hint, up long enough to read a sentence or two.
+    Tell(String),
     Quit,
 }
 
@@ -203,6 +205,8 @@ pub struct Files {
     quit_run: Option<Vec<(u64, bool)>>,
     /// What the last run left open, to offer when this one starts (`ctl_tabs.rs`).
     pub reopen: tabs_impl::Reopen,
+    /// The window is reading a file now (it says so before each frame).
+    pub reading: bool,
     /// The tabs and which one was in front, as last written to `session.json`.
     session_seen: String,
     /// Which version of each drawing its autosave copy has (by the drawing's id), and when it was last looked at.
@@ -305,6 +309,7 @@ impl Files {
             quit_sheet: None,
             quit_run: None,
             reopen: Default::default(),
+            reading: false,
             session_seen: String::new(),
             autosaved: HashMap::new(),
             last_tick: 0.0,
