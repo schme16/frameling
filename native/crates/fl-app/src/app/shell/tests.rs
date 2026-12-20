@@ -719,6 +719,19 @@ mod driven {
     }
 
     #[test]
+    fn pasting_the_picture_copy_left_is_the_paste_command_and_another_apps_picture_is_not() {
+        let (ctx, mut shell) = setup();
+        let (pasted, h) = counter();
+        shell.commands.register("edit.paste", h);
+        let pic = |w: usize| Event::PasteImage(std::sync::Arc::new(egui::ColorImage::filled([w, 4], egui::Color32::RED)));
+        shell.copied_picture = Some([6, 4]);
+        frame(&ctx, &mut shell, vec![pic(6)]);
+        assert_eq!(pasted.get(), 1);
+        frame(&ctx, &mut shell, vec![pic(9)]);
+        assert_eq!(pasted.get(), 1, "a picture from another app doesn't paste the old copy");
+    }
+
+    #[test]
     fn a_menu_key_does_nothing_while_the_palette_is_open_unless_it_is_global() {
         let (ctx, mut shell) = setup();
         let (n, h) = counter();

@@ -1,7 +1,7 @@
 //! What you can do with the selected shapes (`src/tools/edit-commands.ts`, `clipboard.ts`, `src/canvas/arrange.ts`): select all, delete,
 //! duplicate, copy, cut and paste, flip, arrange, nudge. The commands are handed to the shell's table (`commands.rs`), which only puts
 //! a `ToolCmd` in the queue; the drawing tools run it on the next frame, the same way they run a pen stroke. The copy lives in memory,
-//! so it works from one frame (or layer) to another and does not touch the system clipboard.
+//! so it works from one frame (or layer) to another. The computer's clipboard gets a picture of it (`copy_out.rs`).
 
 use super::edit::{active_drawing, active_layer};
 use super::handles::flip_matrix;
@@ -348,6 +348,7 @@ impl Draw {
 
     fn copy_selected(&mut self, store: &Store) {
         let sel = self.selected_now(store);
+        self.copied = super::copy_out::shapes_picture(store.doc(), &store.blobs, &self.kinds, &sel);
         let shapes = sel.iter().map(|sh| clone_shape(store.doc(), &self.kinds, sh, s(sh, "id").unwrap_or(""))).collect();
         self.clip = Clipboard { shapes, from: drawing_id(store), pastes: HashMap::new() };
         self.set_clip_flag(super::commands::HAS_SHAPES, self.clip.has_shapes());

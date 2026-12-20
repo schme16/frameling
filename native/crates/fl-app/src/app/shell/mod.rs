@@ -161,6 +161,8 @@ pub struct Shell {
     /// Where Copy, Cut and Paste go when a part of the window has its own meaning for them (the timeline's keys): the command it wants run
     /// in their place, or None. Asked with `edit.copy`, `edit.cut` or `edit.paste`.
     pub clipboard_route: Option<Rc<dyn Fn(&str) -> Option<&'static str>>>,
+    /// The size of the picture Copy last left on the computer's clipboard, to know it again when it is pasted.
+    pub copied_picture: Option<[usize; 2]>,
     notice: Option<(String, Instant)>,
     mac: bool,
     save_prefs: bool,
@@ -252,6 +254,7 @@ impl Shell {
             quill: crate::app::files::quill::Quill::new(),
             space_held: false,
             clipboard_route: None,
+            copied_picture: None,
             notice: None,
             mac: cfg!(target_os = "macos"),
             save_prefs: false,
@@ -425,7 +428,7 @@ impl Shell {
             Some(Action::Handler(h)) => (h.run)(),
             None => {}
         }
-        // Copying shapes leaves a note on the computer's clipboard too. Ctrl+V only reaches the app when the clipboard holds some text
+        // Copying leaves a note on the computer's clipboard too (a picture takes its place when there is one: `Draw::copied`). Ctrl+V only reaches the app when the clipboard holds some text
         // (egui turns it into a Paste event and sends nothing at all when it's empty), so without the note a paste from the keys did
         // nothing after a copy on a clean clipboard.
         if matches!(id, "edit.copy" | "edit.cut" | "timeline.copyKeys" | "timeline.cutKeys") {
@@ -631,7 +634,7 @@ impl Shell {
         let id = match e {
             Event::Copy => "edit.copy",
             Event::Cut => "edit.cut",
-            Event::Paste(_) => "edit.paste",
+            Event::Paste(_) | Event::PasteImage(_) => "edit.paste",
             _ => return None,
         };
         self.clipboard_route.as_ref().and_then(|r| r(id))
@@ -686,7 +689,7 @@ impl Shell {
                 Event::Key { key, pressed: true, .. } if focused && !typing && control_key(*key) => None,
                 Event::Key { key, physical_key, pressed: true, modifiers, .. } => Some(keyboard::key_event(*key, *physical_key, *modifiers)),
                 // Ctrl+C, X and V arrive as clipboard events, not as keys: outside a text box they are the Copy, Cut and Paste commands.
-                Event::Copy | Event::Cut | Event::Paste(_) if !typing && self.routed(e).is_some() => {
+                Event::Copy | Event::Cut | Event::Paste(_) | Event::PasteImage(_) if !typing && self.routed(e).is_some() => {
                     // The timeline has its own meaning for them while the pointer is over it (copying keys, not shapes).
                     let cmd = self.routed(e).expect("checked");
                     self.queue.push(cmd.to_string());
@@ -696,6 +699,12 @@ impl Shell {
                 Event::Copy if !typing => Some(clipboard_key("c", "KeyC", self.mac)),
                 Event::Cut if !typing => Some(clipboard_key("x", "KeyX", self.mac)),
                 Event::Paste(_) if !typing => Some(clipboard_key("v", "KeyV", self.mac)),
+                // A picture: the one Copy left there stands for Frameling's own copy. One from another app has a command of its own.
+                Event::PasteImage(img) if !typing && self.copied_picture == Some(img.size) => Some(clipboard_key("v", "KeyV", self.mac)),
+                Event::PasteImage(_) if !typing && !cx.overlay => {
+                    self.asks.toast("That's a picture from another app. \"Paste a picture as a reference\" (press Ctrl+K to find it) puts it behind your drawing.", crate::app::ask::ToastOpts { duration_ms: Some(9000), ..Default::default() });
+                    None
+                }
                 _ => None,
             };
             let Some(ev) = ev else { continue };

@@ -3470,7 +3470,7 @@
  {
   "id": "clipboard-system",
   "title": "Copy and paste with other apps",
-  "summary": "Paste a screenshot or a picture from a browser, send a drawing out to a chat, and move art between vector and pixel layers.",
+  "summary": "Send a drawing out to a chat or another app, and bring a screenshot or a picture from a browser in to draw over.",
   "section": "Drawing",
   "keywords": [
    "clipboard",

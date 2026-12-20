@@ -1063,13 +1063,17 @@ impl Draw {
         if let Some(f) = &self.px.float {
             let empty = vec![0u8; f.src.len()];
             let pixels = overlay_pixels(&empty, &f.src, f.width, f.height, f.dx, f.dy);
+            let size = grid_of(cx).map_or(1.0, |(l, ..)| f_or(&l, "pixelSize", 1.0));
+            self.copied = crate::app::draw::copy_out::pixels_picture(pixels.clone(), f.width, f.height, size);
             self.px.clip = Some(PixelClip { width: f.width, height: f.height, pixels, mask: f.mask_now(), words: f.words.iter().map(|k| KeptText { x: k.x + f.dx, y: k.y + f.dy, ..k.clone() }).collect(), only_words: f.only_words });
             self.px.clip_set = true;
             return true;
         }
-        let Some((_, w, h)) = grid_of(cx) else { return false };
+        let Some((layer, w, h)) = grid_of(cx) else { return false };
         let Some(m) = self.px.sel.clone().filter(|m| m.width == w && m.height == h) else { return false };
         let (grid, drawing) = grid_pixels(cx, w, h);
+        // The picture for other apps has the letters of any words in it, as they show.
+        self.copied = crate::app::draw::copy_out::pixels_picture(extract_pixels(&grid, &m), w, h, f_or(&layer, "pixelSize", 1.0));
         let (words, part) = self.picked_words(cx.store, &m);
         let only_words = !words.is_empty() && mask_empty(Some(&part));
         let pixels = if drawing.is_some() { extract_pixels(&grid, &part) } else { vec![0; w * h * 4] };

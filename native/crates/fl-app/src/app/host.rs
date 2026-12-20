@@ -2688,6 +2688,11 @@ impl App {
             if outs.iter().any(|o| matches!(o, fl_pen::stream::Out::Up { .. })) {
                 self.summary_in = 3;
             }
+            // What was copied goes to the computer's clipboard as a picture, for other apps.
+            if let Some(img) = self.draw.copied.take() {
+                self.shell.copied_picture = Some(img.size);
+                ctx.copy_image(img);
+            }
             for h in self.draw.hints.drain(..) {
                 self.canvas.hint(h);
             }

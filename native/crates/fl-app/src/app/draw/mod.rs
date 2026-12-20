@@ -18,6 +18,7 @@ pub mod anywhere;
 pub mod arrange_cmds;
 pub mod bucket;
 pub mod clip;
+pub mod copy_out;
 pub mod cut;
 pub mod commands;
 pub mod dab;
@@ -386,6 +387,8 @@ pub struct Draw {
     editor: Editor,
     pub sel: SelectState,
     clip: Clipboard,
+    /// A picture of what was just copied, for the host to put on the computer's clipboard.
+    pub copied: Option<egui::ColorImage>,
     kinds: ShapeKinds,
     /// Commands for the tools to run on the next frame (the shell's table puts them here).
     pub cmds: Rc<RefCell<Vec<ToolCmd>>>,
@@ -473,6 +476,7 @@ impl Default for Draw {
             editor: Editor::default(),
             sel: SelectState::default(),
             clip: Clipboard::default(),
+            copied: None,
             kinds: kinds::kinds(),
             cmds: Rc::default(),
             clip_has: Rc::default(),
