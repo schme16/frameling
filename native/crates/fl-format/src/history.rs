@@ -37,6 +37,7 @@ pub const HISTORY_DATA_ENTRY: &str = "history/data.bin";
 const MAX_STEPS: usize = 5000;
 const MAX_BLOCK_PIXELS: i64 = 1 << 26;
 const BIN: &str = "$bin";
+const BLOB: &str = "$blob";
 
 /// One undo step: what it did, and how to take it back.
 #[derive(Debug, Clone, PartialEq)]
@@ -180,7 +181,8 @@ fn pack(v: &Value, place: Place, bytes: &mut Bytes, blobs: &Blobs, depth: usize)
         return pack(&crate::packed::resolve(v), place, bytes, blobs, depth);
     }
     if let Some(key) = blob_key(v) {
-        let b = blobs.get(key).map(|b| b.as_slice()).unwrap_or(&[]);
+        // Bytes that aren't there can't be put back later, so the run of steps ends here.
+        let b = blobs.get(key).ok_or(Bad)?.as_slice();
         let kind = if place.key == Some("pixels") { Kind::U8c } else { Kind::U8 };
         let (o, l) = bytes.add(b);
         return Ok(bin(o, l, kind));
@@ -230,6 +232,10 @@ fn unpack(v: &Value, data: &[u8], blobs: &mut Blobs, depth: usize) -> R<Value> {
                     return Err(Bad);
                 }
                 return Ok(kind.to_doc(&data[at as usize..(at + len) as usize], blobs));
+            }
+            // A name from the memory of the app that saved it: the bytes it stood for aren't in the file.
+            if o.contains_key(BLOB) {
+                return Err(Bad);
             }
             let mut out = Obj::new();
             for (k, x) in o {
@@ -376,6 +382,10 @@ fn changed_rect(a: &[u8], b: &[u8], r: Rect) -> R<Option<Rect>> {
     let (mut x0, mut x1, mut y0, mut y1) = (w, -1i64, -1i64, -1i64);
     for y in 0..h {
         let row = y * w;
+        // Most rows of a stroke are the same, and whole rows compare far quicker than pixels.
+        if a[row * 4..(row + w) * 4] == b[row * 4..(row + w) * 4] {
+            continue;
+        }
         let Some(first) = (0..w).find(|&x| px(a, row + x) != px(b, row + x)) else { continue };
         let last = (first + 1..w).rev().find(|&x| px(a, row + x) != px(b, row + x)).unwrap_or(first);
         if y0 < 0 {
@@ -533,6 +543,11 @@ fn read_patches(v: Option<&Value>, data: &[u8], blobs: &mut Blobs) -> R<Vec<Patc
                 Value::String(k) => Seg::Key(k.clone()),
                 v => Seg::Index(whole(Some(v)).ok_or(Bad)?),
             });
+        }
+        // Files saved by 0.5.15 and earlier could hold only the name of a drawing's pixels, which says nothing once the app
+        // has closed. Undo stops short of such a step rather than scrambling the drawing.
+        if segs.last().is_some_and(|s| s.is_key(BLOB)) {
+            return Err(Bad);
         }
         out.push(Patch { op, path: segs, value: p.shift_remove("value") });
     }
@@ -702,6 +717,21 @@ fn drawing<'a>(doc: &'a Value, id: &str) -> Option<&'a Value> {
 
 const PIXEL_KEYS: [&str; 5] = ["pixels", "width", "height", "x", "y"];
 
+/// A step with every byte array named whole. A live step that swaps one for another holds just the new name, at
+/// `drawings/<id>/pixels/$blob`; the file needs the array itself, so it becomes a patch on `drawings/<id>/pixels`.
+fn whole_arrays(s: &Step) -> std::borrow::Cow<'_, Step> {
+    let named = |p: &Patch| p.op != Op::Remove && p.path.last().is_some_and(|k| k.is_key(BLOB));
+    if !s.patches.iter().chain(&s.inverse).any(named) {
+        return std::borrow::Cow::Borrowed(s);
+    }
+    let mut s = s.clone();
+    for p in s.patches.iter_mut().chain(&mut s.inverse).filter(|p| named(p)) {
+        p.path.pop();
+        p.value = p.value.take().map(|key| Value::Object(make(vec![(BLOB, key)])));
+    }
+    std::borrow::Cow::Owned(s)
+}
+
 /// The pixel drawings a step only changed by replacing their block (and nothing else about them), in the order the
 /// patches name them. Kinds are checked by the caller on both sides.
 fn diffable_candidates(s: &Step) -> Vec<String> {
@@ -771,6 +801,7 @@ fn walk_steps(list: &[Step], start: &Value, undo: bool, mut used: f64, limit: f6
     let mut out = Vec::new();
     let mut cur = start.clone();
     for s in list.iter().rev() {
+        let s = &*whole_arrays(s);
         let ids = diffable_candidates(s);
         let grab = |doc: &Value| -> Vec<(String, Value)> { ids.iter().map(|id| (id.clone(), drawing(doc, id).cloned().unwrap_or(Value::Null))).collect() };
         let was = grab(&cur);
