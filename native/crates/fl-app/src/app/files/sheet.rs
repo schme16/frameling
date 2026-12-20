@@ -85,7 +85,6 @@ pub struct Sheet {
     text_unit: String,
     text_dpi: f64,
     fps_text: String,
-    ps_text: String,
     recent: Vec<RecentFile>,
     pics: Pictures,
     pics_made: bool,
@@ -149,7 +148,7 @@ impl Sheet {
     }
 
     fn build(mode: SheetMode, custom: bool, spec: CustomSpec, recent: &[RecentFile], to_examples: bool) -> Sheet {
-        let mut s = Sheet { mode, custom_open: custom, name: spec.name.clone(), w_text: String::new(), h_text: String::new(), dpi_text: String::new(), units: "px".into(), fonts: true, text_unit: "px".into(), text_dpi: 96.0, fps_text: String::new(), ps_text: String::new(), spec, recent: recent.to_vec(), pics: Pictures::empty(), pics_made: false, logo: None, scroll_to_examples: to_examples, clock: Clock::from_env(), dont_show: false, thumbs: None, px_size: SizeState::new(), favs: Vec::new(), favs_ver: u64::MAX, naming: None, renaming: None, naming_focused: false, tab_yours: false, yours: None };
+        let mut s = Sheet { mode, custom_open: custom, name: spec.name.clone(), w_text: String::new(), h_text: String::new(), dpi_text: String::new(), units: "px".into(), fonts: true, text_unit: "px".into(), text_dpi: 96.0, fps_text: String::new(), spec, recent: recent.to_vec(), pics: Pictures::empty(), pics_made: false, logo: None, scroll_to_examples: to_examples, clock: Clock::from_env(), dont_show: false, thumbs: None, px_size: SizeState::new(), favs: Vec::new(), favs_ver: u64::MAX, naming: None, renaming: None, naming_focused: false, tab_yours: false, yours: None };
         s.sync_text();
         s
     }
@@ -172,7 +171,6 @@ impl Sheet {
         }
         self.dpi_text = format!("{}", self.text_dpi);
         self.fps_text = num_text(self.spec.fps);
-        self.ps_text = num_text(self.spec.pixel_size);
     }
 
     fn read_text(&mut self) {
@@ -182,7 +180,6 @@ impl Sheet {
         self.spec.width = px(&self.w_text);
         self.spec.height = px(&self.h_text);
         self.spec.fps = n(&self.fps_text);
-        self.spec.pixel_size = n(&self.ps_text);
     }
 
 }
@@ -1003,7 +1000,6 @@ fn custom_form(ui: &mut Ui, cx: &mut Cx, s: &mut Sheet, outer_w: f32, out: &mut 
         Ticks,
         Dpi,
         Fps,
-        PixelSize,
         Naming,
         End,
     }
@@ -1013,9 +1009,6 @@ fn custom_form(ui: &mut Ui, cx: &mut Cx, s: &mut Sheet, outer_w: f32, out: &mut 
     }
     if !s.spec.pixel && unit != "px" {
         items.push(Item::Dpi);
-    }
-    if s.spec.pixel {
-        items.push(Item::PixelSize);
     }
     if s.naming.is_some() {
         items.push(Item::Naming);
@@ -1080,9 +1073,6 @@ fn custom_form(ui: &mut Ui, cx: &mut Cx, s: &mut Sheet, outer_w: f32, out: &mut 
                 }
                 Item::Fps => {
                     ix(ui, cx, "Frames a second", &mut s.fps_text, "");
-                }
-                Item::PixelSize => {
-                    ix(ui, cx, "Size of one pixel", &mut s.ps_text, "");
                 }
                 Item::Dpi => {
                     let before = s.dpi_text.clone();

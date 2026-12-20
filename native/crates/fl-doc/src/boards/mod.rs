@@ -29,9 +29,10 @@ use fl_geom::js::round;
 /// The id of the artboard a document without any has.
 pub const FIRST_ID: &str = "artboard-1";
 
-/// Room left between a new artboard and the one beside it.
+/// Room left between a new artboard and the one beside it: a tenth of its width, at least 32, or a quarter of its width for boards too
+/// small for that (sprites and pixel letters).
 pub fn gap_for(w: f64) -> f64 {
-    32f64.max(round(w * 0.1))
+    32f64.min(round(w * 0.25)).max(round(w * 0.1)).max(1.0)
 }
 
 /// `fileSafe`: a name that is safe as a file name on every system.

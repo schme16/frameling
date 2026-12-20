@@ -318,6 +318,9 @@ pub fn move_vanishing(points: &[(f64, f64)], index: usize, to: (f64, f64), free:
 const RAYS: usize = 28;
 const HANDLE_PX: f32 = 7.0;
 
+/// The least room worth writing an artboard's name in.
+const NAME_LEAST: f32 = 18.0;
+
 /// Points around the page's edge, evenly spaced, that the rays from a vanishing point aim at, starting at the top left corner and going
 /// clockwise (`rayTargets`).
 pub fn ray_targets(w: f64, h: f64, count: usize) -> Vec<(f64, f64)> {
@@ -560,18 +563,38 @@ impl Overlays {
         let _ = zoom;
     }
 
-    /// Each artboard's name above its top left corner; the open board's in the theme's gold, the others muted (both moved only as far as
-    /// they need to read on the pasteboard).
+    /// Each artboard's name on one line above its top left corner, cut short with an ellipsis where the next board starts, so names never
+    /// run into each other however far out you zoom. Pointing at a name shows all of it. The open board's is in the theme's gold, the
+    /// others muted (both moved only as far as they need to read on the pasteboard).
     fn board_names(&self, p: &Painter, canvas: &CanvasView, rect: Rect, store: &Store, pal: &Palette, look: Look) {
         let list = super::boards::boards(store.doc());
         let Some(open) = list.iter().find(|b| b.open) else { return };
         let (muted, gold) = (crate::app::shell::contrast::ensure_contrast(pal.muted, pal.canvas_bg, 4.5), crate::app::shell::contrast::ensure_contrast(pal.chosen_bg, pal.canvas_bg, 4.5));
-        for b in &list {
-            let at = canvas.doc_to_window((b.x - open.x, b.y - open.y), rect);
+        let to_win = |x: f64, y: f64| canvas.doc_to_window((x - open.x, y - open.y), rect);
+        let boxes: Vec<Rect> = list.iter().map(|b| Rect::from_points(&[to_win(b.x, b.y), to_win(b.x + b.w, b.y), to_win(b.x, b.y + b.h), to_win(b.x + b.w, b.y + b.h)])).collect();
+        let high = fl_doc::boards::LABEL_PX as f32;
+        let rooms = super::boards::name_rooms(&boxes, high);
+        let pointer = p.ctx().pointer_latest_pos().filter(|at| rect.contains(*at));
+        let mut pointed = None;
+        for ((b, bx), room) in list.iter().zip(&boxes).zip(rooms) {
+            let colour = if b.open { gold } else { muted };
             let text = if b.variation { format!("{} (variation)", b.name) } else { b.name.clone() };
-            let room = (b.w * canvas.zoom()).max(40.0) as f32;
-            let g = p.ctx().fonts_mut(|f| f.layout(text, font(look, 400, 12.0), if b.open { gold } else { muted }, room));
-            p.galley(pos2(at.x, at.y - 4.0 - g.size().y), g, if b.open { gold } else { muted });
+            let strip = Rect::from_min_max(pos2(bx.left(), bx.top() - high), pos2(bx.right(), bx.top()));
+            if pointer.is_some_and(|at| strip.contains(at)) {
+                pointed = Some((text.clone(), colour, bx.left_top()));
+            }
+            // Too narrow for a letter and the dots: pointing at it still says which it is.
+            if room < NAME_LEAST {
+                continue;
+            }
+            let g = crate::app::shell::widgets::layout_fit(p, &text, font(look, 600, 12.0), colour, room, false);
+            p.galley(pos2(bx.left(), bx.top() - 4.0 - g.size().y), g, colour);
+        }
+        if let Some((text, colour, at)) = pointed {
+            let g = p.layout_no_wrap(text, font(look, 600, 12.0), colour);
+            let r = Rect::from_min_size(pos2(at.x, at.y - 4.0 - g.size().y), g.size());
+            p.rect_filled(r.expand2(vec2(4.0, 1.0)), 4.0, pal.canvas_bg);
+            p.galley(r.min, g, colour);
         }
     }
 
@@ -883,6 +906,17 @@ fn active_pixel_size(store: &Store) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_boards_name_stops_where_the_next_one_starts() {
+        use crate::app::canvas::boards::name_rooms;
+        let r = |x: f32, y: f32| Rect::from_min_size(pos2(x, y), vec2(48.0, 48.0));
+        // Two level, one far below, and one whose picture sits beside the first two's names.
+        assert_eq!(name_rooms(&[r(0.0, 100.0), r(52.0, 100.0), r(20.0, 300.0)], 22.0), vec![46.0, f32::INFINITY, f32::INFINITY]);
+        assert_eq!(name_rooms(&[r(0.0, 100.0), r(200.0, 60.0)], 22.0), vec![194.0, f32::INFINITY]);
+        // Listed in any order, and never less than nothing.
+        assert_eq!(name_rooms(&[r(3.0, 0.0), r(0.0, 0.0)], 22.0), vec![f32::INFINITY, 0.0]);
+    }
+
     #[test]
     fn a_vanishing_point_is_grabbed_by_its_handle_and_a_bit_more() {
         let pts = [(100.0, 50.0), (300.0, 50.0)];

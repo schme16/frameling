@@ -1136,7 +1136,7 @@ impl App {
         let plain = if units == "px" { format!("{} x {}", w.round(), h.round()) } else { fl_doc::edit_ops::format_size(w, h, units, dpi) };
         let size = if in_pixel_ws {
             format!("{} x {} pixels", (w / pixel_size).round(), (h / pixel_size).round())
-        } else if pixel_size > 0.0 {
+        } else if pixel_size > 1.0 {
             format!("{plain} ({} x {} pixels)", (w / pixel_size).round(), (h / pixel_size).round())
         } else {
             plain

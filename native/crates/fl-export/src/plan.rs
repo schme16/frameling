@@ -55,9 +55,16 @@ pub fn has_pixel_layers(doc: &Value) -> bool {
     list(doc, "layers").iter().any(|l| s(l, "kind") != Some("vector"))
 }
 
-/// Scales that make sense for the document: whole numbers for pixel art, friendly steps otherwise.
+/// Scales that make sense for the document: whole numbers for pixel art (bigger ones too for a tiny sprite, or its GIF would be a speck),
+/// friendly steps otherwise.
 pub fn scale_choices(doc: &Value) -> Vec<f64> {
-    if has_pixel_layers(doc) { vec![1.0, 2.0, 3.0, 4.0, 6.0, 8.0] } else { vec![0.25, 0.5, 1.0, 2.0, 3.0, 4.0] }
+    if !has_pixel_layers(doc) {
+        return vec![0.25, 0.5, 1.0, 2.0, 3.0, 4.0];
+    }
+    let side = f_or(doc, "width", 1.0).max(f_or(doc, "height", 1.0));
+    let mut out = vec![1.0, 2.0, 3.0, 4.0, 6.0, 8.0];
+    out.extend([16.0, 32.0].into_iter().filter(|k| side * k <= 1024.0));
+    out
 }
 
 /// The scale where one art pixel becomes one pixel, or None when the layers don't share one pixel size.

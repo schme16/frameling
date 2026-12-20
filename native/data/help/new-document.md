@@ -6,8 +6,10 @@ Open the chooser with **File, New drawing** or **Ctrl+N** (**Cmd+N** on a Mac).
 | --- | --- | --- |
 | Doodle | 1280 x 720 | Vector drawing, 12 frames a second |
 | Square | 1080 x 1080 | Vector drawing, 12 frames a second |
-| Game sprite | 64 x 64 pixels | Pixel art, each pixel drawn 8 times bigger |
-| Tiny sprite | 32 x 32 pixels | Pixel art, each pixel drawn 16 times bigger |
+| Game sprite | 64 x 64 pixels | Pixel art, for characters and tiles |
+| Tiny sprite | 32 x 32 pixels | Pixel art, small and charming |
+
+Pixel art starts at real size: one pixel you draw is one pixel of the picture, so a brush set to 3 paints 3 pixels. Frameling zooms in for you, and [exporting](help:exporting) can make it bigger.
 
 ## Custom
 

@@ -1620,7 +1620,7 @@ fn along_the_top(run: &Run, step: f64) -> (Vec<ToolPointer>, Vec<crate::app::dra
 #[test]
 fn a_pencil_stroke_carries_on_over_each_board_it_crosses() {
     let mut run = sheet_run();
-    let (pts, rects) = along_the_top(&run, 40.0);
+    let (pts, rects) = along_the_top(&run, 1.25);
     run.stroke("pencil", &pts, 1.0, false);
     let (a, gw, _) = board_lit(&run, "artboard-1");
     let (b, _, _) = board_lit(&run, &rects[0].id);
@@ -1637,7 +1637,7 @@ fn a_pencil_stroke_carries_on_over_each_board_it_crosses() {
 #[test]
 fn a_fast_flick_over_a_board_still_paints_it() {
     let mut run = sheet_run();
-    let (pts, rects) = along_the_top(&run, 40.0);
+    let (pts, rects) = along_the_top(&run, 1.25);
     run.stroke("pencil", &[pts[0], *pts.last().unwrap()], 1.0, false);
     let (b, gw, _) = board_lit(&run, &rects[0].id);
     let (c, _, _) = board_lit(&run, &rects[1].id);
@@ -1651,7 +1651,7 @@ fn undo_takes_every_part_of_a_stroke_across_boards_back_at_once() {
     let mut run = sheet_run();
     let before = run.store.doc()["drawings"].clone();
     let steps = run.store.history_list().0.len();
-    let (pts, rects) = along_the_top(&run, 40.0);
+    let (pts, rects) = along_the_top(&run, 1.25);
     run.stroke("pencil", &pts, 1.0, false);
     assert_eq!(run.store.history_list().0.len(), steps + 1, "one step for the whole stroke");
     let drawn = [board_lit(&run, "artboard-1").0, board_lit(&run, &rects[0].id).0, board_lit(&run, &rects[1].id).0];
@@ -1667,7 +1667,7 @@ fn a_stroke_inside_one_board_leaves_the_others_alone() {
     let mut run = sheet_run();
     let steps = run.store.history_list().0.len();
     let rects = crate::app::draw::across::others(run.store.doc());
-    let pts: Vec<ToolPointer> = (0..10).map(|i| mouse(40.0 + i as f64 * 30.0, 100.0)).collect();
+    let pts: Vec<ToolPointer> = (0..10).map(|i| mouse(1.25 + i as f64, 3.5)).collect();
     run.stroke("pencil", &pts, 1.0, false);
     assert_eq!(run.store.history_list().0.len(), steps + 1);
     assert!(board_lit(&run, &rects[0].id).0.iter().all(|p| !p));
@@ -1678,7 +1678,7 @@ fn a_stroke_inside_one_board_leaves_the_others_alone() {
 #[test]
 fn the_eraser_carries_on_over_each_board_too() {
     let mut run = sheet_run();
-    let (pts, rects) = along_the_top(&run, 40.0);
+    let (pts, rects) = along_the_top(&run, 1.25);
     run.stroke("pencil", &pts, 1.0, false);
     let steps = run.store.history_list().0.len();
     run.stroke("eraser", &pts, 1.0, false);
@@ -1696,7 +1696,7 @@ fn a_board_with_an_empty_layer_gets_its_first_key_from_the_stroke() {
     });
     let steps = run.store.history_list().0.len();
     let before = run.store.doc().clone();
-    let (pts, rects) = along_the_top(&run, 40.0);
+    let (pts, rects) = along_the_top(&run, 1.25);
     run.stroke("pencil", &pts, 1.0, false);
     assert_eq!(run.store.history_list().0.len(), steps + 1, "one step");
     let (b, gw, _) = board_lit(&run, &rects[0].id);
@@ -1711,7 +1711,7 @@ fn a_board_with_an_empty_layer_gets_its_first_key_from_the_stroke() {
 fn the_pixel_brush_carries_on_over_each_board_too() {
     let mut run = sheet_run();
     let steps = run.store.history_list().0.len();
-    let (pts, rects) = along_the_top(&run, 40.0);
+    let (pts, rects) = along_the_top(&run, 1.25);
     run.stroke(crate::app::draw::dab::TOOL_ID, &pts, 1.0, false);
     assert_eq!(run.store.history_list().0.len(), steps + 1, "one step");
     let (b, gw, _) = board_lit(&run, &rects[0].id);
@@ -1763,7 +1763,7 @@ fn release(run: &mut Run, at: &ToolPointer) {
 #[test]
 fn the_erasers_preview_hides_the_old_drawing_on_every_board_it_reaches() {
     let mut run = sheet_run();
-    let (pts, rects) = along_the_top(&run, 40.0);
+    let (pts, rects) = along_the_top(&run, 1.25);
     run.stroke("pencil", &pts, 1.0, false);
     hold(&mut run, "eraser", &pts[..pts.len() - 1]);
     let live = run.draw.across_live();
@@ -1814,7 +1814,7 @@ fn at_frame(run: &mut Run, frame: f64) {
 fn a_stroke_on_a_later_frame_of_an_automatic_hold_starts_a_new_drawing_on_each_board() {
     let mut run = held_run(true);
     at_frame(&mut run, 2.0);
-    let (pts, rects) = along_the_top(&run, 40.0);
+    let (pts, rects) = along_the_top(&run, 1.25);
     let ids = ["artboard-1", rects[0].id.as_str(), rects[1].id.as_str()];
     let before: Vec<String> = ids.iter().map(|id| fl_doc::jv::s_or_empty(&board_cels(&run, id)[0], "drawingId").to_string()).collect();
     run.stroke("pencil", &pts, 1.0, false);
@@ -1837,12 +1837,12 @@ fn a_stroke_on_a_held_frame_follows_the_held_frame_answer_on_each_board() {
     for (answer, cut) in [("new-key", true), ("edit-held", false)] {
         let mut run = held_run(false);
         run.choices.set_choice("draw.heldFrame", Some(answer));
-        let (pts, rects) = along_the_top(&run, 40.0);
+        let (pts, rects) = along_the_top(&run, 1.25);
         let ids = ["artboard-1", rects[0].id.as_str(), rects[1].id.as_str()];
         // Frame 0 gets its line first, then the next stroke is on frame 2, a held one.
         run.stroke("pencil", &pts, 1.0, false);
         at_frame(&mut run, 2.0);
-        let lower: Vec<ToolPointer> = pts.iter().map(|p| mouse(p.x, p.y + 64.0)).collect();
+        let lower: Vec<ToolPointer> = pts.iter().map(|p| mouse(p.x, p.y + 2.0)).collect();
         run.stroke("pencil", &lower, 1.0, false);
         for id in ids {
             let (px0, gw, _) = board_px(&run, id, 0.0);
@@ -1861,7 +1861,7 @@ fn a_stroke_on_a_held_frame_follows_the_held_frame_answer_on_each_board() {
 fn the_other_boards_wait_for_the_held_frame_answer_and_take_it() {
     for (answer, cut) in [("new-key", true), ("edit-held", false)] {
         let mut run = held_run(false);
-        let (pts, rects) = along_the_top(&run, 40.0);
+        let (pts, rects) = along_the_top(&run, 1.25);
         let ids = ["artboard-1", rects[0].id.as_str(), rects[1].id.as_str()];
         run.stroke("pencil", &pts, 1.0, false);
         // Not answered yet: the sheet holds on to its reply.
@@ -1871,7 +1871,7 @@ fn the_other_boards_wait_for_the_held_frame_answer_and_take_it() {
         run.choices.set_asker(Some(std::rc::Rc::new(move |_, reply| *w.borrow_mut() = Some(reply))));
         at_frame(&mut run, 2.0);
         let steps = run.store.history_list().0.len();
-        let lower: Vec<ToolPointer> = pts.iter().map(|p| mouse(p.x, p.y + 64.0)).collect();
+        let lower: Vec<ToolPointer> = pts.iter().map(|p| mouse(p.x, p.y + 2.0)).collect();
         run.stroke("pencil", &lower, 1.0, false);
         assert!(waiting.borrow().is_some(), "the question is asked");
         let row = |run: &Run, id: &str, frame: f64, y: usize| {
@@ -1897,7 +1897,7 @@ fn the_other_boards_wait_for_the_held_frame_answer_and_take_it() {
 #[test]
 fn the_eraser_on_a_held_frame_makes_its_own_drawing_on_each_board() {
     let mut run = held_run(false);
-    let (pts, rects) = along_the_top(&run, 40.0);
+    let (pts, rects) = along_the_top(&run, 1.25);
     run.stroke("pencil", &pts, 1.0, false);
     at_frame(&mut run, 2.0);
     run.stroke("eraser", &pts, 1.0, false);
@@ -1915,7 +1915,7 @@ fn undo_takes_the_keys_made_on_held_frames_back_as_well() {
     at_frame(&mut run, 2.0);
     let before = (run.store.doc()["drawings"].clone(), run.store.doc()["artboards"].clone(), run.store.doc()["layers"].clone());
     let steps = run.store.history_list().0.len();
-    let (pts, _) = along_the_top(&run, 40.0);
+    let (pts, _) = along_the_top(&run, 1.25);
     run.stroke("pencil", &pts, 1.0, false);
     assert_eq!(run.store.history_list().0.len(), steps + 1, "one step");
     run.store.undo();
@@ -1957,7 +1957,7 @@ fn the_spray_carries_on_over_each_board_too() {
     let mut run = sheet_run();
     run.draw.px.clock_ms = Some(5.0);
     let steps = run.store.history_list().0.len();
-    let (pts, rects) = along_the_top(&run, 40.0);
+    let (pts, rects) = along_the_top(&run, 1.25);
     run.stroke("spray", &pts, 1.0, false);
     assert_eq!(run.store.history_list().0.len(), steps + 1, "one step");
     let (b, gw, gh) = board_lit(&run, &rects[0].id);
@@ -1976,7 +1976,7 @@ fn the_spray_carries_on_over_each_board_too() {
 fn jumble_stirs_each_board_it_crosses() {
     let mut run = sheet_run();
     run.draw.px.clock_ms = Some(5.0);
-    let (pts, rects) = along_the_top(&run, 40.0);
+    let (pts, rects) = along_the_top(&run, 1.25);
     run.stroke("pencil", &pts, 1.0, false);
     let line = board_lit(&run, &rects[0].id);
     let steps = run.store.history_list().0.len();
@@ -1997,7 +1997,7 @@ fn jumble_stirs_each_board_it_crosses() {
 #[test]
 fn the_blur_brush_softens_each_board_it_crosses() {
     let mut run = sheet_run();
-    let (pts, rects) = along_the_top(&run, 40.0);
+    let (pts, rects) = along_the_top(&run, 1.25);
     run.stroke("pencil", &pts, 1.0, false);
     let line = board_lit(&run, &rects[0].id);
     let steps = run.store.history_list().0.len();
@@ -2042,7 +2042,7 @@ fn a_box_dragged_onto_another_board_follows_the_perspective_guides_there() {
 fn a_line_dragged_over_the_boards_is_drawn_on_each() {
     let mut run = sheet_run();
     let steps = run.store.history_list().0.len();
-    let (pts, rects) = along_the_top(&run, 40.0);
+    let (pts, rects) = along_the_top(&run, 1.25);
     run.stroke("line", &[pts[0], pts[pts.len() / 2], *pts.last().unwrap()], 1.0, false);
     assert_eq!(run.store.history_list().0.len(), steps + 1, "one step");
     let (a, gw, _) = board_lit(&run, "artboard-1");
@@ -2059,8 +2059,8 @@ fn a_line_dragged_over_the_boards_is_drawn_on_each() {
 #[test]
 fn a_rectangle_dragged_over_the_boards_is_drawn_on_each_it_covers() {
     let mut run = sheet_run();
-    let (pts, rects) = along_the_top(&run, 40.0);
-    let ps = 32.0;
+    let (pts, rects) = along_the_top(&run, 1.25);
+    let ps = 1.0;
     let (from, to) = (pts[0], mouse(pts.last().unwrap().x, ps * 9.5));
     run.stroke("rect", &[from, mouse(to.x, to.y), to], 1.0, false);
     let (b, gw, _) = board_lit(&run, &rects[0].id);
@@ -2075,9 +2075,9 @@ fn a_rectangle_dragged_over_the_boards_is_drawn_on_each_it_covers() {
 #[test]
 fn a_rectangle_pulled_back_off_a_board_leaves_that_board_alone() {
     let mut run = sheet_run();
-    let (pts, rects) = along_the_top(&run, 40.0);
+    let (pts, rects) = along_the_top(&run, 1.25);
     let far = *pts.last().unwrap();
-    let back = mouse(pts[0].x + 96.0, pts[0].y + 96.0);
+    let back = mouse(pts[0].x + 3.0, pts[0].y + 3.0);
     run.stroke("rect", &[pts[0], far, back, back], 1.0, false);
     assert!(board_lit(&run, &rects[0].id).0.iter().all(|p| !p), "the middle board is clear");
     assert!(board_lit(&run, &rects[1].id).0.iter().all(|p| !p), "and the last");
@@ -2098,7 +2098,7 @@ fn gradient_run() -> Run {
 fn a_gradient_dragged_over_the_boards_runs_on_over_each() {
     let mut run = gradient_run();
     let steps = run.store.history_list().0.len();
-    let (pts, rects) = along_the_top(&run, 40.0);
+    let (pts, rects) = along_the_top(&run, 1.25);
     run.stroke("gradient", &[pts[0], pts[pts.len() / 2], *pts.last().unwrap()], 1.0, false);
     assert_eq!(run.store.history_list().0.len(), steps + 1, "one step, called Gradient");
     for id in ["artboard-1", rects[0].id.as_str(), rects[1].id.as_str()] {
@@ -2116,7 +2116,7 @@ fn a_gradient_dragged_over_the_boards_runs_on_over_each() {
 fn a_gradient_inside_one_board_leaves_the_others_alone() {
     let mut run = gradient_run();
     let rects = crate::app::draw::across::others(run.store.doc());
-    run.stroke("gradient", &[mouse(40.0, 100.0), mouse(200.0, 140.0), mouse(440.0, 300.0)], 1.0, false);
+    run.stroke("gradient", &[mouse(1.25, 3.0), mouse(6.25, 4.5), mouse(13.75, 9.5)], 1.0, false);
     assert!(board_lit(&run, "artboard-1").0.iter().all(|p| *p), "its own board is filled");
     assert!(board_lit(&run, &rects[0].id).0.iter().all(|p| !p) && board_lit(&run, &rects[1].id).0.iter().all(|p| !p));
 }
@@ -2134,7 +2134,7 @@ fn a_stroke_across_frames_on_boards_lands_on_each_boards_frame() {
     run.store.set_ui_with(|ui| ui.active_layer_id = Some(fl_doc::jv::s_or_empty(&layer, "id").to_string()));
     let rects = crate::app::draw::across::others(run.store.doc());
     assert_eq!(rects.len(), 3, "four frames start");
-    let ps = 32.0;
+    let ps = 1.0;
     let pts: Vec<ToolPointer> = (0..=60).map(|i| mouse(ps * 1.5 + (rects[2].x + ps * 6.5 - ps * 1.5) * i as f64 / 60.0, ps * 3.5)).collect();
     let steps = run.store.history_list().0.len();
     run.stroke("pencil", &pts, 1.0, false);
@@ -2163,7 +2163,7 @@ fn a_stroke_across_frames_on_boards_makes_the_key_a_board_is_missing() {
     run.store.set_ui_with(|ui| ui.active_layer_id = Some(layer_id.clone()));
     let before = run.store.doc().clone();
     let rects = crate::app::draw::across::others(run.store.doc());
-    let ps = 32.0;
+    let ps = 1.0;
     let pts: Vec<ToolPointer> = (0..=40).map(|i| mouse(ps * 1.5 + (rects[0].x + ps * 6.5 - ps * 1.5) * i as f64 / 40.0, ps * 3.5)).collect();
     run.stroke("pencil", &pts, 1.0, false);
     assert!(board_lit(&run, &rects[0].id).0.iter().any(|p| *p), "the board with no key got one");
@@ -2177,7 +2177,7 @@ fn a_stroke_across_frames_on_boards_makes_the_key_a_board_is_missing() {
 #[test]
 fn a_selection_dragged_onto_another_board_stays_on_its_own_and_says_so() {
     let mut run = sheet_run();
-    let (pts, rects) = along_the_top(&run, 40.0);
+    let (pts, rects) = along_the_top(&run, 1.25);
     run.stroke("pixel-select", &[pts[0], pts[pts.len() / 2], *pts.last().unwrap()], 1.0, false);
     let sel = run.draw.px.sel.clone().expect("the box selected something");
     assert_eq!((sel.width, sel.height), (16, 16), "it is on the open board's page");
@@ -2187,7 +2187,7 @@ fn a_selection_dragged_onto_another_board_stays_on_its_own_and_says_so() {
     assert!(rects.iter().all(|r| board_lit(&run, &r.id).0.iter().all(|p| !p)), "nothing was drawn on the others");
     // Inside its own board it says nothing.
     run.hints.clear();
-    run.stroke("pixel-select", &[mouse(40.0, 40.0), mouse(100.0, 80.0), mouse(200.0, 200.0)], 1.0, false);
+    run.stroke("pixel-select", &[mouse(1.25, 1.25), mouse(3.0, 2.5), mouse(6.25, 6.25)], 1.0, false);
     assert!(run.hints.is_empty(), "{:?}", run.hints);
 }
 
@@ -2196,7 +2196,7 @@ fn a_selection_dragged_onto_another_board_stays_on_its_own_and_says_so() {
 fn calling_a_stroke_off_leaves_every_board_alone() {
     let mut run = sheet_run();
     let before = run.store.doc()["drawings"].clone();
-    let (pts, _) = along_the_top(&run, 40.0);
+    let (pts, _) = along_the_top(&run, 1.25);
     run.stroke("pencil", &pts, 1.0, true);
     assert_eq!(run.store.doc()["drawings"], before);
     assert!(!run.draw.across.on, "nothing carried over to the next press");
@@ -2221,7 +2221,7 @@ fn undo_or_escape_mid_stroke_calls_the_stroke_off() {
         });
         let before = run.store.doc().clone();
         let steps = run.store.history_list().0.len();
-        let pts: Vec<ToolPointer> = (0..10).map(|i| mouse(40.0 + i as f64 * 30.0, 40.0)).collect();
+        let pts: Vec<ToolPointer> = (0..10).map(|i| mouse(1.25 + i as f64, 1.25)).collect();
         let t = Tool::of("pencil").unwrap();
         {
             let (mut cx, draw) = run.cx(1.0);
@@ -2395,7 +2395,10 @@ fn a_mouse_line_is_as_wide_as_its_size_with_the_brush_and_the_pencil() {
 #[test]
 fn a_pixel_tool_size_counts_page_pixels_like_a_vector_one() {
     let thick = |tool: &str, n: f64| {
-        let mut run = sheet_run_with(|d| d["layers"][0]["pixelSize"] = json!(8));
+        let mut run = sheet_run_with(|d| {
+            d["layers"][0]["pixelSize"] = json!(8);
+            (d["width"], d["height"]) = (json!(512), json!(512));
+        });
         run.draw.px.opts.brush_size = n;
         run.draw.dab.brush.size = n;
         let pts: Vec<ToolPointer> = (0..=20).map(|i| mouse(8.0 + i as f64 * 8.0, 40.0)).collect();

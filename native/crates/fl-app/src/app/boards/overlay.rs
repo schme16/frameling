@@ -1,8 +1,8 @@
-//! What the boards draw over the page: every board's name above its top-left corner (the open one in the accent), and, with the
-//! Artboard tool, a box round every board, handles on the open one, and what a drag will make with its size.
+//! What the Artboard tool draws over the page: a box round every board, handles on the open one, and what a drag will make with its
+//! size. The boards' names are the canvas's (`canvas::overlays`).
 
-use fl_doc::boards::{active_artboard, active_id, boxes, has_artboards};
-use fl_doc::jv::{f, has, s_or_empty};
+use fl_doc::boards::{active_artboard, active_id, boxes};
+use fl_doc::jv::f;
 use fl_doc::store::Store;
 
 use super::Boards;
@@ -15,23 +15,9 @@ pub fn paint(b: &Boards, painter: &egui::Painter, to_win: &dyn Fn((f64, f64)) ->
         return;
     }
     let tool = store.ui().tool == "artboard";
-    if !has_artboards(doc) && !tool {
-        return;
-    }
     let act = active_artboard(doc);
     let (ax, ay) = (f(&act, "x"), f(&act, "y"));
     let open = active_id(doc);
-    let toned = |c: egui::Color32| c;
-    // Names, in a colour that reads on the pasteboard.
-    if has_artboards(doc) {
-        for board in fl_doc::boards::artboards_of(doc).iter() {
-            let id = s_or_empty(board, "id");
-            let name = if has(board, "variationOf") { format!("{} (variation)", s_or_empty(board, "name")) } else { s_or_empty(board, "name").to_string() };
-            let p0 = to_win((f(board, "x") - ax, f(board, "y") - ay));
-            let g = painter.layout_no_wrap(name, font(look, 600, 12.0), toned(if id == open { if pal.mode == crate::app::shell::theme::Mode::Dark { pal.chosen_bg } else { pal.sunny_deep } } else { pal.muted }));
-            painter.galley(egui::pos2(p0.x, p0.y - 4.0 - g.size().y), g, egui::Color32::PLACEHOLDER);
-        }
-    }
     if !tool {
         return;
     }

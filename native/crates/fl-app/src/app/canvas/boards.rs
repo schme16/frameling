@@ -55,6 +55,16 @@ pub fn boards(doc: &Value) -> Vec<Board> {
     }).collect()
 }
 
+/// How wide each board's name may be on screen, given the boards' boxes there and how high a name stands: up to the next board on its
+/// right whose picture or own name is level with it. Infinite with nothing in the way.
+pub fn name_rooms(boxes: &[egui::Rect], high: f32) -> Vec<f32> {
+    const GAP: f32 = 6.0;
+    boxes.iter().map(|b| {
+        let level = |o: &&egui::Rect| o.left() > b.left() + 0.5 && o.top() - high < b.top() && o.bottom() > b.top() - high;
+        boxes.iter().filter(level).map(|o| o.left() - b.left() - GAP).fold(f32::INFINITY, f32::min).max(0.0)
+    }).collect()
+}
+
 /// The box round every board, on the pasteboard.
 pub fn all_bounds(list: &[Board]) -> (f64, f64, f64, f64) {
     let x0 = list.iter().map(|b| b.x).fold(f64::INFINITY, f64::min);
