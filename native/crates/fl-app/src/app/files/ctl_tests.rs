@@ -971,3 +971,28 @@ fn a_drop_on_the_plus_waits_for_the_answer() {
     assert_eq!(r.files.tabs.len(), tabs, "nothing opens before a yes");
     let _ = std::fs::remove_dir_all(&r.dir);
 }
+
+/// Pixel art from before every starter was 1:1 opens at 1:1 (a locked layer and all), as one step that Undo takes back.
+#[test]
+fn old_big_pixel_art_opens_at_one_to_one() {
+    let mut r = rig("one-to-one");
+    let path = r.make_file("hero.frameling", "hero-sprites");
+    let mut old = load_file(&std::fs::read(&path).unwrap()).unwrap();
+    (old.doc["width"], old.doc["height"]) = (json!(256), json!(256));
+    for l in old.doc["layers"].as_array_mut().unwrap() {
+        l["pixelSize"] = json!(8);
+        l["locked"] = json!(true);
+    }
+    let bytes = fl_format::save::save_file(&old.doc, &old.blobs, "t", "2026-12-01T00:00:00.000Z", &Default::default()).unwrap();
+    std::fs::write(&path, bytes).unwrap();
+    r.open_in_tab(&path);
+    {
+        let s = r.store.borrow();
+        assert_eq!((s.doc()["width"].as_f64(), s.doc()["layers"][1]["pixelSize"].as_f64()), (Some(32.0), Some(1.0)));
+        assert_eq!(s.doc()["drawings"], old.doc["drawings"], "the pixels are the same");
+        assert!(s.ui().dirty, "nothing is written until you save");
+    }
+    r.store.borrow_mut().undo();
+    assert_eq!(r.store.borrow().doc()["width"].as_f64(), Some(256.0));
+    let _ = std::fs::remove_dir_all(&r.dir);
+}

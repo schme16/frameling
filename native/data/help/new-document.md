@@ -9,7 +9,7 @@ Open the chooser with **File, New drawing** or **Ctrl+N** (**Cmd+N** on a Mac).
 | Game sprite | 64 x 64 pixels | Pixel art, for characters and tiles |
 | Tiny sprite | 32 x 32 pixels | Pixel art, small and charming |
 
-Pixel art starts at real size: one pixel you draw is one pixel of the picture, so a brush set to 3 paints 3 pixels. Frameling zooms in for you, and [exporting](help:exporting) can make it bigger.
+Pixel art starts at real size: one pixel you draw is one pixel of the picture, so a brush set to 3 paints 3 pixels. Frameling zooms in for you, and [exporting](help:exporting) can make it bigger. Older pixel art, made with big pixels, is put at real size when you open it. Save to keep it.
 
 ## Custom
 

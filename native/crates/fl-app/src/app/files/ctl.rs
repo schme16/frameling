@@ -871,6 +871,7 @@ impl Files {
                 let l = *loaded;
                 self.make_room_for_new_tab(acts);
                 self.store.borrow_mut().load(l.doc, l.blobs, path.clone(), l.history);
+                let reset = self.put_at_one_to_one();
                 if dirty {
                     self.store.borrow_mut().set_ui(UiPatch { dirty: Some(true), ..Default::default() });
                 }
@@ -880,6 +881,8 @@ impl Files {
                 }
                 if let Some(h) = hint {
                     acts.push(HostAction::Hint(h));
+                } else if reset {
+                    acts.push(HostAction::Tell("This drawing's pixels are 1:1 now, so tool sizes draw what they say. Save to keep it that way.".into()));
                 }
                 self.modal = Modal::None;
                 self.modal_closed = true;
@@ -890,6 +893,10 @@ impl Files {
                     return;
                 }
                 self.make_room_for_new_tab(acts);
+                let mut doc = doc;
+                for (k, v) in fl_doc::one_to_one::one_to_one(&doc).unwrap_or_default() {
+                    doc[k] = v;
+                }
                 self.store.borrow_mut().load(doc, blobs, None, None);
                 self.modal = Modal::None;
                 self.modal_closed = true;
@@ -909,6 +916,23 @@ impl Files {
                 }
             }
         }
+    }
+
+    /// Pixel art from before every starter was 1:1 is put at 1:1 as it opens, as one step, so its own undo steps still work under it.
+    /// True when something changed.
+    fn put_at_one_to_one(&mut self) -> bool {
+        let mut store = self.store.borrow_mut();
+        let Some(parts) = fl_doc::one_to_one::one_to_one(store.doc()) else { return false };
+        store.update(
+            "Pixels at 1:1",
+            |d| {
+                for (k, v) in parts {
+                    d.set(&[], k, v);
+                }
+            },
+            Default::default(),
+        );
+        fl_doc::one_to_one::one_to_one(store.doc()).is_none()
     }
 
     /// The window was asked to close (the button, Alt+F4): hold it and ask first when there is unsaved work.
