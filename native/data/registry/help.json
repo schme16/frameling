@@ -306,7 +306,7 @@
  {
   "id": "convert-to-pixels",
   "title": "Turn shapes into pixels",
-  "summary": "Turn a drawing of shapes into pixels you can paint on, at the pixel size you choose. You see it first, and one undo takes it back.",
+  "summary": "Turn a drawing of shapes into pixels you can paint on. You see it first, and one undo takes it back.",
   "section": "Drawing",
   "keywords": [
    "rasterize",

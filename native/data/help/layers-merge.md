@@ -5,8 +5,7 @@ Merging turns two or more layers into one, frame by frame, and it looks just as 
 
 **What you get:**
 - **Vector layers stay shapes.** Each frame's shapes are laid one layer over the next, so you can still pick and edit every one. A layer's see-through amount goes into its shapes.
-- **Anything else becomes pixels.** If a pixel layer is in the mix, or a layer higher up has a [blend mode](help:blend-modes), [effects](help:effects), clipping, an offset or in-betweens, the merge is drawn as pixels exactly as you see it, so nothing changes look. Pixels come out at the finest pixel size of the pixel layers.
-- **Frames line up.** Wherever any of the layers changes drawing, the merged layer gets a drawing of its own, so the animation plays the same.
+- **Anything else becomes pixels.** If a pixel layer is in the mix, or a layer higher up has a [blend mode](help:blend-modes), [effects](help:effects), clipping, an offset or in-betweens, the merge is drawn as pixels exactly as you see it, so nothing changes look.- **Frames line up.** Wherever any of the layers changes drawing, the merged layer gets a drawing of its own, so the animation plays the same.
 
 **Good to know:**
 - It's one step: **Undo** brings the layers back as they were.

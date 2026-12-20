@@ -250,14 +250,6 @@ pub fn rows() -> Vec<GRow> {
             when: None,
         },
         GRow {
-            key: "newPixelSize",
-            label: "New pixel layer size",
-            hint: "How wide each square is on a pixel layer Frameling makes for you, when no other pixel layer is there to copy. Bigger squares, chunkier art.",
-            ctl: Seg(["1", "2", "4", "8", "16", "32"].iter().map(|s| Opt::new(s, s)).collect(), |p| format!("{}", p.new_pixel_size), |p, v| p.new_pixel_size = v.parse().unwrap_or(NEW_PIXEL_DEFAULT)),
-            later: None,
-            when: None,
-        },
-        GRow {
             key: "outlineWidth",
             label: "Outline thickness",
             hint: "How many pixels thick the outline is. A filled shape keeps its fill; only the outline gets thicker.",
@@ -345,7 +337,7 @@ pub fn show(pc: &mut PageCx, p: &mut Prefs) -> PageOut {
                 try_sounds(p.sound_volume);
             }
         }
-        if r.key == "newPixelSize" {
+        if r.key == "thickOutlines" {
             let b = Control::Buttons(vec![Btn::new("Backup").small(), Btn::new("Restore").small()]);
             if let Some(Change::Button(i)) = pc.row("backup", "Your settings", Some("Everything you have set: themes, shortcuts, pen settings, workspaces and the answers you have given. Keep a copy, or put one back on another computer."), Some(b), None) {
                 super::settings_file::ask(if i == 0 { super::settings_file::Ask::Backup } else { super::settings_file::Ask::Restore });

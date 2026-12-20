@@ -48,7 +48,6 @@ fn as_golden(p: &Prefs) -> Value {
     m.remove("timelinePutAway");
     m.remove("toolsShareSize");
     m.remove("mouseSpeedThins");
-    m.remove("newPixelSizeRaster");
     // How floating windows look is kept apart from the preferences in today's app (`frameling.dock.chrome`).
     m.remove("floatChrome");
     let themes: Vec<Value> = p.custom_themes.iter().map(|t| json!({ "id": t.id, "name": t.name, "mode": t.mode.name(), "basedOn": t.based_on })).collect();
@@ -63,9 +62,9 @@ fn for_this_build(expected: &Value, saved: Option<&Value>) -> Value {
     if !saved.and_then(|s| s.get("betaReports")).is_some_and(Value::is_boolean) {
         e["betaReports"] = json!(crate::app::release::report::KEY_AT_BUILD);
     }
-    // A new pixel layer is as fine as the page unless you choose otherwise: where nothing usable was saved, 1, where today's had 8.
-    if !saved.and_then(|s| s.get("newPixelSize")).is_some_and(|v| v.is_number() && e["newPixelSize"] != json!(8)) {
-        e["newPixelSize"] = json!(super::fields::NEW_PIXEL_DEFAULT);
+    // A pixel layer is always as fine as the page, so there is no size to choose.
+    if let Some(o) = e.as_object_mut() {
+        o.remove("newPixelSize");
     }
     e
 }
@@ -571,14 +570,4 @@ fn bless_prefs() {
         }
     }
     crate::app::bless::write("prefs/palette.json.gz", &g);
-}
-
-#[test]
-fn an_old_saved_eight_for_new_pixel_layers_becomes_raster_but_a_new_choice_stays() {
-    use super::super::shell::prefs::Prefs;
-    assert_eq!(Prefs::from_json(&json!({"newPixelSize": 8})).new_pixel_size, 1.0, "the old default, written out");
-    assert_eq!(Prefs::from_json(&json!({"newPixelSize": 4})).new_pixel_size, 4.0, "a choice");
-    let mut p = Prefs::default();
-    p.new_pixel_size = 8.0;
-    assert_eq!(Prefs::from_json(&p.to_json()).new_pixel_size, 8.0, "8 picked since is kept");
 }

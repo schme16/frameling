@@ -122,6 +122,84 @@ pub fn regrid_pixels(d: &Value, blobs: &Blobs, w: i64, h: i64, ox: i64, oy: i64,
     out
 }
 
+/// A pixel drawing with every pixel drawn as `k` x `k` of them, cut to a `w` x `h` grid. Words kept as text get bigger with it.
+pub fn enlarge_pixels(d: &Value, blobs: &Blobs, k: i64, w: i64, h: i64, copies: &mut Vec<BlobCopy>) -> Value {
+    let mut out = d.clone();
+    let (dw, dh) = (f_or(d, "width", 0.0) as i64, f_or(d, "height", 0.0) as i64);
+    if dw > 0 && dh > 0 {
+        let b: Block = block_of(d, blobs);
+        let (x, y) = (f_or(d, "x", 0.0) as i64 * k, f_or(d, "y", 0.0) as i64 * k);
+        let (x0, y0) = (x.max(0), y.max(0));
+        let (bw, bh) = ((w.min(x + dw * k) - x0).max(0), (h.min(y + dh * k) - y0).max(0));
+        let (bw, bh) = if bw == 0 || bh == 0 { (0, 0) } else { (bw, bh) };
+        let mut px = vec![0u8; (bw * bh * 4) as usize];
+        if !b.is_blank() {
+            for (i, to) in px.chunks_exact_mut(4).enumerate() {
+                let (cx, cy) = ((x0 - x + i as i64 % bw) / k, (y0 - y + i as i64 / bw) / k);
+                let at = ((cy * dw + cx) * 4) as usize;
+                to.copy_from_slice(&b.pixels[at..at + 4]);
+            }
+        }
+        (out["width"], out["height"]) = (json!(bw), json!(bh));
+        let key = made_key();
+        out["pixels"] = json!({"$blob": key});
+        copies.push(BlobCopy::made(key, px));
+        if let Some(o) = out.as_object_mut() {
+            for (name, v) in [("x", x0), ("y", y0)] {
+                if bw > 0 && v != 0 {
+                    o.insert(name.into(), json!(v));
+                } else {
+                    o.shift_remove(name);
+                }
+            }
+        }
+    }
+    for t in out.get_mut("texts").and_then(Value::as_array_mut).into_iter().flatten() {
+        (t["x"], t["y"]) = (json!(f(t, "x") * k as f64), json!(f(t, "y") * k as f64));
+        // A built-in font's letters grow as blocks, its gaps with them; any other is drawn at its new height.
+        let built_in = text_is_built_in(t);
+        for key in if built_in { &["scale"][..] } else { &["size", "spacing", "lineGap"][..] } {
+            let now = t["style"].get(*key).and_then(Value::as_f64).or(match *key {
+                "scale" => Some(1.0),
+                "size" => Some(16.0),
+                _ => None,
+            });
+            if let Some(v) = now {
+                t["style"][*key] = json!(v * k as f64);
+            }
+        }
+    }
+    out
+}
+
+/// Whether a kept pixel text is in one of the pixel fonts that come with Frameling (`PixelFont::of`).
+pub fn text_is_built_in(t: &Value) -> bool {
+    matches!(t.get("style").and_then(|st| s(st, "font")).unwrap_or("").trim().to_lowercase().as_str(), "" | "classic" | "tiny")
+}
+
+/// A pixel layer whose pixels are `k` times finer than they were, and so one page pixel each: its slices count the new ones.
+pub fn finer_layer(l: &mut Value, k: f64) {
+    fn grow(v: &mut Value, k: f64) {
+        match v {
+            Value::Object(o) => {
+                for (name, x) in o.iter_mut() {
+                    match x.as_f64() {
+                        Some(n) if matches!(name.as_str(), "x" | "y" | "w" | "h") => *x = json!(n * k),
+                        _ if matches!(name.as_str(), "center" | "pivot" | "keys") => grow(x, k),
+                        _ => {}
+                    }
+                }
+            }
+            Value::Array(a) => a.iter_mut().for_each(|x| grow(x, k)),
+            _ => {}
+        }
+    }
+    l["pixelSize"] = json!(1);
+    if let Some(sl) = l.get_mut("slices") {
+        grow(sl, k);
+    }
+}
+
 /// The same for a tilemap, moved by whole tiles (`regridTiles`).
 pub fn regrid_tiles(d: &Value, columns: i64, rows: i64, ox: i64, oy: i64) -> Value {
     let (dc, dr) = (f(d, "columns") as i64, f(d, "rows") as i64);
@@ -454,8 +532,8 @@ pub fn scale_artwork(doc: &Value, kinds: &ShapeKinds, w: f64, h: f64) -> Resized
     scale_artwork_with(doc, kinds, w, h, &Blobs::new())
 }
 
-/// The same with the document's byte arrays: with pixel or tile layers the scale is the same both ways and in whole steps, so their art
-/// pixels just get bigger or smaller and nothing is resampled (`scaleArtwork`).
+/// The same with the document's byte arrays: with pixel or tile layers the scale is the same both ways and in whole steps. A pixel layer is
+/// drawn again at one pixel to one page pixel, each old pixel a crisp square of new ones, so a tool's size stays the size it draws.
 pub fn scale_artwork_with(doc: &Value, kinds: &ShapeKinds, w: f64, h: f64, blobs: &Blobs) -> Resized {
     let (ow, oh) = (f(doc, "width"), f(doc, "height"));
     let step = pixel_scale_step(doc);
@@ -472,9 +550,12 @@ pub fn scale_artwork_with(doc: &Value, kinds: &ShapeKinds, w: f64, h: f64, blobs
     let tile = tile_size(doc);
     let mut copies = Vec::<BlobCopy>::new();
     let mut layers = map_layers(list(doc, "layers"), &m, k);
+    let grown = |l: &Value| 1f64.max(crate::edit_ops::js_round(f(l, "pixelSize") * kx));
     for l in layers.iter_mut() {
-        if matches!(s(l, "kind"), Some("pixel" | "tilemap")) {
-            l["pixelSize"] = json!(1f64.max(crate::edit_ops::js_round(f(l, "pixelSize") * kx)));
+        match s(l, "kind") {
+            Some("pixel") => finer_layer(l, grown(l)),
+            Some("tilemap") => l["pixelSize"] = json!(grown(l)),
+            _ => {}
         }
     }
     let sized: HashMap<String, Value> = layers.iter().filter_map(|l| s(l, "id").map(|id| (id.to_string(), l.clone()))).collect();
@@ -482,6 +563,10 @@ pub fn scale_artwork_with(doc: &Value, kinds: &ShapeKinds, w: f64, h: f64, blobs
     if let Some(map) = drawings.as_object_mut() {
         for (id, d) in map.iter_mut() {
             let Some((layer, is_stage)) = own.get(id) else { continue };
+            if *is_stage && s(d, "kind") == Some("pixel") && s(layer, "kind") == Some("pixel") && grown(layer) > 1.0 {
+                *d = enlarge_pixels(d, blobs, grown(layer) as i64, w as i64, h as i64, &mut copies);
+                continue;
+            }
             let layer = if *is_stage { s(layer, "id").and_then(|i| sized.get(i)).unwrap_or(layer) } else { layer };
             let ps = f(layer, "pixelSize");
             match s(d, "kind") {
@@ -635,7 +720,11 @@ mod pixel_tests {
         assert_eq!(pixel_scale_step(&doc), 4);
         assert_eq!(scaled_size(&doc, 150.0, 150.0), (150.0, 150.0));
         let r = scale_artwork_with(&doc, &kinds(), 150.0, 150.0, &blobs);
-        assert_eq!(r.doc["layers"][0]["pixelSize"].as_f64(), Some(6.0));
+        assert_eq!(r.doc["layers"][0]["pixelSize"].as_f64(), Some(1.0), "tools still draw the size they say");
+        let d = &r.doc["drawings"]["p"];
+        assert_eq!((d["x"].as_i64(), d["y"].as_i64(), d["width"].as_i64(), d["height"].as_i64()), (Some(18), Some(18), Some(12), Some(12)));
+        let px = bytes_of(&r, "p");
+        assert_eq!((&px[5 * 4..5 * 4 + 4], &px[6 * 4..6 * 4 + 4]), (&[0u8, 1, 2, 3][..], &[4u8, 5, 6, 7][..]), "each old pixel is a 6 x 6 square");
         assert!(r.notes.is_empty());
         // 130 is not a step (steps are quarters): it rounds to 125.
         let r = scale_artwork_with(&doc, &kinds(), 130.0, 130.0, &blobs);

@@ -18,7 +18,7 @@ One box is one step in **Undo**. They use the units you chose in **Preferences >
 
 ## Pixels
 
-Select pixels with the [Select tool](help:pixel-select) and the same boxes count **whole pixels of the art**, not of the page. **X 3** is the fourth column of the sprite, wherever it is on the page and however big it is zoomed. On a layer drawn at 8 page pixels to each art pixel, X 3 sits 24 pixels across the page.
+Select pixels with the [Select tool](help:pixel-select) and the same boxes count **whole pixels**. **X 3** is the fourth column of the sprite, however far you are zoomed in.
 
 You can move, stretch and turn pixels this way. **Width** and **Height** repeat or skip whole pixels, so every colour stays one of your own. **Slant** isn't there: it would smear the pixels.
 

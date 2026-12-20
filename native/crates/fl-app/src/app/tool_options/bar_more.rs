@@ -183,7 +183,7 @@ impl ToolOptionsPanel {
                 use crate::app::draw::text_look::{set_pixel_look, shown_style};
                 use super::text_ui::{pixel_font, pixel_font_now, MIXED};
                 use fl_text::parts::Look;
-                use fl_text::pixel::{PixelAlign, MAX_LINE_GAP, MAX_SCALE, MAX_SIZE, MAX_SPACING, MIN_LINE_GAP, MIN_SCALE, MIN_SIZE};
+                use fl_text::pixel::{PixelAlign, MAX_LINE_GAP, SLIDER_SCALE, MAX_SIZE, MAX_SPACING, MIN_LINE_GAP, MIN_SCALE, MIN_SIZE};
                 let (t, mixed) = shown_style();
                 match item {
                     PxTextFont => {
@@ -199,7 +199,7 @@ impl ToolOptionsPanel {
                     }
                     PxTextSize => {
                         let shown = if mixed.size { MIXED.to_string() } else if t.scale == 1 { "Normal".to_string() } else { format!("{} times", t.scale) };
-                        if let Some(v) = slider(ui, s, "bar-pxt-size", "Size", t.scale as f64, &SliderSpec::new(MIN_SCALE as f64, MAX_SCALE as f64).step(1.0), shown, "How many times bigger the letters are drawn, every pixel made a bigger square.") {
+                        if let Some(v) = slider(ui, s, "bar-pxt-size", "Size", t.scale as f64, &SliderSpec::new(MIN_SCALE as f64, (t.scale.max(SLIDER_SCALE)) as f64).step(1.0), shown, "How many times bigger the letters are drawn, every pixel made a bigger square.") {
                             set_pixel_look(Look { scale: Some(v.round()), ..Default::default() });
                         }
                     }

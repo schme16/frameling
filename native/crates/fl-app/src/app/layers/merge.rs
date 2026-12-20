@@ -130,9 +130,9 @@ pub fn merged_shapes(doc: &Value, layers: &[Value], frame: f64) -> Vec<Value> {
     out
 }
 
-/// One frame of the merging layers as pixels on the grid of `pixel_size`, drawn as you see them. None when nothing shows.
-fn render_frame(doc: &Value, blobs: &Blobs, layers: &[Value], frame: f64, pixel_size: f64) -> Option<Placed> {
-    let (gw, gh) = fl_pixel::convert::size::grid_of(f(doc, "width"), f(doc, "height"), pixel_size);
+/// One frame of the merging layers as pixels on the page's own grid, drawn as you see them. None when nothing shows.
+fn render_frame(doc: &Value, blobs: &Blobs, layers: &[Value], frame: f64) -> Option<Placed> {
+    let (gw, gh) = fl_pixel::convert::size::grid_of(f(doc, "width"), f(doc, "height"), 1.0);
     let (w, h) = (gw as usize, gh as usize);
     let mut temp = doc.clone();
     temp["layers"] = Value::Array(
@@ -151,8 +151,7 @@ fn render_frame(doc: &Value, blobs: &Blobs, layers: &[Value], frame: f64, pixel_
     if let Some(o) = temp.as_object_mut() {
         o.shift_remove("folders");
     }
-    let k = 1.0 / pixel_size;
-    let view = fl_render::View { width: w as u32, height: h as u32, transform: [k, 0.0, 0.0, k, 0.0, 0.0] };
+    let view = fl_render::View { width: w as u32, height: h as u32, transform: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0] };
     let opts = fl_render::RenderOptions { background: false, include_hidden: false, camera: false, ..Default::default() };
     let scene = fl_render::build_scene_blobs(&temp, blobs, frame, &opts, &view);
     let img = fl_render::render_cpu(&scene, fl_render::CpuOptions { threads: 0, quality: true }).ok()?;
@@ -184,9 +183,7 @@ pub fn merge(store: &mut Store, p: &Plan, label: &str) -> Option<String> {
             }
         }
         Way::Pixels => {
-            let size = p.layers.iter().filter(|l| s(l, "kind") == Some("pixel")).map(|l| f_or(l, "pixelSize", 1.0).max(1.0)).fold(f64::INFINITY, f64::min);
-            let size = if size.is_finite() { size } else { 1.0 };
-            let mut fresh = fl_doc::doc::new_pixel_layer(&p.name, size);
+            let mut fresh = fl_doc::doc::new_pixel_layer(&p.name, 1.0);
             for k in ["id", "folder", "depth", "label", "onion", "reference"] {
                 if let Some(v) = bottom.get(k).filter(|v| !v.is_null()) {
                     fresh[k] = v.clone();
@@ -195,7 +192,7 @@ pub fn merge(store: &mut Store, p: &Plan, label: &str) -> Option<String> {
             fresh["visible"] = json!(true);
             made = fresh;
             for (a, b) in &spans {
-                let Some(px) = render_frame(&doc, &store.blobs, &p.layers, *a, size) else { continue };
+                let Some(px) = render_frame(&doc, &store.blobs, &p.layers, *a) else { continue };
                 let key = format!("merge:{}", uid("m"));
                 store.blobs.insert(key.clone(), Arc::new(px.pixels));
                 let id = uid("p");

@@ -893,9 +893,9 @@ impl Files {
                     return;
                 }
                 self.make_room_for_new_tab(acts);
-                let mut doc = doc;
-                for (k, v) in fl_doc::one_to_one::one_to_one(&doc).unwrap_or_default() {
-                    doc[k] = v;
+                let (mut doc, mut blobs) = (doc, blobs);
+                if let Some(change) = fl_doc::one_to_one::one_to_one(&doc, &blobs) {
+                    change.apply(&mut doc, &mut blobs);
                 }
                 self.store.borrow_mut().load(doc, blobs, None, None);
                 self.modal = Modal::None;
@@ -918,21 +918,31 @@ impl Files {
         }
     }
 
-    /// Pixel art from before every starter was 1:1 is put at 1:1 as it opens, as one step, so its own undo steps still work under it.
+    /// A drawing from before every pixel layer was 1:1 is put at 1:1 as it opens, as one step, so its own undo steps still work under it.
     /// True when something changed.
     fn put_at_one_to_one(&mut self) -> bool {
         let mut store = self.store.borrow_mut();
-        let Some(parts) = fl_doc::one_to_one::one_to_one(store.doc()) else { return false };
+        let Some(change) = fl_doc::one_to_one::one_to_one(store.doc(), &store.blobs) else { return false };
+        let version = store.doc_version;
         store.update(
             "Pixels at 1:1",
             |d| {
-                for (k, v) in parts {
+                for (k, v) in change.parts {
                     d.set(&[], k, v);
+                }
+                for (id, v) in change.drawings {
+                    d.set(&fl_doc::path!["drawings"], &id, v);
                 }
             },
             Default::default(),
         );
-        fl_doc::one_to_one::one_to_one(store.doc()).is_none()
+        if store.doc_version == version {
+            return false;
+        }
+        for c in change.copies {
+            c.apply(&mut store.blobs);
+        }
+        true
     }
 
     /// The window was asked to close (the button, Alt+F4): hold it and ask first when there is unsaved work.

@@ -128,7 +128,7 @@ impl super::ToolOptionsPanel {
     /// The Text tool's options on a pixel layer (`PixelTextOptions.tsx`): the font, the size in whole pixels, bold, spacing and line up.
     pub(super) fn pixel_text(&mut self, ui: &mut Ui, sk: Skin) {
         use crate::app::draw::pixel_text::{font_choices, set_style};
-        use fl_text::pixel::{PixelAlign, MAX_LINE_GAP, MAX_SCALE, MAX_SIZE, MAX_SPACING, MIN_LINE_GAP, MIN_SCALE, MIN_SIZE};
+        use fl_text::pixel::{PixelAlign, MAX_LINE_GAP, SLIDER_SCALE, MAX_SIZE, MAX_SPACING, MIN_LINE_GAP, MIN_SCALE, MIN_SIZE};
         let (t, mixed) = shown_style();
         controls::tip(ui, sk, "Click on the picture and type. Press Esc when you're done.");
         ui.add_space(GAP);
@@ -142,7 +142,7 @@ impl super::ToolOptionsPanel {
         }
         if t.font.is_builtin() {
             let shown = if mixed.size { MIXED.to_string() } else if t.scale == 1 { "Normal".to_string() } else { format!("{} times bigger", t.scale) };
-            if let Some(v) = slider(ui, sk, "pxt-size", "Size", t.scale as f64, &SliderSpec::new(MIN_SCALE as f64, MAX_SCALE as f64).step(1.0), &shown, true).value {
+            if let Some(v) = slider(ui, sk, "pxt-size", "Size", t.scale as f64, &SliderSpec::new(MIN_SCALE as f64, (t.scale.max(SLIDER_SCALE)) as f64).step(1.0), &shown, true).value {
                 set_pixel_look(Look { scale: Some(v.round()), ..Default::default() });
             }
         } else {

@@ -35,7 +35,7 @@ const ACTIONS: &[Action] = &[
     ("duplicate", |h, st, id, _| drop(h.run(st, |o| o.duplicate_layer(Some(id))))),
     ("duplicate picked", |h, st, _, ids| drop(h.run(st, |o| o.duplicate_layers(ids)))),
     ("add vector", |h, st, id, _| drop(h.run(st, |o| o.add_vector_layer(Some(Some(id)))))),
-    ("add pixel", |h, st, id, _| drop(h.run(st, |o| o.add_raster_layer(Some(Some(id)), 1.0)))),
+    ("add pixel", |h, st, id, _| drop(h.run(st, |o| o.add_raster_layer(Some(Some(id)))))),
     ("rename", |h, st, id, _| drop(h.run(st, |o| o.rename_layer(id, "Another name")))),
     ("up", |h, st, id, _| drop(h.run(st, |o| o.step_layer(true, Some(id))))),
     ("down picked", |h, st, _, ids| drop(h.run(st, |o| o.step_layers(ids, false)))),

@@ -30,7 +30,7 @@ pub type Acts = Rc<RefCell<Vec<SideAct>>>;
 
 fn say_kind(l: &Value) -> String {
     match s(l, "kind") {
-        Some("pixel") => format!("pixel layer, {}px squares", fl_doc::jv::f(l, "pixelSize").max(1.0)),
+        Some("pixel") => "pixel layer".into(),
         Some("tilemap") => "tilemap layer".into(),
         Some("camera") => "camera".into(),
         _ => "vector layer".into(),
@@ -206,7 +206,7 @@ pub fn layer_menu(doc: &Value, layer_id: &str, acts: &Acts) -> Vec<Entry> {
     out.push(Entry::Sep);
     let (a, b) = (id.clone(), id.clone());
     out.push(Entry::Item(run_say("Add a vector layer above", move |o| o.add_vector_layer(Some(Some(&a))))));
-    out.push(Entry::Item(run_say("Add a pixel layer above", move |o| o.add_raster_layer(Some(Some(&b)), crate::app::draw::anywhere::new_pixel_size()))));
+    out.push(Entry::Item(run_say("Add a pixel layer above", move |o| o.add_raster_layer(Some(Some(&b))))));
     out.extend(look_items(doc, l));
     // A layer in a pair keeps its pair's own items at the bottom, since the timeline shows each half as a row of its own.
     if pair_of(list(doc, "layers"), l).is_some() {

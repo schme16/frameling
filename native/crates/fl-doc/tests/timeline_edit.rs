@@ -440,12 +440,12 @@ fn run_op(store: &mut Store, keep: &mut Keep, op: &str, a: &Args) -> Value {
             Value::Null
         }
         "addHalfNow" => {
-            anywhere::add_half_now(&mut ops, 8.0);
+            anywhere::add_half_now(&mut ops);
             Value::Null
         }
         "beginStroke" => {
             let make = keep.choice("toggle.makeLayer", "make");
-            match anywhere::begin_stroke(&mut ops, a.st(0), &a.strings(1), &make, 8.0) {
+            match anywhere::begin_stroke(&mut ops, a.st(0), &a.strings(1), &make) {
                 anywhere::Began::Refused(why) => json!({ "refused": why }),
                 _ => json!({}),
             }
@@ -456,7 +456,7 @@ fn run_op(store: &mut Store, keep: &mut Keep, op: &str, a: &Args) -> Value {
             // No layer of that kind: asked whether to make one, and the answer is the remembered one, or the usual (make).
             if let Pressed::AskToMake(side) = p {
                 if keep.choice("toggle.makeLayer", "make") == "make" {
-                    anywhere::make_layer_for(&mut ops, side, 8.0);
+                    anywhere::make_layer_for(&mut ops, side);
                 }
             }
             Value::Null
@@ -855,7 +855,15 @@ fn run_script(name: &str, file: &Value) {
         }
         now.set(now.get() + 10.0);
         let got_doc = plain(&fl_format::packed::expanded_owned(s.doc()), &s.blobs);
-        if let Some(d) = first_diff(&got_doc, &want["doc"], "") {
+        // A pixel layer made beside another is always as fine as the page now, where today's was 8 wide or copied a neighbour.
+        let mut want_doc = want["doc"].clone();
+        if name.starts_with("pairs-") {
+            let there: Vec<&str> = list(&file["start"], "layers").iter().map(|l| s_or_empty(l, "id")).collect();
+            for l in want_doc["layers"].as_array_mut().unwrap().iter_mut().filter(|l| !there.contains(&s_or_empty(l, "id")) && l.get("pixelSize").is_some()) {
+                l["pixelSize"] = json!(1);
+            }
+        }
+        if let Some(d) = first_diff(&got_doc, &want_doc, "") {
             panic!("{at}: the document differs: {d}");
         }
         let (done, undone) = s.history_list();
@@ -1253,19 +1261,19 @@ fn the_pure_functions_match_today() {
     let _ = (list(&Value::Null, "x"), s_or_empty(&Value::Null, "x"));
 }
 
-/// The report: a pixel layer added to an ordinary drawing came out in blocks 8 pixels wide. A pixel layer is raster, as fine as the page,
-/// unless the drawing already has chunky pixels, and then it follows them.
+/// The report: a pixel layer added to an ordinary drawing came out in blocks 8 pixels wide. A pixel layer is raster, always as fine as the
+/// page, so a tool's size is the size it draws.
 #[test]
-fn a_pixel_layer_from_the_app_is_as_fine_as_the_page_unless_the_drawing_has_pixels() {
+fn a_pixel_layer_from_the_app_is_as_fine_as_the_page() {
     use fl_doc::tl::ops::{Behave, Ops};
     let doc = serde_json::json!({"width": 1280, "height": 720, "fps": 12, "length": 1, "layers": [{"id": "v", "name": "Layer 1", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": []}], "drawings": {}});
     let mut s = fl_doc::store::Store::new(doc);
-    let id = Ops::new(&mut s, Behave::default()).add_raster_layer(None, 1.0).id.unwrap();
+    let id = Ops::new(&mut s, Behave::default()).add_raster_layer(None).id.unwrap();
     let size = |s: &fl_doc::store::Store, id: &str| fl_doc::jv::f(fl_doc::doc::find_layer(s.doc(), Some(id)).unwrap(), "pixelSize");
     assert_eq!(size(&s, &id), 1.0);
-    // A drawing with chunky pixels: new layers follow them.
+    // Even beside a layer with big pixels (one that was not put at 1:1).
     let chunky = serde_json::json!({"width": 1280, "height": 720, "fps": 12, "length": 1, "layers": [{"id": "p", "name": "Art", "kind": "pixel", "pixelSize": 8, "visible": true, "locked": false, "opacity": 1, "cels": []}], "drawings": {}});
     let mut s = fl_doc::store::Store::new(chunky);
-    let id2 = Ops::new(&mut s, Behave::default()).add_raster_layer(Some(None), 1.0).id.unwrap();
-    assert_eq!(size(&s, &id2), 8.0);
+    let id2 = Ops::new(&mut s, Behave::default()).add_raster_layer(Some(None)).id.unwrap();
+    assert_eq!(size(&s, &id2), 1.0);
 }

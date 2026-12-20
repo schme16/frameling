@@ -10,7 +10,7 @@ The **Layers** panel shows the kind beside each layer's name. The layer decides,
 - Or press **Ctrl+Alt+X**. You go to this layer's other half if it has one, else to your top layer of the other kind. Press it again to come back.
 - **Go to a pixel layer** and **Go to a vector layer** are in the command palette too.
 
-With no layer of that kind yet, Frameling offers to make one (asked once, then remembered). A new pixel layer copies the square size of your other pixel or tile layer, else **New pixel layer size** in **Preferences, General**. That starts at 1, so a pixel layer is as fine as the page. Pick 8 or so for chunky pixel art.
+With no layer of that kind yet, Frameling offers to make one (asked once, then remembered). A pixel layer is always as fine as the page. For chunky pixel art, start on a small page, like 32 x 32.
 
 ## Tools that only work on one kind
 

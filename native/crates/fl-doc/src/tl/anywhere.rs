@@ -11,7 +11,7 @@ use serde_json::Value;
 use super::ops::Ops;
 use super::pairs_edit::why_no_half;
 use crate::doc::find_layer;
-use crate::jv::{f, s, s_or_empty, truthy};
+use crate::jv::{s, s_or_empty, truthy};
 use crate::settle::pairs::pair_of;
 use crate::store::UiPatch;
 
@@ -101,25 +101,6 @@ pub fn top_layer_of<'a>(layers: &'a [Value], kind: &str) -> Option<&'a Value> {
     layers.iter().rev().find(|l| s(l, "kind") == Some(kind))
 }
 
-/// `sizeForNewPixelLayer`: the square size for a new pixel layer: the top pixel layer's, else a tile layer's (tiles sit on a pixel grid
-/// too, so the art lines up), else the preference.
-pub fn size_for_new_pixel_layer(layers: &[Value], preferred: f64) -> (f64, SizeFrom) {
-    if let Some(t) = top_layer_of(layers, "pixel") {
-        return (f(t, "pixelSize"), SizeFrom::Layer);
-    }
-    if let Some(t) = top_layer_of(layers, "tilemap") {
-        return (f(t, "pixelSize"), SizeFrom::Tiles);
-    }
-    (1f64.max(fl_geom::js::round(preferred)), SizeFrom::Prefs)
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SizeFrom {
-    Layer,
-    Tiles,
-    Prefs,
-}
-
 /// What the screen says about a thing it did.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Say {
@@ -146,7 +127,7 @@ pub enum Began {
     /// The tool goes ahead, on the other half you were taken to.
     Went(String),
     /// A layer was made for the stroke (with the stroke's own Undo step joined to it), and you are on it.
-    Made { layer_id: String, name: String, from: String, kind: Side, size: f64 },
+    Made { layer_id: String, name: String, from: String, kind: Side },
     /// The stroke can't go ahead, with the reason in plain words (nothing was changed).
     Refused(String),
 }
@@ -155,7 +136,7 @@ pub const LOCKED: &str = "This layer is locked. Unlock it in the timeline to dra
 
 /// `beginStroke`: called at the start of a press, before the tool sees it. Moves you to the layer the stroke should go to, making it first
 /// when it is not there. `make_layer` is the remembered answer to "make a layer when there is none" (`make` or `tell`).
-pub fn begin_stroke(ops: &mut Ops, tool_id: &str, tool_layers: &[String], make_layer: &str, new_pixel_size: f64) -> Began {
+pub fn begin_stroke(ops: &mut Ops, tool_id: &str, tool_layers: &[String], make_layer: &str) -> Began {
     let look = |ops: &Ops| {
         let (doc, ui) = (ops.store.doc(), ops.store.ui());
         let active = active_of(doc, ui.active_layer_id.as_deref());
@@ -190,27 +171,25 @@ pub fn begin_stroke(ops: &mut Ops, tool_id: &str, tool_layers: &[String], make_l
             if make_layer == "tell" {
                 return Began::Refused(format!("There is no {} layer next to \"{}\" yet. Add one with New {} layer in the Layers menu, then draw on it.", kind.word(), s_or_empty(&active, "name"), kind.word()));
             }
-            let (size, _) = size_for_new_pixel_layer(crate::doc::layers(ops.store.doc()), new_pixel_size);
             let from = s_or_empty(&active, "id").to_string();
-            let made = ops.make_half(&format!("Add a {} layer for this stroke", kind.word()), &from, kind.word(), size);
+            let made = ops.make_half(&format!("Add a {} layer for this stroke", kind.word()), &from, kind.word(), 1.0);
             let Some(made) = made else { return Began::Refused("That layer could not be given another half.".into()) };
             // The stroke that comes next joins this step, so Undo takes back the layer with it.
             ops.store.join_next(Some(UiPatch { active_layer_id: Some(Some(from.clone())), ..Default::default() }), Some(UiPatch { active_layer_id: Some(Some(made.clone())), ..Default::default() }));
             ops.store.set_ui(UiPatch { active_layer_id: Some(Some(made.clone())), ..Default::default() });
             let name = find_layer(ops.store.doc(), Some(&made)).map(|l| s_or_empty(l, "name").to_string()).unwrap_or_default();
-            Began::Made { layer_id: made, name, from: s_or_empty(&active, "name").to_string(), kind, size }
+            Began::Made { layer_id: made, name, from: s_or_empty(&active, "name").to_string(), kind }
         }
     }
 }
 
 /// `tellOnce`'s words: the first time a stroke makes a layer, say so, naming it.
-pub fn told_once(name: &str, from: &str, kind: Side, size: f64) -> Say {
-    let squares = if kind == Side::Pixel { format!(" Its squares are {} wide.", fl_geom::js::num_to_string(size)) } else { String::new() };
-    Say::good(format!("Made \"{name}\" beside \"{from}\" for that stroke.{squares} The two show as one row in Layers, and Undo takes back the layer along with the stroke."), 7000)
+pub fn told_once(name: &str, from: &str) -> Say {
+    Say::good(format!("Made \"{name}\" beside \"{from}\" for that stroke. The two show as one row in Layers, and Undo takes back the layer along with the stroke."), 7000)
 }
 
 /// `addHalfNow`: makes the other half of the layer you are on now, without drawing, and goes to it. What to say, if anything.
-pub fn add_half_now(ops: &mut Ops, new_pixel_size: f64) -> Option<Say> {
+pub fn add_half_now(ops: &mut Ops) -> Option<Say> {
     let (doc, ui) = (ops.store.doc(), ops.store.ui());
     let active = active_of(doc, ui.active_layer_id.as_deref()).cloned();
     if let Some(a) = &active {
@@ -223,8 +202,7 @@ pub fn add_half_now(ops: &mut Ops, new_pixel_size: f64) -> Option<Say> {
     }
     let kind = missing_half_kind(crate::doc::layers(doc), active.as_ref())?;
     let active = active?;
-    let (size, _) = size_for_new_pixel_layer(crate::doc::layers(doc), new_pixel_size);
-    let made = ops.make_half(&format!("Add a {} layer beside this one", kind.word()), s_or_empty(&active, "id"), kind.word(), size)?;
+    let made = ops.make_half(&format!("Add a {} layer beside this one", kind.word()), s_or_empty(&active, "id"), kind.word(), 1.0)?;
     ops.store.set_ui(UiPatch { active_layer_id: Some(Some(made.clone())), ..Default::default() });
     let name = find_layer(ops.store.doc(), Some(&made)).map(|l| s_or_empty(l, "name").to_string()).unwrap_or_default();
     Some(Say::good(format!("Made \"{name}\" beside \"{}\". They show as one row in Layers.", s_or_empty(&active, "name")), 4000))
@@ -264,22 +242,16 @@ pub enum Pressed {
     AskToMake(Side),
 }
 
-/// `makeLayerFor`: makes a layer of a kind, above the one you are on, and says what it chose (the square size, for pixels).
-pub fn make_layer_for(ops: &mut Ops, side: Side, new_pixel_size: f64) -> Say {
+/// `makeLayerFor`: makes a layer of a kind, above the one you are on, and says so.
+pub fn make_layer_for(ops: &mut Ops, side: Side) -> Say {
     if side == Side::Vector {
         let o = ops.add_vector_layer(None);
         let name = o.id.as_deref().and_then(|id| find_layer(ops.store.doc(), Some(id))).map(|l| s_or_empty(l, "name").to_string()).unwrap_or_default();
         return Say::good(format!("Made a vector layer{} and moved you to it.", if name.is_empty() { String::new() } else { format!(" called \"{name}\"") }), 3200);
     }
-    let (size, from) = size_for_new_pixel_layer(crate::doc::layers(ops.store.doc()), new_pixel_size);
-    let o = ops.add_pixel_layer(None, Some(size));
+    let o = ops.add_raster_layer(None);
     let name = o.id.as_deref().and_then(|id| find_layer(ops.store.doc(), Some(id))).map(|l| s_or_empty(l, "name").to_string()).unwrap_or_default();
-    let why = match from {
-        SizeFrom::Layer => "the same as your other pixel layer",
-        SizeFrom::Tiles => "the same as your tile layer",
-        SizeFrom::Prefs => "from your Preferences",
-    };
-    Say::good(format!("Made a pixel layer{}. Its squares are {} wide, {why}.", if name.is_empty() { String::new() } else { format!(" called \"{name}\"") }, fl_geom::js::num_to_string(size)), 5000)
+    Say::good(format!("Made a pixel layer{} and moved you to it.", if name.is_empty() { String::new() } else { format!(" called \"{name}\"") }), 3200)
 }
 
 /// `goToSide`: goes to the layer's other half when it is that kind, else to the top layer of that kind, or, with none, asks to make one.

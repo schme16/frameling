@@ -544,12 +544,10 @@ impl<'a> Ops<'a> {
         Outcome::ok(Some(id))
     }
 
-    /// A pixel layer from the app's buttons and menus: `first` (the **New pixel layer size** preference, 1 unless changed: a pixel layer
-    /// is raster, as fine as the page) when the drawing has no pixel layer yet, else the size the others use, so a pixel-art drawing's new
-    /// layers stay chunky. (`add_pixel_layer` with no size starts at 8, as today's did.)
-    pub fn add_raster_layer(&mut self, above: Option<Option<&str>>, first: f64) -> Outcome {
-        let any = crate::doc::layers(self.store.doc()).iter().any(|l| crate::jv::s(l, "kind") == Some("pixel"));
-        self.add_pixel_layer(above, if any { None } else { Some(first.max(1.0)) })
+    /// A pixel layer from the app's buttons and menus: always as fine as the page, so a tool's size is the size it draws.
+    /// (`add_pixel_layer` takes any size, as today's did, for the frozen answers.)
+    pub fn add_raster_layer(&mut self, above: Option<Option<&str>>) -> Outcome {
+        self.add_pixel_layer(above, Some(1.0))
     }
 
     pub fn delete_layer(&mut self, layer_id: Option<&str>) -> Outcome {

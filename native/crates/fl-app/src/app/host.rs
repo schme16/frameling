@@ -2552,7 +2552,6 @@ impl App {
             sn.grid = if o.grid == crate::app::canvas::overlays::Grid::Square { crate::app::snap::Grid::Square } else { crate::app::snap::Grid::Off };
             sn.grid_size = o.grid_size;
         }
-        crate::app::draw::anywhere::set_config(crate::app::draw::anywhere::Config { new_pixel_size: self.shell.prefs.new_pixel_size });
         let zoom = self.canvas.zoom();
         let mut store = self.store.borrow_mut();
         {

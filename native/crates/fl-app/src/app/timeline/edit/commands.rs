@@ -400,7 +400,7 @@ pub fn register(table: &mut CommandTable, store: &Sto, panel: &Pan, hubp: &Rc<Hu
         let st = store.clone();
         add("layers.addPixel", Handler::new(move || {
             if let Ok(mut s) = st.try_borrow_mut() {
-                hub2.run(&mut s, |ops| ops.add_raster_layer(None, crate::app::draw::anywhere::new_pixel_size()));
+                hub2.run(&mut s, |ops| ops.add_raster_layer(None));
             }
         }));
     }

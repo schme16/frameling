@@ -137,7 +137,9 @@ pub struct PixelTextStyle {
 pub const DEFAULT_PIXEL_TEXT: PixelTextStyle = PixelTextStyle { font: PixelFont::Classic, scale: 1, size: DEFAULT_SIZE, bold: false, italic: false, spacing: 0, line_gap: 0, align: PixelAlign::Left };
 
 pub const MIN_SCALE: i64 = 1;
-pub const MAX_SCALE: i64 = 8;
+/// As big as a built-in font goes, so words on art that was scaled up keep their look. The sliders stop at `SLIDER_SCALE`.
+pub const MAX_SCALE: i64 = 64;
+pub const SLIDER_SCALE: i64 = 8;
 /// Sizes of any other font, in art pixels.
 pub const MIN_SIZE: i64 = 4;
 pub const MAX_SIZE: i64 = 256;

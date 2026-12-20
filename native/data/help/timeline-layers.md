@@ -3,7 +3,7 @@ Layers are like sheets of tracing paper stacked on top of each other. Put the ba
 ## Two kinds
 
 - **Vector layer** (the *V* badge): smooth, sharp lines that stay crisp at any size. Best for hand-drawn or cartoon art.
-- **Pixel layer** (the *P* badge): pixel art, one square at a time. Each pixel starts 8 wide on the page, so a 1280 x 720 page gives a 160 x 90 pixel layer. The first one you add tells you its size, with a **Change size** button that opens the page size. New pixel layers copy the size of the ones you already have.
+- **Pixel layer** (the *P* badge): pixel art, one square at a time. Its pixels are the page's own, so a 64 x 64 page gives 64 x 64 pixels to paint, and a tool set to 4 draws 4 of them.
 
 You can mix both in one animation.
 

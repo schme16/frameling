@@ -81,10 +81,6 @@ pub const HISTORY_DEFAULT: f64 = 300.0;
 pub const OUTLINE_MIN: f64 = 1.0;
 pub const OUTLINE_MAX: f64 = 16.0;
 pub const OUTLINE_DEFAULT: f64 = 2.0;
-/// The size of a new pixel layer's squares.
-pub const NEW_PIXEL_MIN: f64 = 1.0;
-pub const NEW_PIXEL_MAX: f64 = 64.0;
-pub const NEW_PIXEL_DEFAULT: f64 = 1.0;
 
 /// `Math.round`: halves go up, even for negatives.
 pub fn js_round(x: f64) -> f64 {

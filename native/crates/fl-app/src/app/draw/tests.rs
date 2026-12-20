@@ -1285,7 +1285,7 @@ fn a_stroke_for_the_other_kind_makes_the_other_half_and_goes_on_it() {
     assert_eq!(run.store.ui().active_layer_id.as_deref(), Some(made.as_str()), "you are on it");
     // The first time a stroke makes a layer, it says so, and what Undo will do.
     assert_eq!(run.says.len(), 1);
-    assert!(run.says[0].contains("Ink (pixels)") && run.says[0].contains("Its squares are 1 wide"), "{:?}", run.says);
+    assert!(run.says[0].contains("Ink (pixels)") && run.says[0].contains("Undo takes back the layer"), "{:?}", run.says);
 }
 
 #[test]

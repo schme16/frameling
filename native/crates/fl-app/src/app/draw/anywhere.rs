@@ -8,24 +8,8 @@ use fl_doc::store::Store;
 use fl_doc::tl::anywhere::{self, Began, Say};
 use fl_doc::tl::ops::{Behave, Ops};
 
-/// What the screen knows that the rules ask for.
-#[derive(Clone, Debug)]
-pub struct Config {
-    /// `newPixelSize`: the squares of a pixel layer made for you when none says otherwise.
-    pub new_pixel_size: f64,
-}
-
 thread_local! {
-    static CONFIG: RefCell<Config> = RefCell::new(Config { new_pixel_size: crate::app::prefs::fields::NEW_PIXEL_DEFAULT });
     static TOLD: RefCell<bool> = const { RefCell::new(false) };
-}
-
-pub fn set_config(c: Config) {
-    CONFIG.with(|x| *x.borrow_mut() = c);
-}
-
-pub fn new_pixel_size() -> f64 {
-    CONFIG.with(|c| c.borrow().new_pixel_size)
 }
 
 /// What a press of the pen on a stroke tool comes to: the layer the stroke goes on is chosen (made first when it is not there). The words
@@ -39,16 +23,16 @@ pub struct Begun {
 pub fn begin_stroke(store: &mut Store, choices: &Choices, tool_id: &str, tool_layers: &[String]) -> Begun {
     let make = choices.current_choice("toggle.makeLayer").unwrap_or_else(|| "make".into());
     let mut ops = Ops::new(store, Behave::from_choices(choices));
-    let began = anywhere::begin_stroke(&mut ops, tool_id, tool_layers, &make, new_pixel_size());
+    let began = anywhere::begin_stroke(&mut ops, tool_id, tool_layers, &make);
     match began {
         Began::Refused(why) => Begun { refused: Some(why), says: Vec::new() },
-        Began::Made { name, from, kind, size, .. } => {
+        Began::Made { name, from, .. } => {
             // The first time a stroke makes a layer, say so, naming it. After that it just happens.
             let first = !told_before();
             if first {
                 mark_told();
             }
-            Begun { refused: None, says: if first { vec![anywhere::told_once(&name, &from, kind, size)] } else { Vec::new() } }
+            Begun { refused: None, says: if first { vec![anywhere::told_once(&name, &from)] } else { Vec::new() } }
         }
         _ => Begun { refused: None, says: Vec::new() },
     }

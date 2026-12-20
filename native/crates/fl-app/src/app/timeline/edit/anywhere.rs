@@ -12,7 +12,6 @@ use fl_doc::tl::symbols_make::{pixel_key_at, TweenKind, TweenMade};
 
 use super::Hub;
 use crate::app::ask::{Kind, ToastOpts};
-use crate::app::draw::anywhere as state;
 
 /// Words from the rules, as a toast (a good-news line is green).
 pub fn tell(hub: &Hub, say: &Say) {
@@ -30,7 +29,7 @@ pub fn side_of(word: &str) -> Side {
 fn ask_to_make(store: &mut Store, hub: &Rc<Hub>, side: Side) {
     hub.ask("toggle.makeLayer", Some(true), false, move |store, hub, v| {
         if v == "make" {
-            let say = hub.run(store, |ops| anywhere::make_layer_for(ops, side, state::new_pixel_size()));
+            let say = hub.run(store, |ops| anywhere::make_layer_for(ops, side));
             tell(hub, &say);
         } else {
             hub.say(&format!("There is no {} layer yet. Add one with New {} layer in the Layers menu.", side.word(), side.word()));
@@ -55,7 +54,7 @@ pub fn go_to_side(store: &mut Store, hub: &Rc<Hub>, side: Side) {
 
 /// `addHalfNow`: the other half of the layer you are on, without drawing.
 pub fn add_half(store: &mut Store, hub: &Rc<Hub>) {
-    let say = anywhere::add_half_now(&mut hub.ops(store), state::new_pixel_size());
+    let say = anywhere::add_half_now(&mut hub.ops(store));
     if let Some(say) = say {
         tell(hub, &say);
     }

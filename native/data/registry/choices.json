@@ -470,12 +470,12 @@
   "category": "Draw",
   "default": "follow",
   "silent": true,
-  "help": "Hard edges: every pixel is fully painted or empty, the pixel art look. Soft edges: the edge pixels are partly see-through, so the shape looks smooth. Follow the drawing picks hard for chunky pixels and pixel art, soft for fine pixels on vector art.",
+  "help": "Hard edges: every pixel is fully painted or empty, the pixel art look. Soft edges: the edge pixels are partly see-through, so the shape looks smooth. Follow the drawing picks hard when it has pixel layers already, soft when it is all shapes.",
   "options": [
    {
     "value": "follow",
     "label": "Follow the drawing",
-    "detail": "Hard for chunky pixels and pixel art, soft for fine pixels on a vector drawing."
+    "detail": "Hard when the drawing has pixel layers already, soft when it is all shapes."
    },
    {
     "value": "hard",

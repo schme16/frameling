@@ -32,6 +32,6 @@ If your tiles do not start at the stage's top-left corner, see [Where the tile g
 
 ## Size
 
-A tilemap layer is as big as the stage, in whole tiles. Its **pixel size** matches your pixel layers, so tiles and sprites line up. Tilemaps animate like any layer: add a key to change the map on a later frame.
+A tilemap layer is as big as the stage, in whole tiles. Tilemaps animate like any layer: add a key to change the map on a later frame.
 
 To use the level in a game, see [Exporting a tileset](help:export-tileset).

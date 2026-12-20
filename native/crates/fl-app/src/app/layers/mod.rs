@@ -1159,7 +1159,7 @@ impl LayersPanel {
                     });
                 }
                 Act::AddVector(above) => drop(hub.run_say(&mut st, |o| o.add_vector_layer(above.as_deref().map(Some)))),
-                Act::AddPixel(above) => drop(hub.run_say(&mut st, |o| o.add_raster_layer(above.as_deref().map(Some), crate::app::draw::anywhere::new_pixel_size()))),
+                Act::AddPixel(above) => drop(hub.run_say(&mut st, |o| o.add_raster_layer(above.as_deref().map(Some)))),
                 Act::Duplicate(id) => drop(hub.run_say(&mut st, |o| o.duplicate_layer(named(id).as_deref()))),
                 Act::Delete(id) => drop(hub.run_say(&mut st, |o| o.delete_layer(named(id).as_deref()))),
                 Act::Move(d, t, at) => drop(hub.run(&mut st, |o| o.move_node(&d, &t, at))),
