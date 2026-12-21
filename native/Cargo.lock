@@ -2021,6 +2021,7 @@ dependencies = [
  "fl-format",
  "fl-geom",
  "flate2",
+ "rayon",
  "regex",
  "serde_json",
 ]
@@ -2089,6 +2090,7 @@ dependencies = [
  "fl-format",
  "flate2",
  "libm",
+ "rayon",
  "ryu-js",
  "serde_json",
 ]

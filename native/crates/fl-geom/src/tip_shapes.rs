@@ -807,6 +807,9 @@ pub(crate) fn flat_pressure(s: &StrokeShape, mut ps: impl Iterator<Item = f64>) 
     s.real_pressure != Some(true) && ps.all(|p| p == 0.5)
 }
 
+/// How many stamps a line needs before they are worked out on several cores (fewer cost less than handing them out).
+pub const PARALLEL_AT: usize = 256;
+
 /// Every stamp of a line, in order, before see-through ones are joined.
 pub fn stamp_list(s: &StrokeShape, t: &ResolvedTip) -> Vec<FillShape> {
     let b = &s.brush;
@@ -816,6 +819,11 @@ pub fn stamp_list(s: &StrokeShape, t: &ResolvedTip) -> Vec<FillShape> {
     }
     let spec = StampSpec::new(s, t, flat_pressure(s, pts.iter().map(|p| p.p)));
     let sites = stamp_sites(&pts, t.spacing * b.size, round(b.streamline * 3.0));
+    // Each stamp is worked out on its own, so a long line shares them out over the cores (the order is kept).
+    if sites.len() >= PARALLEL_AT {
+        use rayon::prelude::*;
+        return sites.par_iter().enumerate().filter_map(|(i, q)| spec.stamp(i, q)).collect();
+    }
     sites.iter().enumerate().filter_map(|(i, q)| spec.stamp(i, q)).collect()
 }
 

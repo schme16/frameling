@@ -97,7 +97,13 @@ pub fn expand_tips(d: &Value) -> Option<Value> {
     for sh in shapes {
         if swaps_for_tip(sh) {
             if let Some(parts) = tip_parts(sh) {
-                out.extend(parts.iter().cloned());
+                // Copying thousands of stamps is most of what a new stamp line costs the frame it lands on: the cores share it.
+                if parts.len() >= fl_geom::tip_shapes::PARALLEL_AT {
+                    use rayon::prelude::*;
+                    out.par_extend(parts.par_iter().cloned());
+                } else {
+                    out.extend(parts.iter().cloned());
+                }
                 continue;
             }
         }
@@ -175,9 +181,16 @@ fn tip_parts(sh: &Value) -> Option<Arc<Vec<Value>>> {
     let outline_of = |st: &StrokeShape, b: &BrushSettings| fl_geom::outline::compute_outline_with(st, b, false);
     let made = crate::shape_geom::typed_stroke(sh)
         .and_then(|t| fl_geom::tips::stroke_parts(&t, &outline_of))
-        .map(|p| Arc::new(p.iter().map(|x| serde_json::to_value(x).unwrap_or(Value::Null)).collect::<Vec<Value>>()));
+        .map(|p| Arc::new(to_values(&p)));
     TIP_PARTS.lock().unwrap_or_else(|e| e.into_inner()).put(key, made.clone());
     made
+}
+
+/// Shapes as JSON, a long list of them (thousands of stamps) shared out over the cores.
+fn to_values(p: &[fl_format::types::Shape]) -> Vec<Value> {
+    use rayon::prelude::*;
+    let one = |x: &fl_format::types::Shape| serde_json::to_value(x).unwrap_or(Value::Null);
+    if p.len() >= fl_geom::tip_shapes::PARALLEL_AT { p.par_iter().map(one).collect() } else { p.iter().map(one).collect() }
 }
 
 /// How many bytes (worked out from what the JSON values hold) the kept tip shapes may take in all.
@@ -188,13 +201,22 @@ fn weight(v: &Value) -> usize {
     match v {
         Value::Null | Value::Bool(_) | Value::Number(_) => 32,
         Value::String(t) => 32 + t.len(),
+        Value::Array(a) if a.len() >= fl_geom::tip_shapes::PARALLEL_AT => {
+            use rayon::prelude::*;
+            32 + a.par_iter().map(weight).sum::<usize>()
+        }
         Value::Array(a) => 32 + a.iter().map(weight).sum::<usize>(),
         Value::Object(m) => 96 + m.iter().map(|(k, x)| 40 + k.len() + weight(x)).sum::<usize>(),
     }
 }
 
+fn weight_all(p: &[Value]) -> usize {
+    use rayon::prelude::*;
+    if p.len() >= fl_geom::tip_shapes::PARALLEL_AT { p.par_iter().map(weight).sum() } else { p.iter().map(weight).sum() }
+}
+
 fn parts_weight(p: Option<&Arc<Vec<Value>>>) -> usize {
-    p.map_or(64, |p| 64 + p.iter().map(weight).sum::<usize>())
+    p.map_or(64, |p| 64 + weight_all(p))
 }
 
 static TIP_PARTS: LazyLock<Mutex<TipParts>> = LazyLock::new(|| Mutex::new(TipParts::default()));

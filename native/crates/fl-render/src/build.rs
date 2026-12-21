@@ -434,12 +434,14 @@ impl Builder<'_> {
         // Chalk and charcoal lines with paper tooth are pictures kept by view (`tooth.rs`).
         let tooth = self.tooths_of(shapes, m);
         let strokes = self.strokes_of(shapes, m);
-        for ((sh, st), tt) in shapes.iter().zip(strokes).zip(tooth) {
+        let fills = self.fills_of(shapes, m);
+        for (((sh, st), tt), fill) in shapes.iter().zip(strokes).zip(tooth).zip(fills) {
             let chain = self.shape_chain(sh, m, self.frame);
-            self.fx_group(chain, |b| match (tt, st) {
-                (Some(placed), _) => b.tooth_op(placed),
-                (None, Some(st)) => b.stroke_op(sh, st),
-                (None, None) => b.shape(sh, m),
+            self.fx_group(chain, |b| match (tt, st, fill) {
+                (Some(placed), _, _) => b.tooth_op(placed),
+                (None, Some(st), _) => b.stroke_op(sh, st),
+                (None, None, Some(op)) => b.scene.ops.extend(op),
+                (None, None, None) => b.shape(sh, m),
             });
         }
     }
@@ -624,6 +626,28 @@ impl Builder<'_> {
             self.fresh.append(fresh);
         }
         out
+    }
+
+    /// Plain fills of one colour worked out ahead, on several threads when there are many (a stamp line is thousands of them): the op
+    /// each one draws, the same one `shape` would make. None for a shape that is not one of them, or when there are too few to share out.
+    fn fills_of(&self, shapes: &[&Value], m: &Affine) -> Vec<Option<Option<Op>>> {
+        if shapes.len() < PARALLEL_FROM || !shapes.iter().any(|sh| s(sh, "type") == Some("fill")) {
+            return vec![None; shapes.len()];
+        }
+        let (flatten, w, h, m) = (self.flatten, self.w, self.h, *m);
+        let one = |sh: &&Value| -> Option<Option<Op>> {
+            if s(sh, "type") != Some("fill") || sh.get("gradient").is_some_and(|g| !g.is_null()) {
+                return None;
+            }
+            let t = <FillShape as serde::Deserialize>::deserialize(*sh).ok()?;
+            let paint = Paint::Solid(colour(&t.color, t.opacity));
+            if matches!(&paint, Paint::Solid(c) if c.components[3] <= 0.0) {
+                return Some(None);
+            }
+            let path = sub_paths(&t.paths, true).transformed(&m);
+            Some(to_view(&path, flatten, w, h).map(|p| Op::Fill { path: p.into(), rule: Fill::EvenOdd, paint }))
+        };
+        shapes.par_iter().map(one).collect()
     }
 
     /// The pictures of the lines that have paper tooth (`tooth.rs`), worked out like the strokes' paths are, on several threads when
