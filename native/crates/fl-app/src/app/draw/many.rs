@@ -294,7 +294,10 @@ impl Draw {
                 Holds::Tiles => tiles_box(&d, step, origin),
                 Holds::Shapes => {
                     let mine: Vec<Value> = list(&d, "shapes").iter().filter(|sh| picks(&only, sh)).cloned().collect();
-                    shapes_bounds(doc, &self.kinds, &mine)
+                    // An emitter's own box is only where its particles start: the box goes round the ones you can see on this frame.
+                    let run = fl_doc::doc::cel_at(l, frame).map_or(0.0, |ci| frame - f_or(&list(l, "cels")[ci], "start", 0.0) + fl_doc::pose::run_from(&list(l, "cels")[ci]));
+                    let sprays = mine.iter().filter(|sh| s(sh, "type") == Some("particles")).filter_map(|sh| spray_box(doc, sh, run));
+                    union(shapes_bounds(doc, &self.kinds, &mine).into_iter().chain(sprays))
                 }
             };
             let Some(b) = b else { continue };
@@ -844,6 +847,15 @@ fn set_spans(store: &mut Store, elsewhere: Vec<(String, Vec<String>)>) {
     store.set_ui(UiPatch { layer_picks: Some(picks), elsewhere: Some(elsewhere), ..Default::default() });
 }
 
+/// The box round the particles of an emitter you can see `local` frames into its run (as the renderer leaves out ones too faint or small
+/// to show). None when there are none.
+fn spray_box(doc: &Value, sh: &Value, local: f64) -> Option<ShapeBox> {
+    let p = fl_particles::model::Params::of(sh);
+    let t = local.max(0.0) / f_or(doc, "fps", 24.0).max(1.0);
+    let seen = fl_particles::model::particles_at(&p, t).into_iter().filter(|q| q.alpha * p.opacity > 0.003 && q.size > 0.01);
+    union(seen.map(|q| ShapeBox { x: q.x - q.size / 2.0, y: q.y - q.size / 2.0, w: q.size, h: q.size }))
+}
+
 /// Does this layer take this change? Tile maps only move.
 fn lands(i: &Item, change: Change) -> bool {
     i.holds != Holds::Tiles || matches!(change, Change::By(..))
@@ -1177,6 +1189,23 @@ mod tests {
         click(&mut r, 65.0, 65.0, true);
         assert!(r.store.ui().elsewhere.is_empty());
         assert!(r.store.ui().layer_picks.is_empty());
+    }
+
+    #[test]
+    fn the_box_goes_round_the_sparks_you_can_see_not_just_their_emitter() {
+        let mut d = doc();
+        d["length"] = json!(24);
+        d["layers"][1]["cels"][0]["length"] = json!(24);
+        // A burst from a point at 100,100 that flies out a long way.
+        d["drawings"]["d2"]["shapes"] = json!([{"id": "e", "type": "particles", "transform": {"x": 100, "y": 100, "scaleX": 1, "scaleY": 1, "rotation": 0, "skew": 0},
+            "seed": 3, "emitter": "point", "rate": 0, "burst": 30, "life": 3, "variance": 0.2, "speed": 200, "direction": 0, "spread": 180, "gravity": 0,
+            "wind": 0, "drag": 0, "sizeStart": 6, "sizeEnd": 6, "colorStart": "#ffffff", "colorEnd": "#ffffff", "opacityStart": 1, "opacityEnd": 1, "sprite": "dot", "opacity": 1}]);
+        let mut r = Run::new(d, "transform", &["a", "b"]);
+        let at0 = r.draw.many_picked(&r.store).unwrap().bounds().unwrap();
+        r.store.set_ui(UiPatch { frame: Some(6.0), ..Default::default() });
+        let later = r.draw.many_picked(&r.store).unwrap().bounds().unwrap();
+        // Half a second in at 12 a second, flying 200 a second: about 100 out from the middle every way.
+        assert!(later.w > at0.w + 60.0 && later.x < 30.0, "{at0:?} {later:?}");
     }
 
     #[test]
