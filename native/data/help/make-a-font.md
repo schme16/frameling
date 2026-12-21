@@ -13,6 +13,7 @@ It opens when you start a font, and lives in **View > Panels > Font** after that
 - **Try it:** type any words to see them in your font as you draw.
 - **Letters:** every character, and which are drawn. Click one and its artboard fills the window, ready to draw. **See every letter** takes you back.
 - **Add characters:** accents, curly quotes, money signs, or any you type.
+- **Letter size:** make every letter bigger or smaller later. Nothing is stretched: room comes and goes on the right and below, or above with **New rows go above the letters**.
 - **Lines:** the **baseline** is the line letters stand on; tails hang below it. They show on the open artboard.
 - **Spacing:** letters are as wide as you drew them, plus a gap. Give one letter a little more room, or tick **Same width for every letter** for a monospaced font.
 - **Pairs (kerning):** type two letters, such as AV, and slide them closer.

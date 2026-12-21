@@ -94,6 +94,41 @@ fn a_new_font_has_an_artboard_for_each_character() {
 }
 
 #[test]
+fn the_letters_can_be_made_bigger_or_smaller_after_the_font_is_started() {
+    let (doc, blobs) = font();
+    let before = Letters::read(&doc, &blobs);
+    let base = FontInfo::read(&doc).unwrap().baseline;
+    for (room, down) in [(start::Room::Above, 4), (start::Room::Below, 0)] {
+        let r = start::resize_letters(&doc, &blobs, 14, 16, room);
+        let mut after_blobs = blobs.clone();
+        for c in r.copies {
+            c.apply(&mut after_blobs);
+        }
+        // Every artboard is the new size, none of the letters stretched: they move down by the rows added above, or not at all.
+        assert!(fl_doc::boards::boxes(&r.doc).iter().all(|b| (b.w, b.h) == (14.0 * PS, 16.0 * PS)), "{room:?}");
+        let after = Letters::read(&r.doc, &after_blobs);
+        assert_eq!(after.by_char.len(), before.by_char.len());
+        for (c, g) in &before.by_char {
+            let n = &after.by_char[c];
+            assert_eq!((n.w, n.h), (14, 16));
+            for y in 0..12 {
+                for x in 0..12 {
+                    assert_eq!(n.at(x, y + down), g.at(x, y), "{c} at {x},{y} with room {room:?}");
+                }
+            }
+        }
+        assert_eq!(FontInfo::read(&r.doc).unwrap().baseline, base + down as i32);
+        // Rows are laid out again for the new size, with room between them.
+        let bx = fl_doc::boards::boxes(&r.doc);
+        assert!(bx[16].y >= bx[0].y + bx[0].h, "the second row sits below the first");
+    }
+    // Smaller crops what no longer fits, and the baseline stays inside.
+    let r = start::resize_letters(&doc, &blobs, 6, 6, start::Room::Below);
+    assert!(r.cropped);
+    assert!(FontInfo::read(&r.doc).unwrap().baseline <= 6);
+}
+
+#[test]
 fn more_characters_go_under_the_rest_once_each() {
     let (mut doc, _) = font();
     let (n, first) = start::add_characters(&mut doc, "éa€é".chars());

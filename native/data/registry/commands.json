@@ -21688,6 +21688,26 @@
   "hasChecked": false
  },
  {
+  "id": "font.letterSize",
+  "label": "Letter size",
+  "category": "Edit",
+  "description": "Make every letter of a font bigger or smaller after you've started it. What you've drawn stays as it is.",
+  "help": "make-a-font",
+  "keywords": [
+   "font",
+   "letter size",
+   "resize",
+   "glyph size",
+   "em",
+   "taller",
+   "wider",
+   "canvas size"
+  ],
+  "hasEnabled": true,
+  "hasReason": true,
+  "hasChecked": false
+ },
+ {
   "id": "font.lines",
   "label": "Font lines",
   "category": "View",

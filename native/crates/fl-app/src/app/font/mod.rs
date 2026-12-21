@@ -48,6 +48,8 @@ pub struct FontMaker {
     met: RefCell<String>,
     welcome: Cell<u8>,
     persist: bool,
+    /// The Letter size part of the panel opens next time it is drawn (its command asked for it).
+    pub open_size: Cell<bool>,
 }
 
 fn file() -> Option<std::path::PathBuf> {
@@ -57,7 +59,7 @@ fn file() -> Option<std::path::PathBuf> {
 impl FontMaker {
     pub fn new(store: Rc<RefCell<Store>>, boards: Rc<Boards>, persist: bool) -> Rc<FontMaker> {
         let shows = file().filter(|_| persist).and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        Rc::new(FontMaker { store, boards, shows: RefCell::new(shows), reader: Default::default(), now: RefCell::new(None), met: Default::default(), welcome: Cell::new(0), persist })
+        Rc::new(FontMaker { store, boards, shows: RefCell::new(shows), reader: Default::default(), now: RefCell::new(None), met: Default::default(), welcome: Cell::new(0), persist, open_size: Cell::new(false) })
     }
 
     pub fn set_shows(&self, f: impl FnOnce(&mut Shows)) {
@@ -98,6 +100,36 @@ impl FontMaker {
         let mut ext = st.doc().get("ext").and_then(Value::as_object).cloned().unwrap_or_default();
         ext.insert(fl_font::info::KEY.into(), info.to_json());
         st.update(label, |d| { d.put_key(&[], "ext", Some(Value::Object(ext))); }, UpdateOpts { coalesce: Some(format!("font-{what}")), ..Default::default() });
+    }
+
+    /// Makes every letter's artboard `w` x `h` art pixels in one undo step, keeping what is drawn as it is. Says how it went.
+    pub fn resize(&self, w: u32, h: u32, room: fl_font::start::Room) {
+        let mut st = self.store.borrow_mut();
+        if !FontInfo::is_font(st.doc()) || fl_font::glyphs::board_pixels(st.doc()) == (w, h) {
+            return;
+        }
+        let r = fl_font::start::resize_letters(st.doc(), &st.blobs, w, h, room);
+        let version = st.doc_version;
+        st.update(
+            "Change the letter size",
+            |d| {
+                for key in ["width", "height", "layers", "drawings", "guides", "artboards", "ext"] {
+                    if let Some(v) = r.doc.get(key) {
+                        d.put_key(&[], key, Some(v.clone()));
+                    }
+                }
+            },
+            UpdateOpts::default(),
+        );
+        if st.doc_version != version {
+            for c in r.copies {
+                c.apply(&mut st.blobs);
+            }
+        }
+        drop(st);
+        let cut = if r.cropped { " Anything drawn past the new edges was cut off: Undo brings it back." } else { "" };
+        self.boards.say(&format!("Every letter is now {w} x {h} pixels.{cut}"));
+        self.boards.ask(Ask::FitAll);
     }
 
     /// Adds artboards for these characters, and opens the first. Says how it went.
@@ -141,6 +173,18 @@ pub fn register(shell: &mut Shell, f: &Rc<FontMaker>) {
         move || f.store.try_borrow().map(|s| FontInfo::is_font(s.doc())).unwrap_or(true)
     };
     let why = || Some("Start a pixel font first (File > New pixel font).".to_string());
+    {
+        let a = f.clone();
+        shell.commands.register(
+            "font.letterSize",
+            Handler::new(move || {
+                a.open_size.set(true);
+                a.boards.ask(Ask::Panel("font"));
+            })
+            .enabled(is_font(f))
+            .reason(why),
+        );
+    }
     for (id, read, flip) in [
         ("font.lines", (|s: &Shows| s.lines) as fn(&Shows) -> bool, (|s: &mut Shows| s.lines = !s.lines) as fn(&mut Shows)),
         ("font.ghosts", |s| s.ghosts, |s| s.ghosts = !s.ghosts),
@@ -174,6 +218,21 @@ pub mod tests {
         assert_eq!(at(&m), 4);
         m.store.borrow_mut().undo();
         assert_eq!(at(&m), 1);
+        assert!(!m.store.borrow().can_undo());
+    }
+
+    #[test]
+    fn the_letter_size_changes_in_one_step_and_undoes() {
+        let m = maker();
+        let size = |m: &FontMaker| fl_font::glyphs::board_pixels(m.store.borrow().doc());
+        let base = |m: &FontMaker| m.now(&m.store.borrow()).unwrap().info.baseline;
+        let was = base(&m);
+        m.resize(20, 24, fl_font::start::Room::Above);
+        assert_eq!(size(&m), (20, 24));
+        assert_eq!(base(&m), was + 8, "the letters moved down with the rows put above them");
+        assert!(fl_doc::boards::boxes(m.store.borrow().doc()).iter().all(|b| (b.w, b.h) == (20.0, 24.0)));
+        m.store.borrow_mut().undo();
+        assert_eq!((size(&m), base(&m)), ((16, 16), was));
         assert!(!m.store.borrow().can_undo());
     }
 

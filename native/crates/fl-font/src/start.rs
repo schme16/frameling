@@ -26,14 +26,70 @@ pub fn make_font(doc: &mut Value, list: &[char]) {
     for c in &list[1..] {
         add_artboard(doc, &NewBoard { name: Some(name_of(*c)), ..Default::default() });
     }
+    lay_out_rows(doc);
+    let height = crate::glyphs::board_pixels(doc).1 as i32;
+    FontInfo::for_height(height).write(doc);
+}
+
+/// The artboards in rows of `COLUMNS`, each row far enough below the last for the names.
+fn lay_out_rows(doc: &mut Value) {
     arrange_artboards(doc, COLUMNS);
     let (w, h) = (f(doc, "width"), f(doc, "height"));
     let top = f(&doc["artboards"][0], "y");
     for (i, a) in doc["artboards"].as_array_mut().into_iter().flatten().enumerate() {
         a["y"] = json!(top + (i / COLUMNS) as f64 * (h + row_gap(w, h)));
     }
-    let height = crate::glyphs::board_pixels(doc).1 as i32;
-    FontInfo::for_height(height).write(doc);
+}
+
+/// Where the rows of room go when the letters get taller or shorter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Room {
+    /// Above the letters: they keep their place on the baseline, which moves down with them.
+    Above,
+    /// Below them: the letters and the baseline stay where they are from the top.
+    Below,
+}
+
+/// Every letter's artboard made `w` x `h` art pixels, the drawings kept as they are (nothing is stretched): columns come and go on
+/// the right, rows above or below. The baseline and the other lines follow the letters, and the rows are laid out again. The pixel bytes
+/// the change needs come back with it, for the store to put in.
+pub fn resize_letters(doc: &Value, blobs: &fl_format::load::Blobs, w: u32, h: u32, room: Room) -> fl_doc::page_resize::Resized {
+    let ps = crate::glyphs::pixel_size(doc);
+    let old_h = crate::glyphs::board_pixels(doc).1;
+    let (w, h) = (w.clamp(1, 1024), h.clamp(1, 1024));
+    let mut d = doc.clone();
+    ensure_artboards(&mut d);
+    let open = fl_doc::boards::active_id(&d);
+    let ids: Vec<String> = boxes(&d).into_iter().map(|b| b.id).collect();
+    let anchor = if room == Room::Above { "sw" } else { "nw" };
+    let kinds = fl_doc::shape_kinds::ShapeKinds::default();
+    let (mut copies, mut notes, mut cropped) = (Vec::new(), Vec::new(), false);
+    for id in &ids {
+        fl_doc::boards::switch_artboard(&mut d, id);
+        let r = fl_doc::page_resize::resize_canvas_with(&d, &kinds, w as f64 * ps, h as f64 * ps, anchor, blobs);
+        cropped |= r.cropped;
+        copies.extend(r.copies);
+        for n in r.notes {
+            if !notes.contains(&n) {
+                notes.push(n);
+            }
+        }
+        for key in ["width", "height", "layers", "drawings", "guides"] {
+            if let Some(v) = r.doc.get(key) {
+                d[key] = v.clone();
+            }
+        }
+    }
+    fl_doc::boards::switch_artboard(&mut d, &open);
+    lay_out_rows(&mut d);
+    if let Some(mut info) = FontInfo::read(&d) {
+        let down = if room == Room::Above { h as i32 - old_h as i32 } else { 0 };
+        info.baseline = (info.baseline + down).clamp(1, h as i32);
+        info.cap = info.cap.min(info.baseline);
+        info.x = info.x.min(info.baseline);
+        info.write(&mut d);
+    }
+    fl_doc::page_resize::Resized { doc: d, cropped, notes, copies }
 }
 
 /// Adds artboards for the characters that don't have one yet, in rows under the rest. Returns how many, and the first one's id.

@@ -25,6 +25,9 @@ pub struct FontPanel {
     sheet: Option<(Rc<Now>, TextureHandle, std::collections::HashMap<char, Rect>)>,
     more: String,
     pair: String,
+    /// The letter size being picked, before it is made so (None: the size the letters are).
+    size: Option<(i32, i32)>,
+    room_above: bool,
 }
 
 struct WordsKey {
@@ -36,7 +39,7 @@ struct WordsKey {
 
 impl FontPanel {
     pub fn new(maker: Rc<FontMaker>) -> FontPanel {
-        FontPanel { maker, words: None, sheet: None, more: String::new(), pair: String::new() }
+        FontPanel { maker, words: None, sheet: None, more: String::new(), pair: String::new(), size: None, room_above: false }
     }
 }
 
@@ -106,6 +109,11 @@ impl FontPanel {
         self.letters(ui, sk, now, &all, &open);
         ui.add_space(10.0);
         controls::fold(ui, sk, "font-more", "Add characters", "Accents, curly quotes, money signs, or any you type.", |ui| self.add_more(ui, sk));
+        ui.add_space(8.0);
+        if self.maker.open_size.take() {
+            ui.ctx().data_mut(|d| d.insert_temp(Id::unique("font-size").with("open"), true));
+        }
+        controls::fold(ui, sk, "font-size", "Letter size", "Make every letter's artboard bigger or smaller.", |ui| self.letter_size(ui, cx, sk));
         ui.add_space(8.0);
         controls::fold(ui, sk, "font-lines", "Lines", "Where letters stand, and how tall they are.", |ui| self.lines(ui, cx, sk, &now.info));
         ui.add_space(8.0);
@@ -269,6 +277,33 @@ impl FontPanel {
         let any = self.more.chars().any(|c| !c.is_whitespace());
         if (controls::button(ui, sk, "font-add-typed", "Add these", true, any).clicked() || enter) && any {
             self.maker.add(&std::mem::take(&mut self.more));
+        }
+    }
+
+    fn letter_size(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, sk: Skin) {
+        let (w0, h0) = fl_font::glyphs::board_pixels(cx.store.borrow().doc());
+        let (w0, h0) = (w0 as i32, h0 as i32);
+        let (mut w, mut h) = self.size.unwrap_or((w0, h0));
+        controls::tip(ui, sk, &format!("Every letter is {w0} x {h0} pixels. What you've drawn stays as it is: nothing is stretched."));
+        ui.add_space(6.0);
+        if let Some(n) = num(ui, sk, "size-w", "Width", w, 1, 128, true) {
+            w = n;
+        }
+        if let Some(n) = num(ui, sk, "size-h", "Height", h, 1, 128, true) {
+            h = n;
+        }
+        self.size = Some((w, h)).filter(|s| *s != (w0, h0));
+        ui.add_space(4.0);
+        let up = if h >= h0 { "New rows go above the letters (room for accents)" } else { "Take rows from the top" };
+        if controls::toggle(ui, sk, "font-size-above", up, self.room_above, h != h0) {
+            self.room_above = !self.room_above;
+        }
+        ui.add_space(6.0);
+        let label = format!("Make every letter {w} x {h}");
+        if controls::button(ui, sk, "font-size-go", &label, true, self.size.is_some()).clicked() {
+            let room = if self.room_above { fl_font::start::Room::Above } else { fl_font::start::Room::Below };
+            self.maker.resize(w as u32, h as u32, room);
+            (self.size, self.room_above) = (None, false);
         }
     }
 
