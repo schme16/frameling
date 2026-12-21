@@ -40,8 +40,26 @@ impl<'a> Skin<'a> {
 pub const FIELD_GAP: f32 = 12.0;
 
 /// A label on the left with a value on the right (`.cv-field-head`). Returns the rect of the value, so a caller can put a box over it.
+/// In options that run down a column and carry on in the next (a wide dock), starts the next column now when this one has less than `need`
+/// left, so a heading isn't left at the bottom of one column with what it names at the top of the next. Does nothing anywhere else.
+pub fn keep_room(ui: &mut Ui, need: f32) {
+    let l = *ui.layout();
+    if !l.main_wrap() || l.main_dir() != egui::Direction::TopDown {
+        return;
+    }
+    let (cur, max) = (ui.cursor(), ui.max_rect());
+    if max.bottom() - cur.min.y >= need || cur.min.y <= max.top() + 1.0 {
+        return;
+    }
+    let sp = ui.spacing().item_spacing;
+    let w = if cur.width().is_finite() && cur.width() > 0.0 { cur.width() } else { ui.available_width() };
+    ui.advance_cursor_after_rect(Rect::from_min_size(pos2(cur.max.x + sp.x, max.top() - sp.y), vec2(w, 0.0)));
+}
+
 pub fn head(ui: &mut Ui, s: Skin, label: &str, value: Option<&str>) -> Rect {
     SKIP_TIP.with(|t| t.set(false));
+    // A heading stays with the row it names.
+    keep_room(ui, 56.0);
     let w = ui.available_width();
     let (r, _) = ui.allocate_exact_size(vec2(w, 18.0), Sense::hover());
     let p = ui.painter();

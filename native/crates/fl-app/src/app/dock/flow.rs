@@ -150,6 +150,38 @@ impl Two {
     }
 }
 
+/// Draws a one-column panel's content down a column that carries on in the next when it reaches the bottom of a wide, short room (a dock
+/// along the bottom), as many columns as fit; anywhere else it is drawn as it is. Content needing more columns than fit makes the columns
+/// taller from the next frame, so the panel scrolls to the rest rather than losing it off the side. `key` names what is drawn (a panel, a
+/// tool) so each remembers that on its own. Headings keep their row with them (`controls::keep_room`).
+pub fn wrapped(ui: &mut Ui, key: impl std::hash::Hash + std::fmt::Debug, f: impl FnOnce(&mut Ui)) {
+    let room = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), ui.clip_rect().height()));
+    if !is_wide(room) {
+        return f(ui);
+    }
+    let top = ui.cursor().min;
+    let seen = (ui.clip_rect().bottom() - top.y - 8.0).max(160.0);
+    let c = cols_for(ui.available_width(), 320.0, COLUMN_W, GAP, 4);
+    let id = egui::Id::new(("flow-wrapped", key, seen.round() as i32, c.n));
+    let more = ui.ctx().data(|d| d.get_temp::<f32>(id)).unwrap_or(1.0);
+    let mut col = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(Rect::from_min_size(top, vec2(c.w, seen * more)))
+            .layout(egui::Layout::top_down(egui::Align::Min).with_main_wrap(true)),
+    );
+    col.spacing_mut().item_spacing.x = GAP;
+    f(&mut col);
+    let used = ((col.min_rect().width() + GAP) / (c.w + GAP)).round().max(1.0);
+    if used > c.n as f32 {
+        // All of it, shared evenly between the columns there are, and a little over for where a column breaks.
+        let total = seen * more * (used - 1.0) + (col.cursor().min.y - top.y).max(0.0);
+        let want = (total / c.n as f32 + 32.0) / seen;
+        ui.ctx().data_mut(|d| d.insert_temp(id, want.max(more * 1.02)));
+        ui.ctx().request_repaint();
+    }
+    ui.allocate_rect(col.min_rect(), egui::Sense::hover());
+}
+
 /// Draws `count` sections into the room `ui` has: stacked when it is narrow, in columns of `min_w` or more when it is wide.
 /// `heights` says roughly how tall each is (for dealing them out); `section` draws the one it is told.
 pub fn columns(ui: &mut Ui, min_w: f32, max_w: f32, max_cols: usize, heights: &[f32], mut section: impl FnMut(&mut Ui, usize)) {

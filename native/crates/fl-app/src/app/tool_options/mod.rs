@@ -229,7 +229,23 @@ pub fn toggle_grain_follow(store: &Rc<RefCell<Store>>, tools: &Rc<RefCell<state:
 }
 
 impl ToolOptionsPanel {
+    /// In a wide, short dock (along the bottom) a tool's options run down one column and carry on in the next when they reach the bottom,
+    /// rather than running off it. The brush lays itself out across the room its own way.
     fn body(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin) {
+        let (tool, pixel) = {
+            let st = cx.store.borrow();
+            let u = st.ui();
+            let doc = st.doc();
+            let layer = find_layer(doc, u.active_layer_id.as_deref()).or_else(|| doc.get("layers").and_then(|l| l.as_array()).and_then(|l| l.last()));
+            (u.tool.clone(), layer.and_then(|l| l.get("kind")).and_then(|k| k.as_str()) == Some("pixel"))
+        };
+        if self.in_more || (tool == "brush" && !pixel) {
+            return self.body_in(ui, cx, s);
+        }
+        crate::app::dock::flow::wrapped(ui, ("tool-options", tool.as_str()), |ui| self.body_in(ui, cx, s));
+    }
+
+    fn body_in(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin) {
         let (tool, w, h, pixel, color, brush, pixel_size) = {
             let st = cx.store.borrow();
             let u = st.ui();
@@ -242,11 +258,6 @@ impl ToolOptionsPanel {
         let label = cx.shell.registry.get_tool(&tool).map(|t| t.label.clone()).unwrap_or_else(|| tool.clone());
         // The bar's More dropdown is under the tool's name already.
         let in_more = self.in_more;
-        // A wide, short dock (along the bottom) gives a one-column tool the width of one column; the brush lays itself out across the rest.
-        let room = egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), ui.clip_rect().height()));
-        if crate::app::dock::flow::is_wide(room) && !(tool == "brush" && !pixel) {
-            ui.set_max_width(crate::app::dock::flow::COLUMN_W);
-        }
         if !in_more {
             let p = ui.painter();
             let g = layout(p, &label, font(s.look, 800, 14.0), s.pal.text);

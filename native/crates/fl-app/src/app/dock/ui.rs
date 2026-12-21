@@ -508,7 +508,7 @@ pub fn pos(x: f64, y: f64) -> Pos2 {
 /// Panels that lay themselves out for a wide, short dock (along the bottom or top): a row of frames, a list, a grid that wraps, a picture,
 /// or sections they put side by side (`dock/flow.rs`). The rest are built as one column, and get a column of readable width there
 /// rather than being stretched across.
-pub const FILLS_WIDTH: &[&str] = &["timeline", "help", "scripts", "preview", "quests", "notes", "clip-drawings", "quill-pet", "history", "tileset", "colors", "palette", "library", "lipsync", "layers", "effects", "particles", "artboards", "selection-numbers", "tool-options", "rig"];
+pub const FILLS_WIDTH: &[&str] = &["timeline", "help", "scripts", "preview", "quests", "notes", "clip-drawings", "quill-pet", "history", "tileset", "colors", "palette", "library", "lipsync", "layers", "effects", "particles", "artboards", "selection-numbers", "tool-options", "rig", "slices"];
 
 /// Where a panel draws inside the room it has: all of it, unless the room is wide and short and the panel is one column.
 pub fn body_rect(id: &str, rect: Rect) -> Rect {
