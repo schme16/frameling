@@ -331,6 +331,15 @@ pub struct PixelLayout {
     /// Rows between lines, in cells.
     pub pitch: i64,
     pub scale: i64,
+    /// The colour each rect is drawn in when its words have one of their own (None: the text's colour). Empty when none do.
+    pub inks: Vec<Option<String>>,
+}
+
+impl PixelLayout {
+    /// The colour rect `i` is drawn in, the text's own being `base`.
+    pub fn ink<'a>(&'a self, i: usize, base: &'a str) -> &'a str {
+        self.inks.get(i).and_then(|c| c.as_deref()).unwrap_or(base)
+    }
 }
 
 /// Lays text out. Cells are measured from the anchor (the cell that was clicked): the text starts there, is centred on it or ends at it.
@@ -411,7 +420,7 @@ pub fn layout_pixel_text(text: &str, style: &PixelTextStyle) -> PixelLayout {
         });
     }
     let h_f = (passes.len() as i64 - 1) * pitch_f + font.cap + font.below;
-    PixelLayout { rects, lines, box_: PixelRect { x: if shift_f != 0 { -shift_f * sc } else { 0 }, y: 0, w: block_f * sc, h: h_f * sc }, caret_h: (font.cap + font.below) * sc, pitch: pitch_f * sc, scale: sc }
+    PixelLayout { rects, lines, box_: PixelRect { x: if shift_f != 0 { -shift_f * sc } else { 0 }, y: 0, w: block_f * sc, h: h_f * sc }, caret_h: (font.cap + font.below) * sc, pitch: pitch_f * sc, scale: sc, inks: Vec::new() }
 }
 
 /// The style a part of a text is drawn in: the text's own with the part's look over it.
@@ -437,7 +446,7 @@ pub fn style_with(base: &PixelTextStyle, look: &Look) -> PixelTextStyle {
 
 /// The look a style has, as a part's is measured against it.
 pub fn look_of(st: &PixelTextStyle) -> Look {
-    Look { font: Some(st.font.id().to_string()), size: Some(st.size as f64), scale: Some(st.scale as f64), bold: Some(st.bold), italic: Some(st.italic), weight: None }
+    Look { font: Some(st.font.id().to_string()), size: Some(st.size as f64), scale: Some(st.scale as f64), bold: Some(st.bold), italic: Some(st.italic), weight: None, color: None }
 }
 
 /// Lays out text whose parts have looks of their own. Each stretch is laid out by itself, then they sit side by side on one baseline, and a
@@ -458,6 +467,7 @@ pub fn layout_pixel_parts(text: &str, style: &PixelTextStyle, parts: &[Part]) ->
         x: i64,
         above: i64,
         l: PixelLayout,
+        ink: Option<String>,
     }
     struct Row {
         start: usize,
@@ -489,7 +499,7 @@ pub fn layout_pixel_parts(text: &str, style: &PixelTextStyle, parts: &[Part]) ->
             row.pitch = row.pitch.max(l.pitch);
             row.scale = row.scale.min(l.scale);
             let next = x + l.lines[0].chars.last().map_or(0, |c| c.x + c.adv);
-            row.runs.push(Run { from: a, x, above: up, l });
+            row.runs.push(Run { from: a, x, above: up, l, ink: look.color.clone() });
             x = next;
         }
         rows.push(row);
@@ -501,7 +511,7 @@ pub fn layout_pixel_parts(text: &str, style: &PixelTextStyle, parts: &[Part]) ->
         PixelAlign::Right => block,
         PixelAlign::Left => 0,
     };
-    let (mut rects, mut lines) = (Vec::new(), Vec::new());
+    let (mut rects, mut lines, mut inks) = (Vec::new(), Vec::new(), Vec::new());
     let mut y = 0;
     for (i, r) in rows.iter().enumerate() {
         if i > 0 {
@@ -518,13 +528,17 @@ pub fn layout_pixel_parts(text: &str, style: &PixelTextStyle, parts: &[Part]) ->
         for run in &r.runs {
             let (dx, dy) = (off + run.x, y + r.above - run.above);
             rects.extend(run.l.rects.iter().map(|q| PixelRect { x: q.x + dx, y: q.y + dy, ..*q }));
+            inks.extend(std::iter::repeat_n(run.ink.clone(), run.l.rects.len()));
             chars.extend(run.l.lines[0].chars.iter().map(|c| PixelChar { index: run.from + c.index, x: c.x + dx, adv: c.adv }));
         }
         lines.push(PixelLine { start: r.start, end: r.end, y, x: off, w: r.drawn, h: r.above + r.below, chars });
     }
     let last = lines.last().expect("a text has a line");
     let h = last.y + last.h;
-    PixelLayout { rects, caret_h: lines[0].h, pitch: rows[0].pitch, scale: rows.iter().map(|r| r.scale).min().unwrap_or(1), box_: PixelRect { x: -shift, y: 0, w: block, h }, lines }
+    if inks.iter().all(Option::is_none) {
+        inks.clear();
+    }
+    PixelLayout { inks, rects, caret_h: lines[0].h, pitch: rows[0].pitch, scale: rows.iter().map(|r| r.scale).min().unwrap_or(1), box_: PixelRect { x: -shift, y: 0, w: block, h }, lines }
 }
 
 fn line_of(l: &PixelLayout, index: usize) -> &PixelLine {
@@ -630,7 +644,7 @@ impl KeptText {
 
 /// A layout's pixels in one colour, as a block: its top left in cells from the anchor, its size and its bytes.
 pub fn block_of(l: &PixelLayout, color: &str) -> Option<(i64, i64, u32, u32, Vec<u8>)> {
-    let c = fl_doc::colour::parse_hex(color)?;
+    let base = fl_doc::colour::parse_hex(color)?;
     let (mut x0, mut y0, mut x1, mut y1) = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
     for r in &l.rects {
         x0 = x0.min(r.x);
@@ -643,7 +657,8 @@ pub fn block_of(l: &PixelLayout, color: &str) -> Option<(i64, i64, u32, u32, Vec
     }
     let (w, h) = ((x1 - x0) as usize, (y1 - y0) as usize);
     let mut px = vec![0u8; w * h * 4];
-    for r in &l.rects {
+    for (k, r) in l.rects.iter().enumerate() {
+        let c = if l.inks.is_empty() { base } else { fl_doc::colour::parse_hex(l.ink(k, color)).unwrap_or(base) };
         for y in r.y..r.y + r.h {
             let row = (y - y0) as usize * w;
             for x in r.x..r.x + r.w {
@@ -702,6 +717,21 @@ mod tests {
         let s = PixelTextStyle::from_json(&serde_json::json!({ "font": "tiny", "scale": 2 }));
         assert_eq!((s.font, s.scale, s.size, s.italic), (PixelFont::Tiny, 2, DEFAULT_SIZE, false));
         assert_eq!(PixelTextStyle::from_json(&serde_json::json!({ "font": "Inter" })).font, PixelFont::Outline("Inter".into()));
+    }
+
+    #[test]
+    fn pixel_words_with_a_colour_of_their_own_are_drawn_in_it() {
+        let red = Part { from: 1, to: 2, look: Look { color: Some("#ff0000".into()), ..Default::default() } };
+        let st = DEFAULT_PIXEL_TEXT;
+        let (plain, l) = (layout_pixel_parts("III", &st, &[]), layout_pixel_parts("III", &st, &[red]));
+        assert!(plain.inks.is_empty());
+        assert_eq!(l.rects.len(), l.inks.len());
+        let (x0, _, w, _, px) = block_of(&l, "#000000").unwrap();
+        let at = |x: i64| &px[((x - x0) as usize) * 4..((x - x0) as usize) * 4 + 4];
+        let first = l.rects.iter().map(|r| r.x).min().unwrap();
+        let mid = l.lines[0].chars[1].x;
+        assert_eq!(at(first), &[0, 0, 0, 255], "{w}");
+        assert_eq!(at(mid), &[255, 0, 0, 255]);
     }
 
     #[test]

@@ -79,6 +79,8 @@ pub struct Piece {
     /// pixel when the text is drawn without turning (the canvas does the same, for crisp lines).
     pub origin: (f64, f64),
     pub upright: bool,
+    /// Its own colour, when its words have one (None: the text's colour).
+    pub color: Option<String>,
 }
 
 /// The frame an animated text shape is posed at (frames since its key began; 0 when it was not posed).
@@ -177,8 +179,9 @@ fn runs(shape: &Value) -> Vec<Run> {
 
 /// `drawText`: the pieces of a text shape in its own space.
 pub fn pieces(shape: &Value) -> Vec<Piece> {
-    let specs = prepared(shape).style.specs();
-    runs(shape).into_iter().map(|r| Piece { path: at(&text_path(&r.text, &specs[r.style]), r.m), alpha: r.alpha, origin: r.origin, upright: r.upright }).collect()
+    let style = &prepared(shape).style;
+    let (specs, colours) = (style.specs(), style.colours());
+    runs(shape).into_iter().map(|r| Piece { path: at(&text_path(&r.text, &specs[r.style]), r.m), alpha: r.alpha, origin: r.origin, upright: r.upright, color: colours[r.style].clone() }).collect()
 }
 
 /// A colour picture of a letter (an emoji) to lay on the text: its pixels, and the matrix that takes them to the text's space.
@@ -193,10 +196,13 @@ pub struct ColourPiece {
 
 /// The colour letters of a text shape (the outlines of `pieces` have none of them: an emoji font holds pictures, not shapes).
 pub fn colour_pieces(shape: &Value) -> Vec<ColourPiece> {
-    let specs = prepared(shape).style.specs();
-    let fg = s(shape, "color").and_then(fl_doc::colour::parse_hex).map(|c| [c[0], c[1], c[2]]).unwrap_or([0, 0, 0]);
+    let style = &prepared(shape).style;
+    let (specs, colours) = (style.specs(), style.colours());
+    let rgb = |c: Option<&str>| c.and_then(fl_doc::colour::parse_hex).map(|c| [c[0], c[1], c[2]]);
+    let fg = rgb(s(shape, "color")).unwrap_or([0, 0, 0]);
     let mut out = Vec::new();
     for r in runs(shape) {
+        let fg = rgb(colours[r.style].as_deref()).unwrap_or(fg);
         for g in colour_glyphs_in(&r.text, &specs[r.style], fg).iter() {
             out.push(ColourPiece { rgba: g.rgba.clone(), width: g.width, height: g.height, m: r.m * g.to_run, alpha: r.alpha });
         }

@@ -266,6 +266,26 @@ fn text_becomes_a_filled_shape() {
     assert!(crate::convert::text_to_fill(&serde_json::json!({"text": "  ", "font": "Nunito", "size": 20, "weight": 400, "align": "left", "color": "#000", "opacity": 1, "transform": {"x": 0, "y": 0, "scaleX": 1, "scaleY": 1, "rotation": 0, "skew": 0}}), "f").is_none());
 }
 
+#[test]
+fn highlighted_words_are_drawn_and_traced_in_their_own_colour() {
+    let shape = serde_json::json!({"id": "t", "type": "text", "text": "Hi you", "font": "Nunito", "size": 60, "weight": 700, "align": "left", "color": "#112233", "opacity": 1,
+        "parts": [{"from": 3, "to": 6, "color": "#ff0000"}], "transform": {"x": 10, "y": 80, "scaleX": 1, "scaleY": 1, "rotation": 0, "skew": 0}});
+    let pieces = crate::draw::pieces(&shape);
+    assert!(pieces.iter().any(|p| p.color.as_deref() == Some("#ff0000")));
+    assert!(pieces.iter().any(|p| p.color.is_none()), "the rest stay the text's colour");
+    let by = crate::convert::text_outlines_by_colour(&shape);
+    assert_eq!(by.iter().map(|b| b.0.clone()).collect::<Vec<_>>(), vec![None, Some("#ff0000".to_string())]);
+    let mut n = 0;
+    let made = crate::convert::text_to_shapes(&shape, &mut |p| {
+        n += 1;
+        format!("{p}{n}")
+    });
+    assert_eq!(made.iter().map(|m| m["color"].as_str().unwrap_or("")).collect::<Vec<_>>(), ["#112233", "#ff0000"]);
+    assert_eq!(made[0]["group"], made[1]["group"], "the colours stay together");
+    let svg = crate::svg::text_to_svg(&shape);
+    assert!(svg.contains("fill=\"#ff0000\""), "{svg}");
+}
+
 mod swapping {
     use crate::swap::*;
     use serde_json::json;

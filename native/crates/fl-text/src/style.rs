@@ -81,6 +81,11 @@ impl TextStyle {
         std::iter::once(base.clone()).chain(self.parts.iter().map(part)).collect()
     }
 
+    /// The colour each letter style is drawn in, in the order of `specs`: None is the text's own colour.
+    pub fn colours(&self) -> Vec<Option<String>> {
+        std::iter::once(None).chain(self.parts.iter().map(|p| p.look.color.clone())).collect()
+    }
+
     /// The distance between baselines as a multiple of the size.
     pub fn line_times(&self) -> f64 {
         self.line_height.unwrap_or(1.2)

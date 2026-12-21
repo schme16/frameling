@@ -759,6 +759,9 @@ pub fn read_text_parts(v: Option<&Value>) -> Option<Value> {
                 o.insert(k.into(), Value::Bool(b));
             }
         }
+        if let Some(c) = string(p.get("color")).filter(|c| is_hex_colour(c)) {
+            o.insert("color".into(), Value::String(c.to_string()));
+        }
         if o.len() > 2 {
             after = to;
             out.push(Value::Object(o));
@@ -1249,6 +1252,9 @@ mod parts_and_folder_tests {
         assert_eq!(read(mixed), Some(json!([{"from": 0, "to": 4, "size": 5000}, {"from": 4, "to": 6, "scale": 1, "bold": true}])), "empty, broken and overlapping ones go, and sizes are clamped");
         assert_eq!(read(json!([{"from": 0, "to": 2}])), None);
         assert_eq!(read_text_parts(None), None);
+        // A colour of its own is kept; one that isn't a colour is left out.
+        let coloured = json!([{"from": 0, "to": 3, "color": "#ff0000"}, {"from": 3, "to": 5, "color": "red"}]);
+        assert_eq!(read(coloured), Some(json!([{"from": 0, "to": 3, "color": "#ff0000"}])));
     }
 
     #[test]

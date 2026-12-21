@@ -107,7 +107,7 @@ pub fn font_choices(current: &fl_text::pixel::PixelFont) -> Vec<Entry> {
 }
 
 /// The colour the words are drawn in: a kept text's own, until colour A is changed while it is typed into.
-fn colour_of(ses: &Session, ui_colour: &str) -> String {
+pub(super) fn colour_of(ses: &Session, ui_colour: &str) -> String {
     match &ses.colour {
         Some(c) if ui_colour == ses.colour_a => c.clone(),
         _ => ui_colour.to_string(),
@@ -421,8 +421,9 @@ impl Draw {
         let mut edit = PixelEdit::new(cx.store, &layer, &o, None, true);
         for k in &texts {
             let Some(c) = parse_hex(&k.color) else { continue };
-            let mut ink = Ink::solid(c);
-            for r in &k.layout().rects {
+            let l = k.layout();
+            for (i, r) in l.rects.iter().enumerate() {
+                let mut ink = Ink::solid(parse_hex(l.ink(i, &k.color)).unwrap_or(c));
                 for y in 0..r.h {
                     for x in 0..r.w {
                         edit.paint(k.x + r.x + x, k.y + r.y + y, &mut ink);
@@ -554,10 +555,11 @@ pub fn paint(painter: &egui::Painter, to_win: &dyn Fn((f64, f64)) -> egui::Pos2,
         let b = to_win(((ses.at.0 + x + w) as f64 * ps, (ses.at.1 + y + h) as f64 * ps));
         Rect::from_two_pos(a, b)
     };
-    if let Some(c) = parse_hex(&colour_of(ses, &store.ui().color)) {
-        let fill = Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3]);
-        for r in &l.rects {
-            painter.rect_filled(rect(r.x, r.y, r.w, r.h), 0.0, fill);
+    let base = colour_of(ses, &store.ui().color);
+    if let Some(c) = parse_hex(&base) {
+        for (i, r) in l.rects.iter().enumerate() {
+            let c = parse_hex(l.ink(i, &base)).unwrap_or(c);
+            painter.rect_filled(rect(r.x, r.y, r.w, r.h), 0.0, Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3]));
         }
     }
     let b = l.box_;

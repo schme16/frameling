@@ -135,7 +135,7 @@ fn lay(text: &str, st: &PixelTextStyle) -> PixelLayout {
         lines.push(PixelLine { start: p.start, end: p.end, y: top, x: off, w: p.drawn, h: tall, chars: p.chars.iter().map(|(index, _, x, adv)| PixelChar { index: *index, x: off + x, adv: *adv }).collect() });
     }
     let h = (passes.len() as i64 - 1) * pitch + tall;
-    PixelLayout { rects: fill(&path), lines, box_: PixelRect { x: -shift, y: 0, w: block, h }, caret_h: tall, pitch, scale: 1 }
+    PixelLayout { rects: fill(&path), lines, box_: PixelRect { x: -shift, y: 0, w: block, h }, caret_h: tall, pitch, scale: 1, inks: Vec::new() }
 }
 
 /// Spots looked at across and down each pixel.

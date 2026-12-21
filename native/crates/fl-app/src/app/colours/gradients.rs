@@ -18,6 +18,7 @@ use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::app::draw::text_look;
 use crate::app::draw::edit::{active_drawing, edit_active_drawing, EditCx, EditOpts};
 use crate::app::shell::prefs::{config_dir, write_atomic};
 
@@ -194,8 +195,23 @@ fn truthy_str(v: Option<&Value>) -> bool {
 }
 
 /// The plain colour a shape holds on one side, or None when it holds none there (`colourOf`).
+/// The text among `ids` with only some of its words highlighted, and which.
+fn highlighted_words(ids: &[String]) -> Option<(String, (usize, usize))> {
+    ids.iter().find_map(|i| text_look::highlighted(Some(i)).map(|r| (i.clone(), r)))
+}
+
+/// Colours a text: only its highlighted words when `words` names it, else all of it, and then no word keeps a colour of its own.
+fn recolour_text(sh: &mut Value, c: &str, words: &Option<(String, (usize, usize))>) {
+    let range = words.as_ref().filter(|(i, _)| Some(i.as_str()) == s(sh, "id")).map(|w| w.1);
+    fl_text::parts::change(sh, range, &fl_text::parts::Look { color: Some(c.to_string()), ..Default::default() });
+}
+
 fn colour_of(sh: &Value, w: Well) -> Option<String> {
     let t = s(sh, "type");
+    // Words highlighted in a text show their own colour.
+    if w.is_a() && t == Some("text") && text_look::highlighted(s(sh, "id")).is_some() {
+        return text_look::shown(sh).0.color.or_else(|| s(sh, "color").map(String::from));
+    }
     let col = if w.is_a() {
         match t {
             Some("path") => sh.get("fill").and_then(Value::as_str),
@@ -342,12 +358,14 @@ impl Ctx<'_> {
         let (b, a) = (fl_doc::colour::colour_b(ui), fl_doc::colour::colour_a(ui));
         let label = if w.is_a() { "Change colour A" } else { "Change colour B" };
         let key = format!("recolour-{}-{}", w.id(), self.wells.borrow().gesture);
+        let words = highlighted_words(&ids);
         self.edit_shapes(label, key, move |shapes| {
             for sh in shapes.iter_mut().filter(|x| ids.iter().any(|i| Some(i.as_str()) == s(x, "id"))) {
                 let t = s(sh, "type").map(String::from);
                 if w.is_a() {
                     match (t.as_deref(), &a) {
-                        (Some("fill") | Some("text") | Some("stroke"), Some(c)) => sh["color"] = json!(c),
+                        (Some("text"), Some(c)) => recolour_text(sh, c, &words),
+                        (Some("fill") | Some("stroke"), Some(c)) => sh["color"] = json!(c),
                         (Some("path"), f) => sh["fill"] = f.as_ref().map_or(Value::Null, |c| json!(c)),
                         _ => {}
                     }
@@ -380,6 +398,11 @@ impl Ctx<'_> {
     /// Sets the colour of one named box (the palette's "use as colour A / B" does this whichever box is in front); the picked shapes follow.
     pub fn set_colour_in(&mut self, w: Well, c: &str) {
         if self.pixel_wells {
+            // Highlighted pixel words take the colour; the rest of the words keep theirs.
+            if w.is_a() {
+                let old = self.store.ui().color.clone();
+                text_look::colour_pixel_words(&old, c);
+            }
             self.set_box_colour(w, c);
             return;
         }
@@ -432,10 +455,12 @@ impl Ctx<'_> {
         }
         self.set_box_colour(w, c);
         let low = c.to_lowercase();
-        if targets.iter().all(|x| colour_of(x, w).is_some_and(|k| k.to_lowercase() == low)) {
+        let ids: Vec<String> = targets.iter().filter_map(|x| s(x, "id").map(String::from)).collect();
+        let words = highlighted_words(&ids);
+        // Highlighted words may be in several colours, so only a plain match means nothing to do.
+        if words.is_none() && targets.iter().all(|x| colour_of(x, w).is_some_and(|k| k.to_lowercase() == low)) {
             return;
         }
-        let ids: Vec<String> = targets.iter().filter_map(|x| s(x, "id").map(String::from)).collect();
         let (label, key) = (if w.is_a() { "Change colour A" } else { "Change colour B" }, format!("recolour-{}-{}", w.id(), self.wells.borrow().gesture));
         let c = c.to_string();
         self.edit_shapes(label, key, move |shapes| {
@@ -449,7 +474,8 @@ impl Ctx<'_> {
                         }
                     }
                     Some("text") if !w.is_a() => set_text_outline(sh, Some(&c)),
-                    Some("fill") | Some("text") | Some("stroke") => sh["color"] = json!(c),
+                    Some("text") => recolour_text(sh, &c, &words),
+                    Some("fill") | Some("stroke") => sh["color"] = json!(c),
                     _ => {}
                 }
             }

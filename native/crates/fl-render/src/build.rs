@@ -539,7 +539,8 @@ impl Builder<'_> {
             }
         }
         let opaque = pieces.iter().all(|p| p.alpha >= 1.0);
-        let mut joined = BezPath::new();
+        // Opaque pieces are joined into one path per colour (words with a colour of their own get theirs).
+        let mut joined: Vec<(String, BezPath)> = Vec::new();
         for p in pieces {
             let mut at = full;
             if axis_aligned && p.upright {
@@ -547,14 +548,18 @@ impl Builder<'_> {
                 at = Affine::translate((0.0, (oy + 0.5).floor() - oy)) * full;
             }
             let path = p.path.transformed(&at);
+            let own = p.color.as_deref().unwrap_or(color);
             if opaque {
-                joined.extend(path.elements().iter().copied());
+                match joined.iter_mut().find(|(c, _)| c == own) {
+                    Some((_, j)) => j.extend(path.elements().iter().copied()),
+                    None => joined.push((own.to_string(), path)),
+                }
             } else {
-                self.fill(&path, Fill::NonZero, Paint::Solid(colour(color, p.alpha)), m);
+                self.fill(&path, Fill::NonZero, Paint::Solid(colour(own, p.alpha)), m);
             }
         }
-        if opaque && !joined.elements().is_empty() {
-            self.fill(&joined, Fill::NonZero, Paint::Solid(colour(color, 1.0)), m);
+        for (c, j) in joined.iter().filter(|(_, j)| !j.elements().is_empty()) {
+            self.fill(j, Fill::NonZero, Paint::Solid(colour(c, 1.0)), m);
         }
         // Colour letters (emoji) are pictures, laid over the outlines at the text's size.
         for c in fl_text::draw::colour_pieces(sh) {

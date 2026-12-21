@@ -755,8 +755,9 @@ impl Frame<'_> {
     fn draw_text(&mut self, cx: &mut Content, sh: &Value) {
         // Words with a part in another font or size go out as outlines only: the live text holds one look.
         let live = self.native && !fl_text::anim::is_animated(sh) && fl_text::parts::of_shape(sh).is_empty() && !sh.get("onPath").is_some_and(|p| truthy(Some(p))) && s(sh, "text").is_some_and(|t| !t.trim().is_empty()) && f_or(sh, "opacity", 1.0) > 0.0;
-        let paths = fl_text::convert::text_outlines(sh);
-        if paths.is_empty() && !live {
+        // One fill for each colour the words are drawn in.
+        let by_colour = fl_text::convert::text_outlines_by_colour(sh);
+        if by_colour.is_empty() && !live {
             return;
         }
         let washes = self.washes.clone();
@@ -778,12 +779,14 @@ impl Frame<'_> {
             });
             cx.push(format!("/FrText << /I {id} >> BDC"));
         }
-        cx.push("q");
-        if !paths.is_empty() && cx.fill_color(&mut self.w, &washes, &color, f_or(sh, "opacity", 1.0)) {
-            cx.sub_paths(&paths);
-            cx.push("f*");
+        for (own, paths) in &by_colour {
+            cx.push("q");
+            if cx.fill_color(&mut self.w, &washes, own.as_deref().unwrap_or(&color), f_or(sh, "opacity", 1.0)) {
+                cx.sub_paths(paths);
+                cx.push("f*");
+            }
+            cx.push("Q");
         }
-        cx.push("Q");
         if live {
             cx.push("EMC");
         }

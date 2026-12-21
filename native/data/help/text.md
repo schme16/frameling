@@ -12,7 +12,7 @@ To change the words later, **double-click** the text, or click it with the Text 
 
 Select the text and open the **Text** panel. Change the font, weight, size, colour, line up (left, middle or right), line spacing (leading) and letter spacing (tracking). The Text tool's options set what new text starts with.
 
-**Change just some of the words:** while you type, highlight them (drag over them, or **Shift** and the arrows), then pick a font, weight or size. Only those change. Nothing highlighted? Then all of it changes.
+**Change just some of the words:** while you type, highlight them (drag over them, or **Shift** and the arrows), then pick a font, weight, size or colour (colour A). Only those change. Nothing highlighted? Then all of it changes.
 
 **See a font before you pick it:** open the font list and move the mouse down it: your words show each font as you pass. With the font button picked, **Up** and **Down** go to the previous and next font without opening the list. The arrow keys work on the **Size** slider too, and in its number box.
 

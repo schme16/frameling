@@ -49,10 +49,17 @@ pub fn text_to_svg_with(shape: &Value, p: &Prepared) -> String {
         fill
     );
     // What a stretch with a look of its own says over the group's font (nothing for the text's own).
-    let specs = style.specs();
+    let (specs, colours) = (style.specs(), style.colours());
     let own = |st: usize| -> String {
         let (a, b) = (&specs[0], &specs[st]);
         let mut out = String::new();
+        if let Some(c) = &colours[st] {
+            let (f, al) = svg_color(c);
+            out.push_str(&format!(" fill=\"{f}\""));
+            if al < 1.0 {
+                out.push_str(&format!(" fill-opacity=\"{}\"", n2(al)));
+            }
+        }
         if a.font != b.font {
             out.push_str(&format!(" font-family=\"{}\"", esc(&family_css_plain(&b.font).replace('"', "'"))));
         }

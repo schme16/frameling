@@ -96,11 +96,26 @@ fn signed_area(r: &Ring) -> f64 {
 
 /// The letters of a text shape as outlines in the stage's space: curves back in, overlaps joined, holes kept.
 pub fn text_outlines(shape: &Value) -> Vec<Value> {
+    outlines_where(shape, &|_| true)
+}
+
+/// The same, one set for each colour the words are drawn in, in the order they first come: None is the text's own colour.
+pub fn text_outlines_by_colour(shape: &Value) -> Vec<(Option<String>, Vec<Value>)> {
+    let mut colours: Vec<Option<String>> = Vec::new();
+    for p in pieces(shape) {
+        if !colours.contains(&p.color) {
+            colours.push(p.color);
+        }
+    }
+    colours.into_iter().map(|c| { let o = outlines_where(shape, &|p| p.color == c); (c, o) }).filter(|(_, o)| !o.is_empty()).collect()
+}
+
+fn outlines_where(shape: &Value, keep: &dyn Fn(&crate::draw::Piece) -> bool) -> Vec<Value> {
     let m = kurbo::Affine::new(text_matrix(shape));
     let mut outer: Vec<MultiPolygon> = Vec::new();
     let mut holes: Vec<MultiPolygon> = Vec::new();
     for p in pieces(shape) {
-        if p.alpha < 0.5 {
+        if p.alpha < 0.5 || !keep(&p) {
             continue;
         }
         let path = m * &p.path;
@@ -147,6 +162,10 @@ pub fn text_to_fill(shape: &Value, id: &str) -> Option<Value> {
 /// The text as shapes: its letters as a fill, and an outlined text's outline as a stroke-only line under them, the two grouped,
 /// so it looks the same and the outline can still be changed. Ids are made by `new_id`.
 pub fn text_to_shapes(shape: &Value, new_id: &mut dyn FnMut(&str) -> String) -> Vec<Value> {
+    let by_colour = text_outlines_by_colour(shape);
+    if by_colour.len() > 1 {
+        return coloured_shapes(shape, by_colour, new_id);
+    }
     let letters_id = new_id("sh");
     let Some(mut letters) = text_to_fill(shape, &letters_id) else { return Vec::new() };
     let Some((ow, oc)) = crate::draw::outline_of(shape) else { return vec![letters] };
@@ -161,6 +180,27 @@ pub fn text_to_shapes(shape: &Value, new_id: &mut dyn FnMut(&str) -> String) -> 
         "opacity": letters["opacity"].clone(),
     });
     vec![edge, letters]
+}
+
+/// Text whose words have colours of their own: a fill for each colour, grouped, over the outline when it has one.
+fn coloured_shapes(shape: &Value, by_colour: Vec<(Option<String>, Vec<Value>)>, new_id: &mut dyn FnMut(&str) -> String) -> Vec<Value> {
+    let group = shape.get("group").and_then(Value::as_str).map(String::from).unwrap_or_else(|| new_id("g"));
+    let own = shape.get("color").cloned().unwrap_or(json!("#000000"));
+    let opacity = shape.get("opacity").cloned().unwrap_or(json!(1));
+    let mut out = Vec::new();
+    if let Some((ow, oc)) = crate::draw::outline_of(shape) {
+        let [a, b, c, d, ..] = text_matrix(shape);
+        let ow = ow * (a * d - b * c).abs().sqrt();
+        out.push(json!({
+            "id": new_id("sh"), "type": "path", "group": group, "paths": text_outlines(shape), "fill": null,
+            "stroke": {"color": oc, "width": ow * 2.0, "join": "round", "cap": "round"}, "opacity": opacity,
+        }));
+    }
+    for (c, paths) in by_colour {
+        let color = c.map_or_else(|| own.clone(), Value::String);
+        out.push(json!({ "id": new_id("sh"), "type": "fill", "group": group, "paths": paths, "color": color, "opacity": opacity }));
+    }
+    out
 }
 
 #[cfg(test)]

@@ -17,6 +17,8 @@ pub struct Look {
     /// Pixel text: how many times bigger a built-in font is drawn, and bold.
     pub scale: Option<f64>,
     pub bold: Option<bool>,
+    /// Its own colour, as `#rrggbb` (or `#rrggbbaa`).
+    pub color: Option<String>,
 }
 
 impl Look {
@@ -33,6 +35,7 @@ impl Look {
             italic: over.italic.or(self.italic),
             scale: over.scale.or(self.scale),
             bold: over.bold.or(self.bold),
+            color: over.color.clone().or_else(|| self.color.clone()),
         }
     }
 
@@ -45,13 +48,14 @@ impl Look {
             italic: self.italic.filter(|_| of.italic.is_none()),
             scale: self.scale.filter(|_| of.scale.is_none()),
             bold: self.bold.filter(|_| of.bold.is_none()),
+            color: self.color.clone().filter(|_| of.color.is_none()),
         }
     }
 
     fn from_json(v: &Value) -> Look {
         let n = |k: &str| v.get(k).and_then(Value::as_f64).filter(|x| x.is_finite() && *x > 0.0);
         let b = |k: &str| v.get(k).and_then(Value::as_bool);
-        Look { font: v.get("font").and_then(Value::as_str).filter(|f| !f.trim().is_empty()).map(String::from), size: n("size"), weight: n("weight"), italic: b("italic"), scale: n("scale"), bold: b("bold") }
+        Look { font: v.get("font").and_then(Value::as_str).filter(|f| !f.trim().is_empty()).map(String::from), size: n("size"), weight: n("weight"), italic: b("italic"), scale: n("scale"), bold: b("bold"), color: v.get("color").and_then(Value::as_str).filter(|c| c.starts_with('#')).map(String::from) }
     }
 
     fn put(&self, o: &mut Map<String, Value>) {
@@ -66,6 +70,7 @@ impl Look {
         set("italic", self.italic.map(Value::Bool));
         set("scale", self.scale.map(fl_doc::jv::num));
         set("bold", self.bold.map(Value::Bool));
+        set("color", self.color.clone().map(Value::String));
     }
 }
 
@@ -146,6 +151,7 @@ pub fn set(parts: &[Part], n: usize, a: usize, b: usize, look: &Look, base: &Loo
         italic: look.italic.filter(|_| look.italic == base.italic),
         scale: look.scale.filter(|_| look.scale == base.scale),
         bold: look.bold.filter(|_| look.bold == base.bold),
+        color: look.color.clone().filter(|c| base.color.as_ref().is_some_and(|d| d.eq_ignore_ascii_case(c))),
     };
     for l in all.iter_mut().take(a.max(b).min(n)).skip(a.min(b)) {
         *l = l.and(look).without(&same);
@@ -218,7 +224,8 @@ pub fn put_on(sh: &mut Value, parts: &[Part]) {
 /// A vector text's own look, as the parts are measured against it.
 pub fn base_of(sh: &Value) -> Look {
     let st = crate::style::TextStyle::from_value(sh);
-    Look { font: Some(st.font), size: Some(st.size), weight: Some(st.weight), italic: Some(st.italic), scale: None, bold: None }
+    let color = sh.get("color").and_then(Value::as_str).map(String::from);
+    Look { font: Some(st.font), size: Some(st.size), weight: Some(st.weight), italic: Some(st.italic), scale: None, bold: None, color }
 }
 
 /// Changes the look of a vector text: the letters from `a` to `b` when some are given, else all of it.
@@ -331,5 +338,23 @@ mod tests {
         let p = read(Some(&v));
         assert_eq!(p.iter().map(|p| (p.from, p.to)).collect::<Vec<_>>(), vec![(0, 2), (6, 9)]);
         assert_eq!(read(Some(&to_json(&p))), p);
+    }
+
+    #[test]
+    fn highlighted_words_keep_a_colour_of_their_own() {
+        let base = Look { color: Some("#000000".into()), ..Default::default() };
+        let red = Look { color: Some("#ff0000".into()), ..Default::default() };
+        let p = set(&[], 10, 2, 5, &red, &base);
+        assert_eq!(p, vec![Part { from: 2, to: 5, look: red.clone() }]);
+        // Written and read back with the rest of a part's look.
+        assert_eq!(read(Some(&to_json(&p))), p);
+        // Set back to the text's own colour, it is no longer a part.
+        assert!(set(&p, 10, 0, 10, &base, &base).is_empty());
+        // Colouring all of it takes the colour from every word.
+        assert!(cleared(&p, &red).is_empty());
+        let mut sh = json!({"text": "Hello there", "color": "#000000", "parts": to_json(&p)});
+        change(&mut sh, None, &Look { color: Some("#00ff00".into()), ..Default::default() });
+        assert_eq!(sh["color"], json!("#00ff00"));
+        assert!(sh.get("parts").is_none(), "{sh}");
     }
 }

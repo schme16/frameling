@@ -21,7 +21,7 @@ Click words with **Select** (**V**) and drag them where you want. A box or a **l
 
 - **Font**: **Classic** (5 pixels wide, 7 tall) and **Tiny** (3 by 5, capitals only) are little built-in pixel fonts. Below them is every font on your computer, each name written in the font itself, with a search box at the top. They are turned into hard-edged pixels (**rasterized** with no anti-aliasing). A pixel font is crispest at the size it was drawn for.
 - **Size**: whole steps for the built-in fonts (each font pixel a bigger block), pixels tall for any other. **Ctrl+Up** and **Ctrl+Down** change it while you type.
-- **Just some of the words**: highlight them first. With nothing highlighted, all of them change.
+- **Just some of the words**: highlight them first, colour A too. Nothing highlighted changes them all.
 - **See a font first**: move the mouse down the list. **Up** and **Down** on the font button step through them.
 - **Bold**, **Italic** (any other font), **letter spacing**, **line spacing** and **line up**.
 

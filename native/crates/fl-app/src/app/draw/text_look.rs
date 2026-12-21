@@ -26,6 +26,8 @@ struct Word {
     pixel: Option<PixelNow>,
     /// Changes asked of the pixel text being typed.
     asks: Vec<(Option<(usize, usize)>, Look)>,
+    /// Colour A changed from the first to the second for highlighted pixel words: the rest keep the colour they were drawn in.
+    pin: Option<(String, String)>,
     trying: Option<Look>,
 }
 
@@ -75,6 +77,18 @@ pub fn set_pixel_look(look: Look) {
     }
 }
 
+/// Colours the highlighted pixel words, when only some are (false when not): colour A goes from `old` to `c` and the other words keep
+/// the colour they were drawn in.
+pub fn colour_pixel_words(old: &str, c: &str) -> bool {
+    WORD.with(|w| {
+        let mut w = w.borrow_mut();
+        let Some(range) = w.pixel.as_ref().and_then(|p| p.range) else { return false };
+        w.asks.push((Some(range), Look { color: Some(c.to_string()), ..Default::default() }));
+        w.pin = Some((old.to_string(), c.to_string()));
+        true
+    })
+}
+
 /// Shows the words in a look without keeping it, for as long as the options go on asking (a font under the pointer in the list).
 pub fn try_look(look: Option<Look>) {
     if look.is_some() {
@@ -98,11 +112,18 @@ impl Draw {
 
     /// Takes the changes the options asked of the pixel text being typed.
     pub(super) fn text_look_take(&mut self) {
-        let asks = WORD.with(|w| std::mem::take(&mut w.borrow_mut().asks));
+        let (asks, pin) = WORD.with(|w| {
+            let mut w = w.borrow_mut();
+            (std::mem::take(&mut w.asks), w.pin.take())
+        });
         if asks.is_empty() {
             return;
         }
         if let Some(ses) = self.text.pixel.as_mut() {
+            if let Some((old, now)) = pin {
+                ses.colour = Some(pixel_text::colour_of(ses, &old));
+                ses.colour_a = now;
+            }
             let n = ses.text.chars().count();
             for (range, look) in asks {
                 ses.parts = match range {

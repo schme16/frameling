@@ -37,12 +37,17 @@ pub fn letter_mask(k: &KeptText, w: usize, h: usize, dx: i64, dy: i64) -> Mask {
 pub fn with_words(pixels: Vec<u8>, words: &[KeptText], w: usize, h: usize, dx: i64, dy: i64) -> Vec<u8> {
     let mut out = pixels;
     for k in words {
-        let Some(c) = fl_doc::colour::parse_hex(&k.color) else { continue };
-        let m = letter_mask(k, w, h, dx, dy);
+        let Some(base) = fl_doc::colour::parse_hex(&k.color) else { continue };
+        let l = k.layout();
         let mut ink = vec![0u8; w * h * 4];
-        for (i, b) in m.bits.iter().enumerate() {
-            if *b != 0 {
-                ink[i * 4..i * 4 + 4].copy_from_slice(&c);
+        // Each run of letter cells in its own colour (words with one of their own) or the text's.
+        for (i, r) in l.rects.iter().enumerate() {
+            let c = fl_doc::colour::parse_hex(l.ink(i, &k.color)).unwrap_or(base);
+            for y in (k.y + r.y + dy).max(0)..(k.y + r.y + r.h + dy).min(h as i64) {
+                for x in (k.x + r.x + dx).max(0)..(k.x + r.x + r.w + dx).min(w as i64) {
+                    let at = (y as usize * w + x as usize) * 4;
+                    ink[at..at + 4].copy_from_slice(&c);
+                }
             }
         }
         out = overlay_pixels(&out, &ink, w, h, 0, 0);
