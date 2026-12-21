@@ -232,6 +232,10 @@ pub fn new_blank_key(d: &mut Draft, cx: &mut Cx, layer_id: &str, frame: f64, mut
             if let (true, Some(o)) = (copy, offset.filter(|o| !o.is_null())) {
                 set_val(&mut c, "offset", o);
             }
+            // A copy carries on from where the hold had got to, so its emitters don't start again.
+            if let Some(r) = copy.then(|| crate::pose::run_at_cut(&cels_of(&layer)[ci], frame, src.as_ref())).flatten() {
+                set_val(&mut c, "runFrom", r);
+            }
             id = id_of(&c).to_string();
             let cels = cels_mut(&mut layer);
             cels.push(c);
@@ -674,6 +678,101 @@ fn copy_layer(d: &mut Draft, cx: &mut Cx, layer_id: &str) -> Option<String> {
 }
 
 /// `renameLayer`.
+/// Why a layer can't go to another artboard right now, in words for a toast, or None when it can. `moving` is a move (the layer
+/// leaves this artboard) rather than a copy.
+pub fn why_not_to_artboard(doc: &Value, layer_id: &str, board: &str, moving: bool) -> Option<&'static str> {
+    if !list(doc, "editing").is_empty() {
+        return Some("Go back out of the symbol first: its layers belong to it.");
+    }
+    if has(doc, "sharedLayers") {
+        return Some("Every artboard shares one stack of layers here, so this layer is on all of them already.");
+    }
+    let layers = crate::doc::layers(doc);
+    let Some(me) = layers.iter().find(|l| id_of(l) == layer_id) else { return Some("Pick a layer first.") };
+    let boards = list(doc, "artboards");
+    let open = crate::boards::active_id(doc);
+    if board == open {
+        return Some("That's the artboard this layer is on already.");
+    }
+    let Some(target) = boards.iter().find(|a| s_or_empty(a, "id") == board) else { return Some("That artboard isn't there any more.") };
+    if has(target, "variationOf") {
+        return Some("That artboard is a variation: it follows its original. Send the layer to the original instead.");
+    }
+    if moving {
+        if boards.iter().find(|a| s_or_empty(a, "id") == open).is_some_and(|a| has(a, "variationOf")) {
+            return Some("This artboard is a variation, so its layers come from the original. Copy the layer instead.");
+        }
+        let going = 1 + usize::from(crate::settle::pairs::pair_of(layers, me).is_some());
+        if layers.len() <= going {
+            return Some("An artboard needs at least one layer, so this one has to stay. Copy it instead.");
+        }
+    }
+    None
+}
+
+/// Copies a layer (and the other half of its pair, if it has one) onto the top of another artboard's stack, with its own copies of
+/// the drawings, so the two never change together. With `moving` the original then leaves this artboard. Things that point at
+/// this artboard's other layers (its folder, clipping to the layer below, a bone it hangs from) are left behind. Returns the new
+/// layer ids, bottom first, or None when [`why_not_to_artboard`] says no.
+pub fn layer_to_artboard(d: &mut Draft, cx: &mut Cx, layer_id: &str, board: &str, moving: bool) -> Option<Vec<String>> {
+    if why_not_to_artboard(d.doc(), layer_id, board, moving).is_some() {
+        return None;
+    }
+    let layers = crate::doc::layers(d.doc());
+    let me = layers.iter().find(|l| id_of(l) == layer_id)?;
+    let other = crate::settle::pairs::pair_of(layers, me).map(|o| id_of(o).to_string());
+    // Bottom first, as the stack is stored.
+    let going: Vec<Value> = layers.iter().filter(|l| id_of(l) == layer_id || other.as_deref() == Some(id_of(l))).cloned().collect();
+    let b = list(d.doc(), "artboards").iter().position(|a| s_or_empty(a, "id") == board)?;
+    let mut new_ids: Vec<(String, String)> = going.iter().map(|l| (id_of(l).to_string(), uid("l"))).collect();
+    let mut made_ids: Vec<(String, String)> = Vec::new();
+    let mut copies: Vec<Value> = Vec::new();
+    for src in &going {
+        let mut copy = src.clone();
+        let old = id_of(src).to_string();
+        let nid = new_ids.iter().find(|(a, _)| *a == old).map(|(_, b)| b.clone())?;
+        set_val(&mut copy, "id", Value::String(nid));
+        for k in ["folder", "clipToBelow", "bind"] {
+            del(&mut copy, k);
+        }
+        if let Some(p) = s(src, "pair").map(str::to_string) {
+            match new_ids.iter().find(|(a, _)| *a == p) {
+                Some((_, np)) => set_val(&mut copy, "pair", Value::String(np.clone())),
+                None => del(&mut copy, "pair"),
+            }
+        }
+        for c in cels_mut(&mut copy).iter_mut() {
+            set_val(c, "id", Value::String(uid("c")));
+            let from = s_or_empty(c, "drawingId").to_string();
+            let to = match made_ids.iter().find(|(a, _)| *a == from) {
+                Some((_, b)) => b.clone(),
+                None => {
+                    let Some(src_d) = fl_format::packed::drawing_cloned(d.doc(), &from) else { continue };
+                    let nd = clone_drawing(&src_d, &mut cx.copies);
+                    let id = id_of(&nd).to_string();
+                    add_drawing(d, nd);
+                    made_ids.push((from.clone(), id.clone()));
+                    id
+                }
+            };
+            set_val(c, "drawingId", Value::String(to));
+        }
+        copies.push(copy);
+    }
+    for copy in copies {
+        d.append(&path!["artboards", b, "content", "layers"], copy);
+    }
+    if moving {
+        for l in &going {
+            let id = id_of(l).to_string();
+            if crate::doc::layers(d.doc()).iter().any(|x| id_of(x) == id) {
+                delete_layer(d, &id);
+            }
+        }
+    }
+    Some(new_ids.drain(..).map(|(_, n)| n).collect())
+}
+
 pub fn rename_layer(d: &mut Draft, layer_id: &str, name: &str) -> bool {
     let n = trim_js(name);
     let Some(l) = find_layer(d.doc(), Some(layer_id)) else { return false };

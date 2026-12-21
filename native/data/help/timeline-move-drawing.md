@@ -6,6 +6,8 @@ A breathe or a head bob moves a part by a pixel or two. You don't need a new dra
 
 **A whole group together:** put the head's layers in a folder, pick one of them and turn on **Animation > Move a drawing without redrawing it > Move the whole folder together**. Now the same keys move every layer of that folder on this frame, so the head bobs as one.
 
+**Several layers:** [pick them](help:layers-pick-several) in the layer list first, and the same keys move the drawing on every one of them.
+
 **Back to where it was drawn:** **Put drawing back where it was drawn**, in the same menu or the command palette. If your computer already uses Ctrl+Alt+arrows (some Linux desktops switch workspace with them), change the keys in **Preferences > Keyboard**.
 
 **Between two drawings:** with in-betweens on, the move glides from this drawing's place to the next one's.

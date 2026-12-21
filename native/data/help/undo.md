@@ -1,5 +1,7 @@
 Made a mistake? Press **Ctrl+Z** (**Cmd+Z** on a Mac) to undo it. Press it again to keep going back.
 
+Still holding the button down? **Ctrl+Z** or **Esc** calls off the stroke or drag you're in the middle of, as if it never started. Let go, and nothing lands.
+
 Placing points with the Pen, a Polygon or a Lasso? **Ctrl+Z** takes back the last point first, and only reaches your drawing once the shape is gone.
 
 Changed your mind? **Ctrl+Shift+Z** (or **Ctrl+Y**) puts the change back.

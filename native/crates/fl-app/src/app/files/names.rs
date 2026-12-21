@@ -112,6 +112,15 @@ pub fn document_title(file_path: Option<&str>, doc_name: &str) -> String {
     }
 }
 
+/// Puts the name a drawing goes by into a copy of it that is about to be exported, so what comes out is called what the tab says. The name
+/// written inside a drawing is often still "Untitled" after it has been saved as something else.
+pub fn name_after_file(doc: &mut serde_json::Value, file_path: Option<&str>) {
+    let name = document_title(file_path, doc.get("name").and_then(serde_json::Value::as_str).unwrap_or(""));
+    if let Some(o) = doc.as_object_mut() {
+        o.insert("name".into(), name.into());
+    }
+}
+
 /// The window's title: a dot first while there is unsaved work (`autosave.ts`).
 pub fn window_title(dirty: bool, name: &str) -> String {
     format!("{}{name} - Frameling", if dirty { "\u{25cf} " } else { "" })
@@ -121,6 +130,19 @@ pub fn window_title(dirty: bool, name: &str) -> String {
 mod tests {
     use super::*;
     use serde_json::Value;
+
+    #[test]
+    fn an_export_goes_by_the_files_name_and_by_its_own_until_it_has_one() {
+        let named = |path: Option<&str>, own: &str| {
+            let mut d = serde_json::json!({"name": own});
+            super::name_after_file(&mut d, path);
+            d["name"].as_str().unwrap().to_string()
+        };
+        assert_eq!(named(Some("/home/me/ss_meals.frameling"), "Untitled"), "ss_meals");
+        assert_eq!(named(Some("C:\\art\\hero.v2.frameling"), "Untitled"), "hero.v2");
+        assert_eq!(named(None, "Cat walk"), "Cat walk");
+        assert_eq!(named(None, ""), "Untitled");
+    }
 
     fn golden() -> Value {
         serde_json::from_str(include_str!("../../../../../goldens/save/paths.json")).unwrap()

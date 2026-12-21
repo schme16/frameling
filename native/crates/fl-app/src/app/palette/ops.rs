@@ -23,6 +23,16 @@ pub fn set_doc_palette(store: &mut Store, p: &Palette, label: &str, coalesce: Op
     store.update(label, move |d| void(d.put_key(&path![], "palette", Some(v))), UpdateOpts { coalesce: coalesce.map(String::from), ..Default::default() });
 }
 
+/// Puts a whole new palette in place of the drawing's (one undo step), noting both in the recent palettes: the old one as it was, so it is
+/// a click away again, and the new one.
+pub fn switch_palette(store: &mut Store, p: &Palette, label: &str) {
+    if let Some(old) = store.doc().get("palette").and_then(Palette::from_json) {
+        super::recent::note(&old);
+    }
+    set_doc_palette(store, p, label, None);
+    super::recent::note(p);
+}
+
 fn void(_: bool) {}
 
 /// The pixel drawings that use a colour, with what they would be with it remapped.
@@ -249,7 +259,7 @@ pub fn palette_from_swatches(doc: &Value) -> Option<Palette> {
 pub fn save_palette(p: &Palette, f: fl_pixel::palette_io::Format) -> String {
     let stem: String = p.name.chars().filter(|c| !"\\/:*?\"<>|".contains(*c)).collect::<String>().trim().to_string();
     let file = format!("{}.{}", if stem.is_empty() { "palette" } else { &stem }, f.extension());
-    let Some(path) = rfd::FileDialog::new().set_file_name(&file).add_filter("Palette", &[f.extension()]).set_title("Save palette").save_file() else { return String::new() };
+    let Some(path) = crate::app::files::picker::Picker::new().set_file_name(&file).add_filter("Palette", &[f.extension()]).set_title("Save palette").save_file() else { return String::new() };
     match std::fs::write(&path, fl_pixel::palette_io::write_palette(p, f)) {
         Ok(()) => format!("Saved the palette to {}.", path.display()),
         Err(_) => "That palette couldn't be saved there.".into(),

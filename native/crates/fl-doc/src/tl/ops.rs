@@ -443,6 +443,56 @@ impl<'a> Ops<'a> {
         if !any || self.store.doc_version == version { Outcome::no(Reason::NothingHere) } else { Outcome::ok(None) }
     }
 
+    /// Adds a frame to each picked drawing (`c:` key refs; the rest are ignored): each is held one frame longer and what follows it
+    /// on its layer moves along. Locked layers are left alone. One undo step.
+    pub fn insert_frame_picked(&mut self, refs: &[KeyRef]) -> Outcome {
+        self.frame_picked(refs, true)
+    }
+
+    /// Takes a frame off each picked drawing: each is held one frame shorter (a one-frame drawing goes away) and what follows closes
+    /// up. One undo step.
+    pub fn remove_frame_picked(&mut self, refs: &[KeyRef]) -> Outcome {
+        self.frame_picked(refs, false)
+    }
+
+    fn frame_picked(&mut self, refs: &[KeyRef], add: bool) -> Outcome {
+        let doc = self.store.doc();
+        // Per layer, latest first, so moving a later drawing never moves the start of one still to do.
+        let mut at: Vec<(String, f64)> = Vec::new();
+        for r in refs {
+            let Some(super::refs::ParsedRef::Cel { layer_id, cel_id }) = super::refs::parse_ref(r) else { continue };
+            let Some(l) = find_layer(doc, Some(&layer_id)).filter(|l| !has(l, "locked")) else { continue };
+            if let Some(c) = list(l, "cels").iter().find(|c| s(c, "id") == Some(cel_id.as_str())) {
+                at.push((layer_id, f(c, "start")));
+            }
+        }
+        if at.is_empty() {
+            return Outcome::no(Reason::NothingHere);
+        }
+        at.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
+        at.dedup();
+        let n = at.len();
+        let one = crate::doc::layers(doc).len() == 1;
+        let label = match (add, n) {
+            (true, 1) => "Add a frame".to_string(),
+            (true, _) => format!("Add a frame to {n} drawings"),
+            (false, 1) => "Remove a frame".to_string(),
+            (false, _) => format!("Remove a frame from {n} drawings"),
+        };
+        let any = self.plain(&label, None, |d, _| {
+            let mut any = false;
+            for (id, start) in &at {
+                let done = if add { edit::insert_frame(d, id, *start) } else { edit::remove_frame(d, id, *start) };
+                if done && one {
+                    tidy::shift_in_out(d, *start, if add { 1.0 } else { -1.0 });
+                }
+                any |= done;
+            }
+            any
+        });
+        if any { Outcome::ok(None) } else { Outcome::no(Reason::NothingHere) }
+    }
+
     /// `setExposure`: holds the drawing at the frame for `frames` frames (1 = on ones, 2 = on twos...).
     pub fn set_exposure(&mut self, frames: f64, layer_id: Option<&str>, frame: Option<f64>, clash: Clash) -> Outcome {
         let Some((id, fr)) = self.target(layer_id, frame) else { return Outcome::no(Reason::NoLayer) };
@@ -492,6 +542,12 @@ impl<'a> Ops<'a> {
         let id = self.plain("Add pixel layer", None, |d, _| edit::add_pixel_layer(d, above.as_deref(), None, pixel_size));
         self.set_ui(UiPatch { active_layer_id: Some(Some(id.clone())), ..Default::default() });
         Outcome::ok(Some(id))
+    }
+
+    /// A pixel layer from the app's buttons and menus: always as fine as the page, so a tool's size is the size it draws.
+    /// (`add_pixel_layer` takes any size, as today's did, for the frozen answers.)
+    pub fn add_raster_layer(&mut self, above: Option<Option<&str>>) -> Outcome {
+        self.add_pixel_layer(above, Some(1.0))
     }
 
     pub fn delete_layer(&mut self, layer_id: Option<&str>) -> Outcome {
@@ -634,6 +690,24 @@ impl<'a> Ops<'a> {
         Outcome::ok(Some(copy))
     }
 
+    /// Copies or moves a layer (with its pair's other half) to another artboard, as one undo step. The layer picked stays the one on
+    /// this artboard after a copy; after a move the next one down is picked. Returns the new layer's id on that artboard.
+    pub fn layer_to_artboard(&mut self, layer_id: Option<&str>, board: &str, moving: bool) -> Outcome {
+        let Some(id) = layer_id.map(str::to_string).or_else(|| self.current_layer_id()) else { return Outcome::no(Reason::NoLayer) };
+        if edit::why_not_to_artboard(self.store.doc(), &id, board, moving).is_some() {
+            return Outcome::no(Reason::CannotMove);
+        }
+        let name = fl_doc_board_name(self.store.doc(), board);
+        let label = if moving { format!("Move layer to {name}") } else { format!("Copy layer to {name}") };
+        let made = self.plain(&label, None, |d, cx| edit::layer_to_artboard(d, cx, &id, board, moving));
+        let Some(made) = made else { return Outcome::no(Reason::CannotMove) };
+        if moving {
+            let next = crate::doc::layers(self.store.doc()).last().map(|l| id_of(l).to_string());
+            self.set_ui(UiPatch { active_layer_id: Some(next), ..Default::default() });
+        }
+        Outcome::ok(made.into_iter().next())
+    }
+
     pub fn rename_layer(&mut self, layer_id: &str, name: &str) -> Outcome {
         self.simple("Rename layer", None, |d, _| edit::rename_layer(d, layer_id, name))
     }
@@ -712,6 +786,171 @@ impl<'a> Ops<'a> {
                 a.swap(i, j);
             }
             true
+        })
+    }
+
+    /// The layers picked now (several when Ctrl or Shift picked them in the list, else the one you draw on), bottom first.
+    pub fn picked_layers(&self) -> Vec<String> {
+        crate::layer_picks::picked(self.store.doc(), self.store.ui())
+    }
+
+    /// Deletes the picked layers: several together, or the one you draw on.
+    pub fn delete_picked(&mut self) -> Outcome {
+        let p = self.picked_layers();
+        if p.len() > 1 { self.delete_layers(&p) } else { self.delete_layer(None) }
+    }
+
+    /// Duplicates the picked layers.
+    pub fn duplicate_picked(&mut self) -> Outcome {
+        let p = self.picked_layers();
+        if p.len() > 1 { self.duplicate_layers(&p) } else { self.duplicate_layer(None) }
+    }
+
+    /// Moves the picked layers up or down one place.
+    pub fn step_picked(&mut self, up: bool) -> Outcome {
+        let p = self.picked_layers();
+        if p.len() > 1 { self.step_layers(&p, up) } else { self.step_layer(up, None) }
+    }
+
+    /// Shows or hides the picked layers: when several are picked and any shows, they all hide; else they all show.
+    pub fn toggle_picked_visible(&mut self) -> Outcome {
+        let p = self.picked_layers();
+        if p.len() <= 1 {
+            return self.toggle_layer_visible(None);
+        }
+        let any = p.iter().any(|id| find_layer(self.store.doc(), Some(id)).is_some_and(|l| has(l, "visible")));
+        self.set_layers_visible(&p, !any)
+    }
+
+    /// Locks or unlocks the picked layers: when several are picked and any is unlocked, they all lock; else they all unlock.
+    pub fn toggle_picked_locked(&mut self) -> Outcome {
+        let p = self.picked_layers();
+        if p.len() <= 1 {
+            return self.toggle_layer_locked(None);
+        }
+        let all = p.iter().all(|id| find_layer(self.store.doc(), Some(id)).is_some_and(|l| has(l, "locked")));
+        self.set_layers_locked(&p, !all)
+    }
+
+    /// Shows or hides several layers (the ones picked together), as one step.
+    pub fn set_layers_visible(&mut self, ids: &[String], visible: bool) -> Outcome {
+        let label = layers_label(if visible { "Show" } else { "Hide" }, ids.len());
+        self.simple(&label, None, |d, _| ids.iter().fold(false, |any, id| edit::set_layer_visible(d, id, visible) || any))
+    }
+
+    /// Locks or unlocks several layers, as one step.
+    pub fn set_layers_locked(&mut self, ids: &[String], locked: bool) -> Outcome {
+        let label = layers_label(if locked { "Lock" } else { "Unlock" }, ids.len());
+        self.simple(&label, None, |d, _| ids.iter().fold(false, |any, id| edit::set_layer_locked(d, id, locked) || any))
+    }
+
+    /// Puts several layers in the onion skin or leaves them out, as one step.
+    pub fn set_layers_onion(&mut self, ids: &[String], onion: bool) -> Outcome {
+        let label = if onion { format!("Show {} in onion skin", layers_word(ids.len())) } else { format!("Leave {} out of onion skin", layers_word(ids.len())) };
+        self.simple(&label, None, |d, _| ids.iter().fold(false, |any, id| edit::set_layer_onion(d, id, onion) || any))
+    }
+
+    /// Deletes several layers as one step. A drawing keeps at least one layer, so when every layer is picked one stays. The layer to draw on
+    /// afterwards is the one above the top deleted layer, as deleting one layer does (the top one when it was the top).
+    pub fn delete_layers(&mut self, ids: &[String]) -> Outcome {
+        let ids: Vec<String> = ids.iter().filter(|id| find_layer(self.store.doc(), Some(id)).is_some()).cloned().collect();
+        if ids.is_empty() {
+            return Outcome::no(Reason::NoLayer);
+        }
+        let label = layers_label("Delete", ids.len());
+        let next = self.update(&label, None, |d, _| {
+            let mut next = None;
+            // Top first, so the place each leaves is the next one down.
+            for id in ids.iter().rev() {
+                match edit::delete_layer(d, id) {
+                    Some(n) => next = next.or(Some(n)),
+                    None => break,
+                }
+            }
+            next
+        });
+        let Some(next) = next else { return Outcome::no(Reason::LastLayer) };
+        let doc = self.store.doc();
+        let draw_on = if find_layer(doc, Some(&next)).is_some() { Some(next) } else { crate::doc::layers(doc).last().map(|l| id_of(l).to_string()) };
+        self.set_ui(UiPatch { active_layer_id: Some(draw_on), layer_picks: Some(Vec::new()), ..Default::default() });
+        Outcome::ok(None)
+    }
+
+    /// Duplicates several layers as one step, each copy just above its original; the copies are what is picked afterwards. A pair is copied
+    /// once, however many of its halves are picked.
+    pub fn duplicate_layers(&mut self, ids: &[String]) -> Outcome {
+        let doc = self.store.doc();
+        let layers = crate::doc::layers(doc);
+        let mut todo: Vec<String> = Vec::new();
+        for id in ids {
+            let Some(l) = layers.iter().find(|l| id_of(l) == id) else { continue };
+            let other = pairs_edit::half_together(layers, l).map(|o| id_of(o).to_string());
+            if other.is_some_and(|o| todo.contains(&o)) {
+                continue;
+            }
+            todo.push(id.clone());
+        }
+        if todo.is_empty() {
+            return Outcome::no(Reason::NoLayer);
+        }
+        let active = self.store.ui().active_layer_id.clone();
+        let label = layers_label("Duplicate", todo.len());
+        let copies: Vec<(String, String)> = self.plain(&label, None, |d, cx| todo.iter().filter_map(|id| edit::duplicate_layer(d, cx, id).map(|c| (id.clone(), c))).collect());
+        if copies.is_empty() {
+            return Outcome::no(Reason::NoLayer);
+        }
+        let draw_on = copies.iter().find(|(o, _)| Some(o) == active.as_ref()).or(copies.last()).map(|(_, c)| c.clone());
+        let picks: Vec<String> = if copies.len() > 1 { copies.iter().map(|(_, c)| c.clone()).collect() } else { Vec::new() };
+        self.set_ui(UiPatch { active_layer_id: Some(draw_on.clone()), layer_picks: Some(picks), ..Default::default() });
+        Outcome::ok(draw_on)
+    }
+
+    /// Moves several layers up or down one place together, as one step. They move only if the one in front can, so they keep their order.
+    pub fn step_layers(&mut self, ids: &[String], up: bool) -> Outcome {
+        let doc = self.store.doc();
+        // In the document's order, bottom first: going up, the top one goes first.
+        let mut order: Vec<String> = crate::doc::layers(doc).iter().map(|l| id_of(l).to_string()).filter(|id| ids.contains(id)).collect();
+        if up {
+            order.reverse();
+        }
+        if order.is_empty() {
+            return Outcome::no(Reason::NoLayer);
+        }
+        let before = doc.clone();
+        let label = format!("Move {} {}", layers_word(order.len()), if up { "up" } else { "down" });
+        let r = self.simple(&label, None, |d, _| {
+            if !edit::step_layer(d, &order[0], up) {
+                return false;
+            }
+            for id in &order[1..] {
+                edit::step_layer(d, id, up);
+            }
+            true
+        });
+        self.note_masks(&before);
+        r
+    }
+
+    /// Drags several layers to one place in the list, keeping their order: the top one lands where the drop says, the rest just below it.
+    pub fn move_layers(&mut self, ids: &[String], target: &Node, wh: fx::Drop) -> bool {
+        if matches!(target, Node::Layer(t) if ids.contains(t)) {
+            return false;
+        }
+        // Top first.
+        let order: Vec<String> = crate::doc::layers(self.store.doc()).iter().rev().map(|l| id_of(l).to_string()).filter(|id| ids.contains(id)).collect();
+        let label = format!("Move {}", layers_word(order.len()));
+        self.watch(&label, |doc| {
+            let mut any = false;
+            let mut prev: Option<String> = None;
+            for id in &order {
+                let node = Node::Layer(id.clone());
+                any = match &prev {
+                    None => fx::move_node(doc, &node, target, wh),
+                    Some(p) => fx::move_node(doc, &node, &Node::Layer(p.clone()), fx::Drop::Below),
+                } || any;
+                prev = Some(id.clone());
+            }
+            any
         })
     }
 
@@ -1020,6 +1259,60 @@ impl<'a> Ops<'a> {
         if moved > 0 { Outcome::ok(None) } else { Outcome::no(Reason::NoChange) }
     }
 
+    /// Sets where the drawings of several layers sit at `frame`, as one step.
+    pub fn set_layer_offsets(&mut self, to: &[(String, Option<Offset>)], frame: f64, label: &str, coalesce: Option<String>) -> usize {
+        self.plain(label, coalesce, |d, cx| to.iter().filter(|(id, o)| offset_core::set_offset(d, cx, id, frame, *o)).count())
+    }
+
+    /// `set_layer_offsets` for a move still under the pointer, which is thrown away when it ends: a held key is moved whole instead of being
+    /// cut at `frame`, so particles on it keep going. A key that glides to the next one is cut as usual, or it would lag behind.
+    pub fn lend_layer_offsets(&mut self, to: &[(String, Offset)], frame: f64, label: &str, coalesce: Option<String>) -> usize {
+        self.plain(label, coalesce, |d, cx| {
+            let mut n = 0;
+            for (id, o) in to {
+                let Some(li) = list(d.doc(), "layers").iter().position(|l| s(l, "id") == Some(id)) else { continue };
+                let l = &d.doc()["layers"][li];
+                let whole = cel_at(l, frame).filter(|&ci| l["cels"][ci].get("tween").is_none_or(Value::is_null));
+                match whole {
+                    Some(ci) => {
+                        d.put_key(&crate::path!["layers", li, "cels", ci], "offset", Some(serde_json::json!({"x": o.x, "y": o.y})));
+                        n += 1;
+                    }
+                    None => n += offset_core::set_offset(d, cx, id, frame, Some(*o)) as usize,
+                }
+            }
+            n
+        })
+    }
+
+    /// The picked layers whose drawing at `frame` can be moved without redrawing it.
+    fn movable_picks(&self, frame: f64) -> Vec<String> {
+        let doc = self.store.doc();
+        self.picked_layers().into_iter().filter(|id| find_layer(doc, Some(id)).is_some_and(|l| can_offset(l) && !has(l, "locked") && cel_at(l, frame).is_some())).collect()
+    }
+
+    /// `nudge_key` for every picked layer, as one step (just the layer you draw on when one is picked).
+    pub fn nudge_picked(&mut self, dx: f64, dy: f64) -> Outcome {
+        if self.picked_layers().len() < 2 {
+            return self.nudge_key(dx, dy, None, None);
+        }
+        let at = self.store.ui().frame;
+        let ids = self.movable_picks(at);
+        let key = format!("offset-picked:{}:{}", ids.join(","), fl_geom::js::num_to_string(at));
+        let n = self.plain("Move drawings", Some(key), |d, cx| ids.iter().filter(|id| offset_core::nudge(d, cx, id, at, dx, dy)).count());
+        if n > 0 { Outcome::ok(None) } else { Outcome::no(Reason::NothingHere) }
+    }
+
+    /// `reset_key_offset` for every picked layer, as one step.
+    pub fn reset_picked_offsets(&mut self) -> Outcome {
+        if self.picked_layers().len() < 2 {
+            return self.reset_key_offset(None, None);
+        }
+        let at = self.store.ui().frame;
+        let to: Vec<(String, Option<Offset>)> = self.movable_picks(at).into_iter().map(|id| (id, None)).collect();
+        if self.set_layer_offsets(&to, at, "Put drawings back", None) > 0 { Outcome::ok(None) } else { Outcome::no(Reason::NoChange) }
+    }
+
     // ------------------------------------------------------------ copy and paste
 
     /// `pasteKeys`'s edit: pastes the clip with its first key at `at`, on `layers` (ids, one per clip layer), as one undo step.
@@ -1150,6 +1443,11 @@ impl<'a> Ops<'a> {
             id.is_some()
         });
         id
+    }
+
+    /// Puts a folder in a new folder of its own.
+    pub fn wrap_folder(&mut self, folder_id: &str) -> bool {
+        self.stack("Put the folder in a new folder", None, |doc| fx::wrap_folder(doc, folder_id).is_some())
     }
 
     /// Runs a move, then looks for masks it took out of their folder (`watchMasks`).
@@ -1467,4 +1765,18 @@ impl<'a> Ops<'a> {
         let name = self.store.doc()["symbols"].get(&m.symbol_id).and_then(|y| s(y, "name")).unwrap_or("symbol").to_string();
         Ok(SymbolMade { same_layer: m.layer_id == layer_id, symbol_id: m.symbol_id, instance_id: m.instance_id, layer_id: m.layer_id, name, frames: 1 })
     }
+}
+
+fn fl_doc_board_name(doc: &Value, board: &str) -> String {
+    crate::boards::find_artboard(doc, board).map(|a| crate::jv::s_or_empty(&a, "name").to_string()).unwrap_or_else(|| "another artboard".into())
+}
+
+/// "Hide layer" or "Hide 3 layers".
+fn layers_label(verb: &str, n: usize) -> String {
+    format!("{verb} {}", layers_word(n))
+}
+
+/// "layer" or "3 layers".
+fn layers_word(n: usize) -> String {
+    if n == 1 { "layer".to_string() } else { format!("{n} layers") }
 }

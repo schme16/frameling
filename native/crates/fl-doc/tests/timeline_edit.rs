@@ -13,7 +13,7 @@ use fl_doc::tl::record_ops::{RecordRoom, RecordSet, SavedUi, Take};
 use fl_doc::doc::set_uid_source;
 use fl_doc::settle::add_app_settlers;
 use fl_doc::store::{Store, UiPatch};
-use fl_doc::tl::anywhere::{self, DrawIntent, Pressed, Side};
+use fl_doc::tl::anywhere::{self, Pressed, Side};
 use fl_doc::tl::convert::{KeyConverter, Raster};
 use fl_doc::tl::edit::{Clash, Repeat};
 use fl_doc::tl::effects_edit::{Drop, Node};
@@ -229,8 +229,6 @@ struct Keep {
     clip: Option<FrameClip>,
     solo: SoloMemory,
     choices: HashMap<String, String>,
-    /// What the next stroke is (the side of the Pixels | Vectors switch you pressed on a layer).
-    intent: DrawIntent,
     /// The Marks pen: its colour and thickness carry from one op to the next.
     pen: fl_doc::marks::MarksPen,
     /// Detail, Keep and Face as last set, and the recording just made.
@@ -442,23 +440,23 @@ fn run_op(store: &mut Store, keep: &mut Keep, op: &str, a: &Args) -> Value {
             Value::Null
         }
         "addHalfNow" => {
-            anywhere::add_half_now(&mut ops, &mut keep.intent, 8.0);
+            anywhere::add_half_now(&mut ops);
             Value::Null
         }
         "beginStroke" => {
             let make = keep.choice("toggle.makeLayer", "make");
-            match anywhere::begin_stroke(&mut ops, &mut keep.intent, a.st(0), &a.strings(1), &make, 8.0) {
+            match anywhere::begin_stroke(&mut ops, a.st(0), &a.strings(1), &make) {
                 anywhere::Began::Refused(why) => json!({ "refused": why }),
                 _ => json!({}),
             }
         }
-        "pressSide" | "goToSide" => {
+        "goToSide" => {
             let side = if a.st(0) == "pixel" { Side::Pixel } else { Side::Vector };
-            let p = if op == "pressSide" { anywhere::press_side(&mut ops, &mut keep.intent, side, None) } else { anywhere::go_to_side(&mut ops, side, None) };
+            let p = anywhere::go_to_side(&mut ops, side);
             // No layer of that kind: asked whether to make one, and the answer is the remembered one, or the usual (make).
             if let Pressed::AskToMake(side) = p {
                 if keep.choice("toggle.makeLayer", "make") == "make" {
-                    anywhere::make_layer_for(&mut ops, side, 8.0);
+                    anywhere::make_layer_for(&mut ops, side);
                 }
             }
             Value::Null
@@ -822,7 +820,7 @@ fn run_script(name: &str, file: &Value) {
     // Starting the view off is not a change to the file.
     s.set_ui(UiPatch { dirty: Some(false), ..Default::default() });
     let choices: HashMap<String, String> = file["choices"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect()).unwrap_or_default();
-    let mut keep = Keep { picked: Vec::new(), clip: None, solo: SoloMemory::default(), choices, intent: DrawIntent::default(), pen: Default::default(), rec: RecordSet { detail: 0.5, keep: RecKeep::Keys, face: false }, take: None };
+    let mut keep = Keep { picked: Vec::new(), clip: None, solo: SoloMemory::default(), choices, pen: Default::default(), rec: RecordSet { detail: 0.5, keep: RecKeep::Keys, face: false }, take: None };
     for (i, step) in file["steps"].as_array().unwrap().iter().enumerate() {
         let at = format!("{name}, step {i} ({})", {
             let mut t = step.clone();
@@ -857,7 +855,15 @@ fn run_script(name: &str, file: &Value) {
         }
         now.set(now.get() + 10.0);
         let got_doc = plain(&fl_format::packed::expanded_owned(s.doc()), &s.blobs);
-        if let Some(d) = first_diff(&got_doc, &want["doc"], "") {
+        // A pixel layer made beside another is always as fine as the page now, where today's was 8 wide or copied a neighbour.
+        let mut want_doc = want["doc"].clone();
+        if name.starts_with("pairs-") {
+            let there: Vec<&str> = list(&file["start"], "layers").iter().map(|l| s_or_empty(l, "id")).collect();
+            for l in want_doc["layers"].as_array_mut().unwrap().iter_mut().filter(|l| !there.contains(&s_or_empty(l, "id")) && l.get("pixelSize").is_some()) {
+                l["pixelSize"] = json!(1);
+            }
+        }
+        if let Some(d) = first_diff(&got_doc, &want_doc, "") {
             panic!("{at}: the document differs: {d}");
         }
         let (done, undone) = s.history_list();
@@ -867,7 +873,14 @@ fn run_script(name: &str, file: &Value) {
         assert!(same(&got_undone, &want_undone), "{at}: undone labels differ: rust {got_undone} today's {}", want["undone"]);
         assert_eq!(s.ui().dirty, want["dirty"].as_bool().unwrap(), "{at}: dirty");
         assert!(same(&number_or_null(Some(s.ui().frame)), &want["ui"]["frame"]), "{at}: frame is {} but today's is {}", s.ui().frame, want["ui"]["frame"]);
-        assert_eq!(s.ui().active_layer_id.clone().map_or(Value::Null, Value::from), want["ui"]["activeLayerId"], "{at}: active layer");
+        // Undo goes back to the layer you were on and Redo to the one it brings back, where these answers could stay on one that was gone.
+        // The rest of the script goes on from the layer it was recorded on, so every step after is still held to its answer.
+        let on = s.ui().active_layer_id.clone();
+        if on.clone().map_or(Value::Null, Value::from) != want["ui"]["activeLayerId"] {
+            let back = matches!(step["do"].as_str(), Some("undo" | "redo")) && fl_doc::doc::find_layer(s.doc(), on.as_deref()).is_some();
+            assert!(back, "{at}: active layer is {on:?} but today's is {}", want["ui"]["activeLayerId"]);
+            s.set_ui(UiPatch { active_layer_id: Some(want["ui"]["activeLayerId"].as_str().map(str::to_string)), ..Default::default() });
+        }
         assert_eq!(Value::from(s.ui().selection.clone()), want["ui"]["selection"], "{at}: the selection");
         let mut picked = keep.picked.clone();
         picked.sort();
@@ -890,6 +903,11 @@ fn every_script_matches_today() {
             continue;
         }
         let file = read(p);
+        // Today's app had a Pixels | Vectors switch on the tool rail. It is gone here: the tools follow the layer (the tests in
+        // `fl-app` `draw/tests.rs` and `timeline/edit/anywhere.rs` hold what does its work now).
+        if file["steps"].as_array().unwrap().iter().any(|s| s["op"] == "pressSide") {
+            continue;
+        }
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_script(&name, &file)));
         if let Err(e) = r {
             let msg = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
@@ -1241,4 +1259,21 @@ fn the_pure_functions_match_today() {
     let shown: Vec<String> = failures.iter().take(25).map(|f| f.chars().take(380).collect()).collect();
     assert!(failures.is_empty(), "{} of {ran} pure cases differ:\n{}", failures.len(), shown.join("\n"));
     let _ = (list(&Value::Null, "x"), s_or_empty(&Value::Null, "x"));
+}
+
+/// The report: a pixel layer added to an ordinary drawing came out in blocks 8 pixels wide. A pixel layer is raster, always as fine as the
+/// page, so a tool's size is the size it draws.
+#[test]
+fn a_pixel_layer_from_the_app_is_as_fine_as_the_page() {
+    use fl_doc::tl::ops::{Behave, Ops};
+    let doc = serde_json::json!({"width": 1280, "height": 720, "fps": 12, "length": 1, "layers": [{"id": "v", "name": "Layer 1", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": []}], "drawings": {}});
+    let mut s = fl_doc::store::Store::new(doc);
+    let id = Ops::new(&mut s, Behave::default()).add_raster_layer(None).id.unwrap();
+    let size = |s: &fl_doc::store::Store, id: &str| fl_doc::jv::f(fl_doc::doc::find_layer(s.doc(), Some(id)).unwrap(), "pixelSize");
+    assert_eq!(size(&s, &id), 1.0);
+    // Even beside a layer with big pixels (one that was not put at 1:1).
+    let chunky = serde_json::json!({"width": 1280, "height": 720, "fps": 12, "length": 1, "layers": [{"id": "p", "name": "Art", "kind": "pixel", "pixelSize": 8, "visible": true, "locked": false, "opacity": 1, "cels": []}], "drawings": {}});
+    let mut s = fl_doc::store::Store::new(chunky);
+    let id2 = Ops::new(&mut s, Behave::default()).add_raster_layer(Some(None)).id.unwrap();
+    assert_eq!(size(&s, &id2), 1.0);
 }

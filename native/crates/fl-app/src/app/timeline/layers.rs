@@ -31,7 +31,10 @@ pub struct SideView<'a> {
     pub drag: Option<&'a DragView>,
 }
 
-/// The buttons over the layer list: the add buttons and the duplicate, mask and delete pair.
+/// What the folder button does, in the timeline and the Layers panel.
+pub const FOLDER_TIP: &str = "Put this layer in a new folder, or all the layers you have picked. In a folder already, it makes a folder inside that one.";
+
+/// The buttons over the layer list: the add buttons, then duplicate, folder, mask and delete.
 pub fn corner_buttons(env: &Env, p: &Painter, rect: Rect) -> Vec<Btn> {
     let top = rect.top() + 4.0;
     let h = 24.0;
@@ -39,20 +42,32 @@ pub fn corner_buttons(env: &Env, p: &Painter, rect: Rect) -> Vec<Btn> {
     let mk = |id: &str, icon: &'static str, text: Option<&str>, cmd: &'static str, tip: &str, x: f32, y: f32, w: f32| Btn { id: id.into(), rect: Rect::from_min_size(pos2(x, y), vec2(w, h)), icon: Some(icon), text: text.map(String::from), cmd: Some(cmd), tip: tip.into(), on: false, mini: false, pill: false, bordered: true };
     // Row one: the title, with the actions on the right (each 24 wide, 4 apart).
     let y1 = rect.top() + (rect.height() / 2.0 - h - 2.0).max(4.0);
-    let ax = rect.right() - 8.0 - 3.0 * h - 2.0 * 4.0;
+    let ax = rect.right() - 8.0 - 4.0 * h - 3.0 * 4.0;
     out.push(mk("dup", "duplicate", None, "layers.duplicate", "Duplicate this layer with all its drawings", ax, y1, h));
-    out.push(mk("mask", "mask", None, "layers.addMask", "Add a mask: a layer above this one that decides where it shows. Paint on it with any tool.", ax + h + 4.0, y1, h));
-    out.push(mk("trash", "trash", None, "layers.delete", "Delete this layer", ax + 2.0 * (h + 4.0), y1, h));
-    // Row two: "New layer" and the two buttons that add one.
+    out.push(mk("folder", "folder", None, "layers.newFolder", FOLDER_TIP, ax + h + 4.0, y1, h));
+    out.push(mk("mask", "mask", None, "layers.addMask", "Add a mask: a layer above this one that decides where it shows. Paint on it with any tool.", ax + 2.0 * (h + 4.0), y1, h));
+    out.push(mk("trash", "trash", None, "layers.delete", "Delete this layer", ax + 3.0 * (h + 4.0), y1, h));
+    // Row two: "New layer" and the three buttons that add one; the label goes when the column is too narrow for both.
     let y2 = y1 + h + 6.0;
     let label_w = text_w(p, env, "New layer", 600, 11.0) + 2.0 + 4.0;
-    let x = rect.left() + 8.0 + label_w;
-    let vw = 16.0 + 5.0 + text_w(p, env, "Vector", 400, env.small()) + 14.0;
-    let pw = 16.0 + 5.0 + text_w(p, env, "Pixel", 400, env.small()) + 14.0;
+    let widths: Vec<f32> = ["Vector", "Pixel", "Tiles"].iter().map(|w| 16.0 + 5.0 + text_w(p, env, w, 400, env.small()) + 14.0).collect();
+    let mut x = rect.left() + 8.0 + if corner_label_fits(rect.width(), label_w, &widths) { label_w } else { 0.0 };
     let _ = top;
-    out.push(mk("vector", "vector", Some("Vector"), "layers.addVector", "New vector layer: smooth drawing you can resize and edit", x, y2, vw));
-    out.push(mk("pixel", "pixel", Some("Pixel"), "layers.addPixel", "New pixel layer: pixel art, one square at a time", x + vw + 4.0, y2, pw));
+    let adds = [
+        ("vector", "vector", "Vector", "layers.addVector", "New vector layer: smooth drawing you can resize and edit"),
+        ("pixel", "pixel", "Pixel", "layers.addPixel", "New pixel layer: pixel art, one square at a time"),
+        ("tiles", "tilemap", "Tiles", "tiles.addLayer", "New tile layer: paint a game level with tiles from the Tileset panel"),
+    ];
+    for ((id, icon, word, cmd, tip), w) in adds.into_iter().zip(widths) {
+        out.push(mk(id, icon, Some(word), cmd, tip, x, y2, w));
+        x += w + 4.0;
+    }
     out
+}
+
+/// Does "New layer" fit to the left of the add buttons (4 apart) in a column `col_w` wide, with 8 spare at each side?
+pub fn corner_label_fits(col_w: f32, label_w: f32, widths: &[f32]) -> bool {
+    8.0 + label_w + widths.iter().sum::<f32>() + 4.0 * widths.len().saturating_sub(1) as f32 + 8.0 <= col_w
 }
 
 pub fn paint_corner(env: &mut Env, p: &Painter, rect: Rect, buttons: &[(Btn, bool, bool, bool)], count: usize) {
@@ -61,7 +76,7 @@ pub fn paint_corner(env: &mut Env, p: &Painter, rect: Rect, buttons: &[(Btn, boo
     hbar(p, rect.left(), rect.right(), rect.bottom() - 1.0, 1.0, pal.line);
     let y1 = buttons.first().map_or(rect.top() + 8.0, |b| b.0.rect.center().y);
     p.text(pos2(rect.left() + 8.0, y1), Align2::LEFT_CENTER, "Layers", env.font(700, env.small()), pal.muted);
-    if let Some(b) = buttons.iter().find(|b| b.0.id == "vector") {
+    if let Some(b) = buttons.iter().find(|b| b.0.id == "vector").filter(|b| b.0.rect.left() > rect.left() + 12.0) {
         p.text(pos2(rect.left() + 8.0, b.0.rect.center().y), Align2::LEFT_CENTER, "New layer", env.font(600, 11.0), pal.muted);
     }
     for (b, hover, down, disabled) in buttons {
@@ -347,11 +362,11 @@ fn paint_folder(env: &mut Env, p: &Painter, rect: Rect, folder: &serde_json::Val
     let pal = env.pal;
     p.rect_filled(rect, 0.0, mix(pal.grape, pal.panel, 0.12));
     let cy = rect.center().y;
-    let x = rect.left() + 4.0 + (depth as f32) * 14.0;
+    let x = rect.left() + 4.0 + indent(depth);
     if depth > 0 {
         // One mark for each folder it sits inside.
         for k in 0..depth {
-            vbar(p, rect.left() + 7.0 + (k as f32) * 14.0, rect.top(), rect.bottom(), 2.0, soft(pal.grape, 0.6));
+            vbar(p, rect.left() + 7.0 + indent(k), rect.top(), rect.bottom(), 2.0, soft(pal.grape, 0.6));
         }
     }
     let parts = folder_parts(rect, depth);
@@ -427,6 +442,14 @@ fn paint_prop(env: &mut Env, p: &Painter, rect: Rect, layer: &serde_json::Value,
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn new_layer_label_shows_only_when_the_three_add_buttons_fit_beside_it() {
+        let widths = [68.0, 59.0, 59.0];
+        assert!(corner_label_fits(300.0, 61.0, &widths));
+        assert!(!corner_label_fits(216.0, 61.0, &widths));
+        assert!(corner_label_fits(216.0, 0.0, &widths));
+    }
 
     #[test]
     fn the_corner_buttons_that_have_nothing_to_do_say_why() {

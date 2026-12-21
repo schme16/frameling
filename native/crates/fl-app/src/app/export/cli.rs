@@ -6,6 +6,7 @@
 //! frameling drawing.frameling --export out.gif --scale 2  a GIF of the whole animation at twice the size
 //! frameling drawing.frameling --export sheets/ --format sheet --engine phaser --trim
 //! ```
+//! frameling drawing.frameling --export sheets/ --layers --engine godot     a sprite sheet with each layer showing as a picture of its own
 //! frameling drawing.frameling --export out.mp4           a video (needs FFmpeg), with the timeline's sound
 //! frameling drawing.frameling --export out.jpg --quality 80
 //! frameling drawing.frameling --export sheet.png --format contact --page dark
@@ -35,6 +36,8 @@ pub struct Cmd {
     pub frame: Option<f64>,
     pub clip: Option<String>,
     pub all: bool,
+    /// Each layer that is showing as a picture of its own, named after the layer, on one sheet.
+    pub layers: bool,
     pub transparent: bool,
     pub dither: bool,
     pub once: bool,
@@ -82,6 +85,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Cmd>, Stri
             "--frame" => c.frame = Some(number("--frame", it.next())?),
             "--clip" => c.clip = Some(it.next().ok_or("--clip needs the name of a clip")?),
             "--all" => c.all = true,
+            "--layers" => c.layers = true,
             "--transparent" => c.transparent = true,
             "--dither" => c.dither = true,
             "--once" => c.once = true,
@@ -183,6 +187,12 @@ pub fn settings_for(c: &Cmd, doc: &Value) -> Result<ExportSettings, String> {
     if matches!(s.format.as_str(), "lottie" | "pdf" | "ai") {
         s.scale = c.scale.unwrap_or(1.0);
     }
+    if c.layers {
+        if s.format != "sheet" {
+            return Err("--layers puts each layer on a sprite sheet, so it needs a folder to write to, like --export sheets/.".into());
+        }
+        (s.items, s.items_as) = (fl_export::settings::Items::Layers, Some("joined".into()));
+    }
     let sheet = &mut s.sheet;
     if let Some(e) = &c.engine {
         if !fl_export::settings::ENGINES.iter().any(|x| x.0 == e && x.4) {
@@ -204,6 +214,8 @@ pub fn settings_for(c: &Cmd, doc: &Value) -> Result<ExportSettings, String> {
     if c.packed {
         sheet.layout = fl_export::settings::Layout::Packed;
     }
+    // --trim is "Trim to what's visible" for every format that writes pictures, not only a sheet.
+    s.trim = c.trim;
     Ok(s)
 }
 
@@ -220,13 +232,14 @@ pub fn run(c: &Cmd) -> i32 {
             return 1;
         }
     };
-    let loaded = match fl_format::load::load_file(&bytes) {
+    let mut loaded = match fl_format::load::load_file(&bytes) {
         Ok(l) => l,
         Err(e) => {
             eprintln!("{}: {}", file.display(), e.message);
             return 1;
         }
     };
+    crate::app::files::names::name_after_file(&mut loaded.doc, file.to_str());
     let st = match settings_for(c, &loaded.doc) {
         Ok(s) => with_real_size(&loaded.doc, &s),
         Err(e) => {
@@ -249,7 +262,14 @@ pub fn run(c: &Cmd) -> i32 {
     };
     let threads = c.threads.unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get().min(4) as u16).unwrap_or(1));
     let t = std::time::Instant::now();
-    let made = match run_export(&RunCtx { doc: &loaded.doc, blobs: &loaded.blobs, settings: &st, current_frame: frame, cancel: &cancel, progress: &progress, threads }) {
+    let ids = if c.layers { fl_export::layer_export::chosen_ids(&loaded.doc, &st) } else { Vec::new() };
+    let count = if c.layers { ids.len() } else { plan.count };
+    let done = if c.layers {
+        fl_export::layer_export::layers_together(&fl_export::layer_export::LayersJob { root: &loaded.doc, ids: &ids, blobs: &loaded.blobs, settings: &st, frame, cancel: &cancel, progress: &progress, threads })
+    } else {
+        run_export(&RunCtx { doc: &loaded.doc, blobs: &loaded.blobs, settings: &st, current_frame: frame, cancel: &cancel, progress: &progress, threads })
+    };
+    let made = match done {
         Ok(m) => m,
         Err(Stop::Cancelled) => return 1,
         Err(Stop::Problem(p)) => {
@@ -257,7 +277,7 @@ pub fn run(c: &Cmd) -> i32 {
             return 1;
         }
     };
-    if !quiet && plan.count > 1 {
+    if !quiet && count > 1 {
         eprintln!();
     }
     let target = if st.format == "sheet" { Target::Folder(c.out.clone()) } else { Target::File(c.out.clone()) };
@@ -266,7 +286,7 @@ pub fn run(c: &Cmd) -> i32 {
             for n in &made.notes {
                 eprintln!("{n}");
             }
-            println!("wrote {} ({} file{}, {} frame{}, {} x {}, {}, {:.0} ms)", w.shown.display(), w.paths.len(), if w.paths.len() == 1 { "" } else { "s" }, plan.count, if plan.count == 1 { "" } else { "s" }, plan.width, plan.height, super::job::size_words(w.bytes), t.elapsed().as_secs_f64() * 1000.0);
+            println!("wrote {} ({} file{}, {} frame{}, {} x {}, {}, {:.0} ms)", w.shown.display(), w.paths.len(), if w.paths.len() == 1 { "" } else { "s" }, count, if count == 1 { "" } else { "s" }, plan.width, plan.height, super::job::size_words(w.bytes), t.elapsed().as_secs_f64() * 1000.0);
             0
         }
         Ok(None) => 1,
@@ -306,6 +326,8 @@ mod tests {
         assert_eq!(s("x --export o.gif").unwrap().format, "gif");
         assert_eq!(s("x --export o.zip").unwrap().format, "pngseq");
         assert_eq!(s("x --export sheets/ --engine phaser").unwrap().sheet.engine.as_deref(), Some("phaser"));
+        assert_eq!(s("x --export sheets/ --layers").unwrap().items, fl_export::settings::Items::Layers);
+        assert!(s("x --export o.png --layers").unwrap_err().contains("needs a folder"));
         assert_eq!(s("x --export o.png --frame 2").unwrap().range, RangeKind::Frame);
         assert_eq!(s("x --export o.gif --clip Run").unwrap().range, RangeKind::Clip);
         assert!(s("x --export o.gif --clip Nope").unwrap_err().contains("no clip called"));

@@ -23,6 +23,7 @@ use super::layout::{row_at_y, Layout, LayoutRow, RowKind};
 use super::state::{EditKind, Editing};
 use super::style::{Env, Sizes};
 use super::{name_box, TimelinePanel};
+use crate::app::layers::swipe::{self, Col, Slot, St, Swipe};
 
 /// Where the column is on screen: the top of its first row, how wide it is, and the part of it you can see.
 #[derive(Clone, Copy, Debug)]
@@ -58,7 +59,10 @@ pub struct SideState {
     folder_edit: Option<String>,
     buf: String,
     box_key: Option<String>,
-    last_click: Option<(f64, Node)>,
+    /// When and where the last press on a row was, and whether it was on the name.
+    last_click: Option<(f64, Node, bool)>,
+    /// A swipe down the eye, lock or onion skin buttons, and the Undo group it fills.
+    swipe: Option<(Swipe, fl_doc::store::GroupMark)>,
 }
 
 impl SideState {
@@ -101,6 +105,68 @@ impl SideState {
 }
 
 // ------------------------------------------------------------------------------------------------ pure helpers
+
+/// The column a pressed button belongs to, when a swipe can run down it.
+fn swipe_col(p: Part) -> Option<Col> {
+    match p {
+        Part::Eye => Some(Col::Eye),
+        Part::Lock => Some(Col::Lock),
+        Part::Onion => Some(Col::Onion),
+        _ => None,
+    }
+}
+
+/// One timeline row as a swipe sees it: its id and its state in the column (a pair's eye and lock count both halves).
+fn swipe_slot(doc: &Value, r: &LayoutRow, col: Col) -> Slot {
+    let layers = list(doc, "layers");
+    let st = |on: bool| if on { St::On } else { St::Off };
+    match &r.kind {
+        RowKind::Folder { folder, .. } => Slot { id: s_or_empty(folder, "id").to_string(), st: (col == Col::Eye).then(|| st(has(folder, "visible"))) },
+        RowKind::Layer { layer, half, .. } => {
+            let l = &layers[*layer];
+            let pick = |x: &Value| match col {
+                Col::Eye => has(x, "visible"),
+                Col::Lock => has(x, "locked"),
+                Col::Onion => x.get("onion") != Some(&Value::Bool(false)),
+            };
+            let v = match half.map(|h| &layers[h]) {
+                Some(h) if col != Col::Onion => {
+                    let (a, b) = (pick(l), pick(h));
+                    if a == b {
+                        st(a)
+                    } else {
+                        St::Mixed
+                    }
+                }
+                _ => st(pick(l)),
+            };
+            Slot { id: s_or_empty(l, "id").to_string(), st: Some(v) }
+        }
+        RowKind::Prop { .. } => Slot { id: format!("prop:{}", r.key), st: None },
+    }
+}
+
+/// Sets one row in a swipe's column, with the same edit a click on its button makes.
+fn swipe_set(store: &mut Store, hub: &std::rc::Rc<super::edit::Hub>, r: &LayoutRow, col: Col, on: bool) {
+    let (id, folder, pair, mask) = {
+        let layers = list(store.doc(), "layers");
+        match &r.kind {
+            RowKind::Folder { folder, .. } => (s_or_empty(folder, "id").to_string(), true, false, false),
+            RowKind::Layer { layer, half, .. } => (s_or_empty(&layers[*layer], "id").to_string(), false, half.is_some(), has(&layers[*layer], "mask")),
+            RowKind::Prop { .. } => return,
+        }
+    };
+    match col {
+        Col::Eye if folder => drop(hub.run(store, |o| o.set_folder_visible(&id, on))),
+        _ if folder => {}
+        Col::Eye if mask => drop(hub.run(store, |o| o.set_mask_on(&id, on))),
+        Col::Eye if pair => drop(hub.run_say(store, |o| o.set_pair_visible(&id, on))),
+        Col::Eye => drop(hub.run_say(store, |o| o.set_layer_visible(&id, on))),
+        Col::Lock if pair => drop(hub.run_say(store, |o| o.set_pair_locked(&id, on))),
+        Col::Lock => drop(hub.run_say(store, |o| o.set_layer_locked(&id, on))),
+        Col::Onion => drop(hub.run_say(store, |o| o.set_layer_onion(&id, on))),
+    }
+}
 
 /// The folders a folder sits inside, nearest first.
 fn parents_of(doc: &Value, folder: &str) -> Vec<String> {
@@ -267,13 +333,14 @@ impl TimelinePanel {
     }
 
     /// Does what menu items asked of the panel.
-    pub fn take_side_acts(&mut self) {
+    pub fn take_side_acts(&mut self, ctx: &Context) {
         let acts: Vec<SideAct> = std::mem::take(&mut *self.side.acts.borrow_mut());
         for a in acts {
             match a {
                 SideAct::RenameLayer(id) => self.begin_rename(&Node::Layer(id)),
                 SideAct::RenameFolder(id) => self.begin_rename(&Node::Folder(id)),
                 SideAct::ToggleFolder(id) => self.tl.toggle_folder(&id, None),
+                SideAct::SendFolder(id) => crate::app::files::ctl::send_impl::send_asking(ctx, crate::app::files::ctl::send_impl::Pick::Folder(id)),
             }
         }
     }
@@ -348,13 +415,22 @@ impl TimelinePanel {
                 if let Some((id, other)) = pick {
                     Self::pick_row_layer(store, &id, other.as_deref());
                 }
-                let again = name && self.side.last_click.as_ref().is_some_and(|(t, n)| *n == node && now - *t < 0.45);
+                let twice = |side: &SideState, on_name: bool| side.last_click.as_ref().is_some_and(|(t, n, was)| *n == node && *was == on_name && now - *t < 0.45);
+                let again = name && twice(&self.side, true);
+                // Twice on a layer's row, off the name: its Layer window (name, see-through, blend and effects).
+                let window = !name && matches!(node, Node::Layer(_)) && twice(&self.side, false);
                 if again {
                     self.side.last_click = None;
                     self.side.press = None;
                     self.begin_rename(&node);
+                } else if window {
+                    self.side.last_click = None;
+                    self.side.press = None;
+                    if let (Node::Layer(id), Some(hub)) = (&node, self.hub.clone()) {
+                        hub.open_layer_window(id);
+                    }
                 } else {
-                    self.side.last_click = name.then(|| (now, node.clone()));
+                    self.side.last_click = Some((now, node.clone(), name));
                     self.side.press = Some(Press { part: if name { Part::Name } else { Part::Row }, node, at: pt });
                 }
             }
@@ -363,7 +439,7 @@ impl TimelinePanel {
 
     /// What the pointer and keys do this frame in the column, before it paints.
     pub(super) fn side_pre(&mut self, ctx: &Context, store: &mut Store, geo: Geo, hover: Option<Pos2>) {
-        self.take_side_acts();
+        self.take_side_acts(ctx);
         if !self.side_geo_ok() {
             return;
         }
@@ -371,6 +447,7 @@ impl TimelinePanel {
         // Escape lets go of a drag (and the drop with it).
         if esc && (self.side.drag.is_some() || self.side.press.is_some()) && self.side.menu.is_none() {
             self.side.cancel_drag();
+            crate::app::boards::layer_drop::set_over(ctx, None);
         }
         // A grab turns into a drag once the pointer has moved a little.
         if down && self.side.drag.is_none() {
@@ -382,10 +459,39 @@ impl TimelinePanel {
                 }
             }
         }
+        // Pressing the eye, lock or onion skin and dragging up or down is a swipe: every row passed takes the pressed one's new state.
+        if down && self.side.swipe.is_none() && self.side.drag.is_none() {
+            if let (Some(pr), Some(pt)) = (&self.side.press, pos) {
+                if let Some(col) = swipe_col(pr.part).filter(|_| (pt.y - pr.at.y).abs() > 4.0) {
+                    let node = pr.node.clone();
+                    self.side.press = None;
+                    self.begin_swipe(store, col, &node);
+                }
+            }
+        }
+        if let (true, Some(pt)) = (down, pos) {
+            if self.side.swipe.is_some() {
+                self.swipe_to(store, geo, pt);
+                ctx.request_repaint();
+            }
+        }
+        if !down {
+            if let Some((sw, mark)) = self.side.swipe.take() {
+                store.end_group(&mark, swipe::label(sw.col, sw.on, sw.count()));
+            }
+        }
         if down {
             if let (Some(d), Some(pt)) = (&self.side.drag, pos) {
                 let node = d.node.clone();
                 let over = self.cache.as_ref().and_then(|c| drop_target(store.doc(), &c.layout, geo, pt, &node));
+                // Off the list and over a row of the Artboards panel: that artboard lights up to take it.
+                let board = if over.is_none() { crate::app::boards::layer_drop::row_at(ctx, pt).filter(|r| r.takes && matches!(node, Node::Layer(_))) } else { None };
+                let on_board = board.is_some();
+                crate::app::boards::layer_drop::set_over(ctx, board.map(|r| (r.board, true)));
+                // Over another drawing's tab: that tab lights up to take a copy.
+                if over.is_none() && !on_board {
+                    crate::app::files::ctl::send_impl::over_tab(ctx, Some(pt));
+                }
                 if let Some(d) = self.side.drag.as_mut() {
                     d.over = over;
                 }
@@ -402,8 +508,27 @@ impl TimelinePanel {
         }
         if released {
             if let Some(d) = self.side.drag.take() {
-                if let (Some((target, wh)), Some(hub)) = (d.over, self.hub.clone()) {
+                crate::app::boards::layer_drop::set_over(ctx, None);
+                let alt = ctx.input(|i| i.modifiers.alt);
+                let tab = if d.over.is_none() { crate::app::files::ctl::send_impl::over_tab(ctx, pos) } else { None };
+                if let (Some((target, wh)), Some(hub)) = (d.over.clone(), self.hub.clone()) {
                     hub.run(store, |ops| ops.move_node(&d.node, &target, wh));
+                } else if let Some(tab) = tab {
+                    // Let go over another drawing's tab: a copy goes there (the picked layers, when it is one of them).
+                    use crate::app::files::ctl::send_impl::{drop_on_tab, Pick};
+                    let pick = match &d.node {
+                        Node::Layer(id) => {
+                            let picks = &store.ui().layer_picks;
+                            Pick::Layers(if picks.contains(id) { picks.clone() } else { vec![id.clone()] })
+                        }
+                        Node::Folder(id) => Pick::Folder(id.clone()),
+                    };
+                    drop_on_tab(ctx, tab, pick);
+                } else if let (Node::Layer(layer), Some(hub), Some(pt)) = (&d.node, self.hub.clone(), pos) {
+                    // Dropped on an artboard in the Artboards panel: it moves there, or with Alt a copy goes.
+                    if let Some(row) = crate::app::boards::layer_drop::row_at(ctx, pt).filter(|r| r.takes) {
+                        super::edit::to_board::drop_on(store, &hub, layer, &row.board, !alt);
+                    }
                 }
                 self.side.press = None;
             } else if let Some(pr) = self.side.press.take() {
@@ -414,7 +539,9 @@ impl TimelinePanel {
         }
         if !down && !released {
             self.side.press = None;
-            self.side.drag = None;
+            if self.side.drag.take().is_some() {
+                crate::app::boards::layer_drop::set_over(ctx, None);
+            }
         }
         if secondary && self.side.menu.is_none() {
             if let Some(pt) = pos.filter(|p| geo.view.contains(*p)) {
@@ -429,6 +556,48 @@ impl TimelinePanel {
                     self.begin_rename(&Node::Layer(id));
                 }
             }
+        }
+    }
+
+    /// A swipe starts on the pressed row: it takes its button's new state, and an Undo group opens for the rows after it.
+    fn begin_swipe(&mut self, store: &mut Store, col: Col, node: &Node) {
+        let Some(hub) = self.hub.clone() else { return };
+        let Some(cache) = self.cache.as_ref() else { return };
+        let Some(i) = row_of_node(store.doc(), &cache.layout, node) else { return };
+        let row = cache.layout.rows[i].clone();
+        let slot = swipe_slot(store.doc(), &row, col);
+        let Some(st) = slot.st else { return };
+        let on = swipe::press_sets(st);
+        let mark = store.start_group();
+        swipe_set(store, &hub, &row, col, on);
+        self.side.swipe = Some((Swipe::new(col, on, i, &slot.id), mark));
+    }
+
+    /// The pointer is at `pt` during a swipe: set the rows passed since last frame. Past either end it holds to the end row, and near an edge
+    /// the list scrolls, as it does for a drag.
+    fn swipe_to(&mut self, store: &mut Store, geo: Geo, pt: Pos2) {
+        let Some(hub) = self.hub.clone() else { return };
+        let Some(col) = self.side.swipe.as_ref().map(|(sw, _)| sw.col) else { return };
+        let rows: Vec<LayoutRow> = {
+            let Some(cache) = self.cache.as_ref() else { return };
+            let layout = &cache.layout;
+            if layout.rows.is_empty() || layout.height <= 0.0 {
+                return;
+            }
+            let y = ((pt.y - geo.origin.y) as f64).clamp(0.0, layout.height - 0.01);
+            let Some(at) = row_at_y(layout, y) else { return };
+            let slots: Vec<Slot> = layout.rows.iter().map(|r| swipe_slot(store.doc(), r, col)).collect();
+            let Some((sw, _)) = self.side.swipe.as_mut() else { return };
+            sw.pass(at, &slots).into_iter().map(|i| layout.rows[i].clone()).collect()
+        };
+        let on = self.side.swipe.as_ref().is_some_and(|(sw, _)| sw.on);
+        for r in &rows {
+            swipe_set(store, &hub, r, col, on);
+        }
+        if pt.y < geo.view.top() + 22.0 {
+            self.scroll.1 -= 10.0;
+        } else if pt.y > geo.view.bottom() - 22.0 {
+            self.scroll.1 += 10.0;
         }
     }
 
@@ -626,7 +795,7 @@ impl TimelinePanel {
                         run(store, &hub);
                         hub.run_pending(store);
                     }
-                    self.take_side_acts();
+                    self.take_side_acts(&ctx);
                 }
             }
         }

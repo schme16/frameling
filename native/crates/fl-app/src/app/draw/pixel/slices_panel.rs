@@ -50,7 +50,7 @@ impl Panel for SlicesPanel {
             let top = ui.cursor().top();
             egui::Frame::NONE.inner_margin(egui::Margin::same(PAD as i8)).show(ui, |ui| {
                 let skin = Skin::new(&pal, cx.look);
-                self.body(ui, cx, skin);
+                crate::app::dock::flow::wrapped(ui, "slices", |ui| self.body(ui, cx, skin));
             });
             used = ui.min_rect().bottom() - top;
         });
@@ -195,8 +195,14 @@ impl SlicesPanel {
         let p = ui.painter();
         p.rect_filled(r, egui::CornerRadius::same(m.radius_small.round() as u8), if open { sk.pal.raised } else if resp.hovered() { sk.pal.raised.gamma_multiply(0.6) } else { sk.pal.raised.gamma_multiply(0.35) });
         p.circle_filled(r.left_center() + vec2(14.0, 0.0), 5.0, dot);
-        p.text(r.left_center() + vec2(28.0, 0.0), egui::Align2::LEFT_CENTER, &s.name, font(sk.look, 700, m.fs), sk.pal.text);
-        p.text(r.right_center() - vec2(34.0, 0.0), egui::Align2::RIGHT_CENTER, info, font(sk.look, 400, m.fs - 1.0), sk.pal.muted);
+        let name_w = p.text(r.left_center() + vec2(28.0, 0.0), egui::Align2::LEFT_CENTER, &s.name, font(sk.look, 700, m.fs), sk.pal.text).width();
+        // The details beside the name: all of them when there is room, just the size when not, nothing when not even that fits.
+        let room = r.width() - 28.0 - name_w - 12.0 - 34.0;
+        let size = format!("{} x {}", s.g.r.w, s.g.r.h);
+        let wide = |t: &str| crate::app::shell::widgets::layout(p, t, font(sk.look, 400, m.fs - 1.0), sk.pal.muted).size().x;
+        if let Some(t) = [info, size].into_iter().find(|t| wide(t) <= room) {
+            p.text(r.right_center() - vec2(34.0, 0.0), egui::Align2::RIGHT_CENTER, t, font(sk.look, 400, m.fs - 1.0), sk.pal.muted);
+        }
         let del = egui::Rect::from_center_size(r.right_center() - vec2(16.0, 0.0), vec2(24.0, 24.0));
         let del_resp = ui.interact(del, Id::unique(("slice-del", &sl.id)), Sense::click());
         p.text(del.center(), egui::Align2::CENTER_CENTER, "x", font(sk.look, 700, m.fs), if del_resp.hovered() { sk.pal.danger } else { sk.pal.muted });

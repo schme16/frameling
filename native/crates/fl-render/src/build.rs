@@ -11,6 +11,7 @@ use fl_doc::pose::{pose_at, Kinds};
 use fl_format::load::Blobs;
 use fl_format::types::{FillShape, Gradient as FGradient, GradientKind, LineCap, LineJoin, PathShape, PathStroke, StrokeShape, SubPath};
 use fl_geom::bezier::sp_points;
+use fl_geom::bristle_live::BristlesNow;
 use fl_geom::line_style::{dash_offset_px, dash_px, expand_stroke, has_line_style, ExpandOptions};
 use fl_geom::outline::compute_outline;
 use rayon::prelude::*;
@@ -160,11 +161,7 @@ impl StrokeCtx<'_> {
             // next step of `flat_scale`), and kept: a pan or a small zoom only moves the pieces, it does not cut the curves again.
             Some((tol, s)) => {
                 let tol_local = tol / s;
-                let mut hf = Hasher::default();
-                hf.u64(local_key as u64);
-                hf.u64((local_key >> 64) as u64);
-                hf.f64(tol_local);
-                let flat_key = hf.key();
+                let flat_key = stroke_flat_key(local_key, tol_local);
                 let flat = match cache.outline(flat_key) {
                     Some(f) => f,
                     None => {
@@ -404,6 +401,14 @@ impl Builder<'_> {
                 if let Some(p) = pixels::pixel_drawing_cached(d, self.blobs, ps, m, (self.w, self.h), Some((self.cache, &mut self.fresh))) {
                     self.image(p);
                 }
+                // Pixel text kept as words, over the drawing's own pixels (less a text being typed into, as a move leaves shapes out).
+                if d.get("texts").is_some() {
+                    let leave = self.leave.filter(|l| s(d, "id") == Some(l.drawing)).map(|l| l.shapes);
+                    let placed = pixels::pixel_texts_cached(d, ps, m, (self.w, self.h), Some((self.cache, &mut self.fresh)), &|id| leave.is_some_and(|h| h.contains(id)));
+                    for p in placed {
+                        self.image(p);
+                    }
+                }
             }
             Some("tilemap") => {
                 let placed = pixels::tilemap_cached(self.doc, self.blobs, d, frame, ps, m, (self.w, self.h), Some((self.cache, &mut self.fresh)));
@@ -429,12 +434,14 @@ impl Builder<'_> {
         // Chalk and charcoal lines with paper tooth are pictures kept by view (`tooth.rs`).
         let tooth = self.tooths_of(shapes, m);
         let strokes = self.strokes_of(shapes, m);
-        for ((sh, st), tt) in shapes.iter().zip(strokes).zip(tooth) {
+        let fills = self.fills_of(shapes, m);
+        for (((sh, st), tt), fill) in shapes.iter().zip(strokes).zip(tooth).zip(fills) {
             let chain = self.shape_chain(sh, m, self.frame);
-            self.fx_group(chain, |b| match (tt, st) {
-                (Some(placed), _) => b.tooth_op(placed),
-                (None, Some(st)) => b.stroke_op(sh, st),
-                (None, None) => b.shape(sh, m),
+            self.fx_group(chain, |b| match (tt, st, fill) {
+                (Some(placed), _, _) => b.tooth_op(placed),
+                (None, Some(st), _) => b.stroke_op(sh, st),
+                (None, None, Some(op)) => b.scene.ops.extend(op),
+                (None, None, None) => b.shape(sh, m),
             });
         }
     }
@@ -525,8 +532,17 @@ impl Builder<'_> {
         let c = full.as_coeffs();
         let axis_aligned = c[1].abs() < 1e-9 && c[2].abs() < 1e-9;
         let pieces = fl_text::draw::pieces(sh);
+        // An outline goes under the letters, twice its width wide so `outlineWidth` of it shows outside them.
+        if let Some((ow, oc)) = fl_text::draw::outline_of(sh) {
+            let style = Stroke::new(ow * 2.0).with_join(Join::Round).with_caps(Cap::Round);
+            for p in &pieces {
+                let ring = kurbo::stroke(p.path.elements().iter().copied(), &style, &Default::default(), 0.05);
+                self.fill(&ring.transformed(&full), Fill::NonZero, Paint::Solid(colour(&oc, p.alpha)), m);
+            }
+        }
         let opaque = pieces.iter().all(|p| p.alpha >= 1.0);
-        let mut joined = BezPath::new();
+        // Opaque pieces are joined into one path per colour (words with a colour of their own get theirs).
+        let mut joined: Vec<(String, BezPath)> = Vec::new();
         for p in pieces {
             let mut at = full;
             if axis_aligned && p.upright {
@@ -534,14 +550,18 @@ impl Builder<'_> {
                 at = Affine::translate((0.0, (oy + 0.5).floor() - oy)) * full;
             }
             let path = p.path.transformed(&at);
+            let own = p.color.as_deref().unwrap_or(color);
             if opaque {
-                joined.extend(path.elements().iter().copied());
+                match joined.iter_mut().find(|(c, _)| c == own) {
+                    Some((_, j)) => j.extend(path.elements().iter().copied()),
+                    None => joined.push((own.to_string(), path)),
+                }
             } else {
-                self.fill(&path, Fill::NonZero, Paint::Solid(colour(color, p.alpha)), m);
+                self.fill(&path, Fill::NonZero, Paint::Solid(colour(own, p.alpha)), m);
             }
         }
-        if opaque && !joined.elements().is_empty() {
-            self.fill(&joined, Fill::NonZero, Paint::Solid(colour(color, 1.0)), m);
+        for (c, j) in joined.iter().filter(|(_, j)| !j.elements().is_empty()) {
+            self.fill(j, Fill::NonZero, Paint::Solid(colour(c, 1.0)), m);
         }
         // Colour letters (emoji) are pictures, laid over the outlines at the text's size.
         for c in fl_text::draw::colour_pieces(sh) {
@@ -606,6 +626,28 @@ impl Builder<'_> {
             self.fresh.append(fresh);
         }
         out
+    }
+
+    /// Plain fills of one colour worked out ahead, on several threads when there are many (a stamp line is thousands of them): the op
+    /// each one draws, the same one `shape` would make. None for a shape that is not one of them, or when there are too few to share out.
+    fn fills_of(&self, shapes: &[&Value], m: &Affine) -> Vec<Option<Option<Op>>> {
+        if shapes.len() < PARALLEL_FROM || !shapes.iter().any(|sh| s(sh, "type") == Some("fill")) {
+            return vec![None; shapes.len()];
+        }
+        let (flatten, w, h, m) = (self.flatten, self.w, self.h, *m);
+        let one = |sh: &&Value| -> Option<Option<Op>> {
+            if s(sh, "type") != Some("fill") || sh.get("gradient").is_some_and(|g| !g.is_null()) {
+                return None;
+            }
+            let t = <FillShape as serde::Deserialize>::deserialize(*sh).ok()?;
+            let paint = Paint::Solid(colour(&t.color, t.opacity));
+            if matches!(&paint, Paint::Solid(c) if c.components[3] <= 0.0) {
+                return Some(None);
+            }
+            let path = sub_paths(&t.paths, true).transformed(&m);
+            Some(to_view(&path, flatten, w, h).map(|p| Op::Fill { path: p.into(), rule: Fill::EvenOdd, paint }))
+        };
+        shapes.par_iter().map(one).collect()
     }
 
     /// The pictures of the lines that have paper tooth (`tooth.rs`), worked out like the strokes' paths are, on several threads when
@@ -953,6 +995,442 @@ pub fn sub_paths(paths: &[SubPath], _fill_only: bool) -> BezPath {
         }
     }
     b
+}
+
+/// The op a lone plain brush stroke becomes, from its outline already worked out (a line still being drawn, whose outline grows
+/// point by point without starting over): the same path, cut and moved into the view as `StrokeCtx::path_of` does, and the same fill.
+/// None when nothing of it shows. `flatten` is `RenderOptions::flatten`.
+pub fn plain_stroke_op(outline: &[[f64; 2]], color: &str, opacity: f64, view: &View, flatten: f64) -> Option<Op> {
+    let c = colour(color, opacity);
+    if c.components[3] <= 0.0 {
+        return None;
+    }
+    let m = Affine::new(view.transform);
+    let (w, h) = (view.width as f64, view.height as f64);
+    let local = outline_path(outline);
+    let path = match Some(flatten).filter(|t| *t > 0.0).and_then(|tol| flat_scale(&m).map(|s| (tol, s))) {
+        Some((tol, s)) => {
+            let mut flat = BezPath::new();
+            kurbo::flatten(local.iter(), tol / s, |el| flat.push(el));
+            moved_in_view(&flat, &m, w, h)
+        }
+        None => to_view(&(m * &local), None, w, h),
+    }?;
+    Some(Op::Fill { path: SharedPath::from(path), rule: Fill::NonZero, paint: Paint::Solid(c) })
+}
+
+/// The straight pieces of a growing line's settled sides, kept from frame to frame so that only the last stretch is cut again
+/// (`plain_stroke_op_grown`). They are in the line's own space, cut for one fineness; another line, or another zoom, starts it over.
+#[derive(Default)]
+pub struct LiveFlat {
+    epoch: u64,
+    tol: u64,
+    /// The pieces of the polygon's quads 0 to `left_done`, in order.
+    left: Vec<kurbo::PathEl>,
+    left_done: usize,
+    /// The right side's quads in the order they were made, which is backwards along the polygon, a batch at a time: the quads of
+    /// vertices 1 to `right_hi` of the right side. Each batch is in polygon order (its vertices going down); the batches go in
+    /// reverse.
+    right: Vec<Vec<kurbo::PathEl>>,
+    right_hi: usize,
+}
+
+/// `plain_stroke_op` for a polygon that came from `fl_geom::outline::LiveOutline`, with `layout` saying which parts of it are settled:
+/// the same op, but the settled parts are cut into straight pieces once and kept in `cache`. Falls back to `plain_stroke_op` when there is
+/// nothing settled (or the view cannot cut by a fineness).
+pub fn plain_stroke_op_grown(outline: &[[f64; 2]], layout: Option<&fl_geom::outline::Layout>, cache: &mut LiveFlat, color: &str, opacity: f64, view: &View, flatten: f64) -> Option<Op> {
+    use kurbo::PathEl;
+    let m = Affine::new(view.transform);
+    let tol = Some(flatten).filter(|t| *t > 0.0).and_then(|tol| flat_scale(&m).map(|s| tol / s));
+    let (Some(l), Some(tol_local)) = (layout, tol) else { return plain_stroke_op(outline, color, opacity, view, flatten) };
+    let c = colour(color, opacity);
+    if c.components[3] <= 0.0 {
+        return None;
+    }
+    let Some(mut els) = grown_flat(outline, l, cache, tol_local) else { return plain_stroke_op(outline, color, opacity, view, flatten) };
+    // Moved into the view in one pass that also finds the box the moved path really has, as `moved_in_view` does.
+    let (w, h) = (view.width as f64, view.height as f64);
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    let mut grow = |p: Point| {
+        x0 = x0.min(p.x);
+        y0 = y0.min(p.y);
+        x1 = x1.max(p.x);
+        y1 = y1.max(p.y);
+    };
+    for el in els.iter_mut() {
+        *el = m * *el;
+        match *el {
+            PathEl::MoveTo(p) | PathEl::LineTo(p) => grow(p),
+            PathEl::QuadTo(p, q) => {
+                grow(p);
+                grow(q);
+            }
+            PathEl::CurveTo(p, q, r) => {
+                grow(p);
+                grow(q);
+                grow(r);
+            }
+            PathEl::ClosePath => {}
+        }
+    }
+    if x1 < -2.0 || y1 < -2.0 || x0 > w + 2.0 || y0 > h + 2.0 {
+        return None;
+    }
+    Some(Op::Fill { path: SharedPath::from(BezPath::from_vec(els)), rule: Fill::NonZero, paint: Paint::Solid(c) })
+}
+
+/// The polygon cut into straight pieces in its own space, as `kurbo::flatten` of `outline_path(outline)` gives it, with the settled
+/// parts taken from (and added to) `cache`. None when there is too little settled for that to pay (cut the whole polygon instead).
+fn grown_flat(outline: &[[f64; 2]], l: &fl_geom::outline::Layout, cache: &mut LiveFlat, tol_local: f64) -> Option<Vec<kurbo::PathEl>> {
+    use kurbo::PathEl;
+    let n = outline.len();
+    let (ls, rs) = (l.left_settled, l.right_settled);
+    // Where the right side's vertex j is in the polygon.
+    let pos = |j: usize| l.right_at + (l.right_len - 1 - j);
+    if n < 8 || ls < 3 || rs < 3 || l.right_at + l.right_len > n || ls > l.right_at || pos(rs - 2) < ls {
+        return None;
+    }
+    if cache.epoch != l.epoch || cache.tol != tol_local.to_bits() {
+        *cache = LiveFlat { epoch: l.epoch, tol: tol_local.to_bits(), ..Default::default() };
+    }
+    let v = |k: usize| Point::new(outline[k % n][0], outline[k % n][1]);
+    let mid = |a: [f64; 2], b: [f64; 2]| Point::new((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0);
+    // Quad i of the polygon's path, cut into pieces and pushed on `to`.
+    let cut = |i: usize, to: &mut Vec<PathEl>| {
+        let start = if i == 0 { v(0) } else { mid(outline[i - 1], outline[i]) };
+        let (ctrl, end) = (v(i), mid(outline[i], outline[(i + 1) % n]));
+        let two = [PathEl::MoveTo(start), PathEl::QuadTo(ctrl, end)];
+        kurbo::flatten(two.iter().copied(), tol_local, |el| {
+            if !matches!(el, PathEl::MoveTo(_)) {
+                to.push(el);
+            }
+        });
+    };
+    // The settled left side: quads 0 to ls - 2 (each looks one vertex ahead).
+    let mut left = std::mem::take(&mut cache.left);
+    for i in cache.left_done..ls - 1 {
+        cut(i, &mut left);
+    }
+    cache.left = left;
+    cache.left_done = cache.left_done.max(ls - 1);
+    // The settled right side: vertices 1 to rs - 2.
+    if rs - 2 > cache.right_hi {
+        let mut batch = Vec::new();
+        for j in ((cache.right_hi + 1)..=(rs - 2)).rev() {
+            cut(pos(j), &mut batch);
+        }
+        cache.right.push(batch);
+        cache.right_hi = rs - 2;
+    }
+    let mut els: Vec<PathEl> = Vec::with_capacity(cache.left.len() + n * 3 + 8);
+    els.push(PathEl::MoveTo(v(0)));
+    els.extend_from_slice(&cache.left);
+    for i in cache.left_done..pos(cache.right_hi) {
+        cut(i, &mut els);
+    }
+    for batch in cache.right.iter().rev() {
+        els.extend_from_slice(batch);
+    }
+    for i in (pos(1) + 1)..n {
+        cut(i, &mut els);
+    }
+    els.push(PathEl::ClosePath);
+    Some(els)
+}
+
+/// The stamps of a growing stamp line as straight pieces in the line's own space (`fl_geom::stamp_live::LiveStamps`), the settled ones
+/// kept from frame to frame, and the fills made of them for one view (`stamp_ops`), so only the few stamps at the end are made again.
+#[derive(Default)]
+pub struct LiveStampFlat {
+    epoch: Option<u64>,
+    /// The settled stamps' pieces, in order, and where each stamp's pieces end.
+    els: Vec<kurbo::PathEl>,
+    ends: Vec<usize>,
+    /// The stamps after them, the same way, made again each frame.
+    tail: Vec<kurbo::PathEl>,
+    tail_ends: Vec<usize>,
+    /// Every stamp is one ring.
+    single: bool,
+    /// The fills of the settled stamps (as many as `ops_for` says of them) for the view and colour they were made for.
+    ops: Vec<Op>,
+    ops_for: Option<([f64; 6], u32, u32, [f32; 4])>,
+    ops_done: usize,
+}
+
+impl LiveStampFlat {
+    /// One stamp's rings as the path `sub_paths` makes of the same outlines (straight sides, each ring closed).
+    fn push(els: &mut Vec<kurbo::PathEl>, ends: &mut Vec<usize>, rings: &fl_geom::tip_shapes::Rings) {
+        for r in rings.iter().filter(|r| !r.is_empty()) {
+            els.push(kurbo::PathEl::MoveTo(Point::new(r[0][0], r[0][1])));
+            els.extend(r[1..].iter().map(|p| kurbo::PathEl::LineTo(Point::new(p[0], p[1]))));
+            els.push(kurbo::PathEl::ClosePath);
+        }
+        ends.push(els.len());
+    }
+
+    /// Takes in the stamps as they are now: the settled ones not seen before are added, the rest of the line is made again.
+    pub fn take(&mut self, now: &fl_geom::stamp_live::StampsNow) {
+        if self.epoch != Some(now.epoch) || self.ends.len() > now.settled.len() {
+            *self = LiveStampFlat { epoch: Some(now.epoch), ..Default::default() };
+        }
+        for f in &now.settled[self.ends.len()..] {
+            Self::push(&mut self.els, &mut self.ends, f);
+        }
+        self.tail.clear();
+        self.tail_ends.clear();
+        for f in &now.tail {
+            Self::push(&mut self.tail, &mut self.tail_ends, f);
+        }
+        self.single = now.single_ring;
+    }
+
+    /// How many stamps there are.
+    pub fn len(&self) -> usize {
+        self.ends.len() + self.tail_ends.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// One stamp's fill in the view `m` (`w` by `h`), as `Builder::fill` makes it; None where none of it shows.
+fn stamp_fill(els: &[kurbo::PathEl], m: &Affine, w: f64, h: f64, rule: Fill, c: AlphaColor<Srgb>) -> Option<Op> {
+    use kurbo::PathEl;
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    let mut grow = |p: Point| {
+        x0 = x0.min(p.x);
+        y0 = y0.min(p.y);
+        x1 = x1.max(p.x);
+        y1 = y1.max(p.y);
+    };
+    let out: Vec<PathEl> = els
+        .iter()
+        .map(|el| {
+            let el = *m * *el;
+            match el {
+                PathEl::MoveTo(p) | PathEl::LineTo(p) => grow(p),
+                PathEl::QuadTo(p, q) => {
+                    grow(p);
+                    grow(q);
+                }
+                PathEl::CurveTo(p, q, r) => {
+                    grow(p);
+                    grow(q);
+                    grow(r);
+                }
+                PathEl::ClosePath => {}
+            }
+            el
+        })
+        .collect();
+    if out.is_empty() || x1 < -2.0 || y1 < -2.0 || x0 > w + 2.0 || y0 > h + 2.0 {
+        return None;
+    }
+    Some(Op::Fill { path: SharedPath::from(BezPath::from_vec(out)), rule, paint: Paint::Solid(c) })
+}
+
+/// The ops a growing stamp line is laid down as: the very fills the finished line has (one for each stamp, as `Builder::shape` makes them),
+/// the settled stamps' kept from frame to frame while the view stays. Stamps of one ring that are see-through come as the single fill of
+/// them all that the finished line joins them into (the same region, laid as one path). Nothing of the line is laid where nothing of it shows.
+pub fn stamp_ops(stamps: &mut LiveStampFlat, color: &str, opacity: f64, view: &View) -> Vec<Op> {
+    let c = colour(color, opacity);
+    if c.components[3] <= 0.0 || stamps.is_empty() {
+        return Vec::new();
+    }
+    let m = Affine::new(view.transform);
+    let (w, h) = (view.width as f64, view.height as f64);
+    if stamps.single && opacity < 1.0 && stamps.len() > 1 {
+        let mut all = Vec::with_capacity(stamps.els.len() + stamps.tail.len());
+        all.extend_from_slice(&stamps.els);
+        all.extend_from_slice(&stamps.tail);
+        return stamp_fill(&all, &m, w, h, Fill::NonZero, c).into_iter().collect();
+    }
+    let key = (view.transform, view.width, view.height, c.components);
+    if stamps.ops_for != Some(key) {
+        stamps.ops.clear();
+        stamps.ops_done = 0;
+        stamps.ops_for = Some(key);
+    }
+    for i in stamps.ops_done..stamps.ends.len() {
+        let from = if i == 0 { 0 } else { stamps.ends[i - 1] };
+        stamps.ops.extend(stamp_fill(&stamps.els[from..stamps.ends[i]], &m, w, h, Fill::EvenOdd, c));
+    }
+    stamps.ops_done = stamps.ends.len();
+    let mut ops = stamps.ops.clone();
+    let mut from = 0;
+    for end in &stamps.tail_ends {
+        ops.extend(stamp_fill(&stamps.tail[from..*end], &m, w, h, Fill::EvenOdd, c));
+        from = *end;
+    }
+    ops
+}
+
+/// The hairs of a growing bristle line (`fl_geom::bristle_live::LiveBristles`) as outlines in the view: the settled pieces stroked once and kept
+/// from frame to frame (in blocks, each its own fill), the last stretch stroked again each frame (`bristle_ops`).
+#[derive(Default)]
+pub struct LiveBristleFlat {
+    epoch: Option<u64>,
+    /// Every settled piece given so far, and the ones after them as of the last frame.
+    pieces: Vec<fl_geom::bristle_live::Piece>,
+    tail: Vec<fl_geom::bristle_live::Piece>,
+    /// The colour of each shade, and how wide a hair's stroke is (coarse, fine).
+    colours: Vec<String>,
+    widths: [f64; 2],
+    /// What the kept outlines were made for: the view, the fade and how finely they were cut.
+    made_for: Option<([f64; 6], u32, u32, u64, u64)>,
+    /// How many of `pieces` are stroked.
+    done: usize,
+    /// For each bucket (`Piece::bucket`): the fills of its sealed blocks, and the outline not yet sealed (in the view, cut into straight pieces).
+    sealed: Vec<Vec<Op>>,
+    pending: Vec<Vec<kurbo::PathEl>>,
+}
+
+/// How many pieces of path a block of outline has before it is sealed into a fill of its own.
+const BRISTLE_BLOCK: usize = 4096;
+
+impl LiveBristleFlat {
+    /// Takes in the bristles as they are now: the newly settled pieces are added, the tail is taken as it is.
+    pub fn take(&mut self, now: BristlesNow) {
+        if self.epoch != Some(now.epoch) {
+            *self = LiveBristleFlat { epoch: Some(now.epoch), ..Default::default() };
+        }
+        self.pieces.extend(now.fresh);
+        self.tail = now.tail;
+        self.colours = now.colours;
+        self.widths = now.widths;
+    }
+
+    /// How many hair pieces there are, settled or not.
+    pub fn len(&self) -> usize {
+        self.pieces.len() + self.tail.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// One piece of hair as outline in the view, cut into straight pieces and pushed on `to`: the round stroke of its polyline, as the finished line's
+/// hairs are stroked (`Builder::line_kept`) and then moved and cut (`to_view`).
+fn stroke_hair(pts: &[[f64; 2]], style: &Stroke, tol: f64, m: &Affine, flatten: f64, to: &mut Vec<kurbo::PathEl>) {
+    let Some(first) = pts.first() else { return };
+    let mut path = BezPath::new();
+    path.move_to((first[0], first[1]));
+    for p in &pts[1..] {
+        path.line_to((p[0], p[1]));
+    }
+    let outline = kurbo::stroke(path.iter(), style, &StrokeOpts::default(), tol);
+    kurbo::flatten((*m * &outline).iter(), flatten, |el| to.push(el));
+}
+
+/// The fill of outline pieces already in the view; None where none of it shows.
+fn outline_fill(els: Vec<kurbo::PathEl>, w: f64, h: f64, paint: AlphaColor<Srgb>) -> Option<Op> {
+    if els.is_empty() {
+        return None;
+    }
+    let path = BezPath::from_vec(els);
+    let bb = path.control_box();
+    if bb.x1 < -2.0 || bb.y1 < -2.0 || bb.x0 > w + 2.0 || bb.y0 > h + 2.0 {
+        return None;
+    }
+    Some(Op::Fill { path: SharedPath::from(path), rule: Fill::NonZero, paint: Paint::Solid(paint) })
+}
+
+/// The ops a growing bristle line is laid down as: for each colour and width the fill of all its hairs' round strokes, as the finished line has
+/// them (one shape for each, in the same order), the settled hairs' kept from frame to frame while the view stays. Where the line is see-through
+/// each is a layer of full strength fills that is laid on at that fade, so hairs that cross do not show darker, as in the one fill the finished
+/// line has. `flatten` is `RenderOptions::flatten`.
+pub fn bristle_ops(f: &mut LiveBristleFlat, opacity: f64, view: &View, flatten: f64) -> Vec<Op> {
+    let m = Affine::new(view.transform);
+    let (w, h) = (view.width as f64, view.height as f64);
+    if f.is_empty() || f.colours.is_empty() || !(opacity > 0.0) {
+        return Vec::new();
+    }
+    let tol = 0.02 / scale_of(&m).max(1e-9);
+    let key = (view.transform, view.width, view.height, opacity.to_bits(), tol.to_bits());
+    if f.made_for != Some(key) {
+        f.made_for = Some(key);
+        f.done = 0;
+    }
+    let buckets = f.colours.len() * 2;
+    if f.done == 0 || f.sealed.len() != buckets {
+        f.sealed = vec![Vec::new(); buckets];
+        f.pending = vec![Vec::new(); buckets];
+        f.done = 0;
+    }
+    let styles: Vec<Stroke> = f.widths.iter().map(|w| Stroke::new(*w).with_join(Join::Round).with_caps(Cap::Round).with_miter_limit(10.0)).collect();
+    // A hair's colour: the colour itself laid on at the fade, or (see-through) at full strength inside a layer that has the fade.
+    let paints: Vec<AlphaColor<Srgb>> = f.colours.iter().map(|c| colour(c, opacity)).collect();
+    let layered = |c: &AlphaColor<Srgb>| c.components[3] < 1.0;
+    let solid = |c: &AlphaColor<Srgb>| if layered(c) { AlphaColor::<Srgb>::new([c.components[0], c.components[1], c.components[2], 1.0]) } else { *c };
+    for i in f.done..f.pieces.len() {
+        let p = &f.pieces[i];
+        let to = &mut f.pending[p.bucket];
+        stroke_hair(&p.pts, &styles[p.bucket & 1], tol, &m, flatten, to);
+        if to.len() >= BRISTLE_BLOCK {
+            let els = std::mem::take(to);
+            let paint = solid(&paints[p.bucket / 2]);
+            f.sealed[p.bucket].extend(outline_fill(els, w, h, paint));
+        }
+    }
+    f.done = f.pieces.len();
+    let mut ops = Vec::new();
+    for b in 0..buckets {
+        let paint = paints[b / 2];
+        if paint.components[3] <= 0.0 {
+            continue;
+        }
+        let mut els = f.pending[b].clone();
+        for p in f.tail.iter().filter(|p| p.bucket == b) {
+            stroke_hair(&p.pts, &styles[b & 1], tol, &m, flatten, &mut els);
+        }
+        let last = outline_fill(els, w, h, solid(&paint));
+        if f.sealed[b].is_empty() && last.is_none() {
+            continue;
+        }
+        if layered(&paint) {
+            ops.push(Op::PushLayer { clip: None, blend: BlendMode::default(), alpha: paint.components[3] });
+        }
+        ops.extend(f.sealed[b].iter().cloned());
+        ops.extend(last);
+        if layered(&paint) {
+            ops.push(Op::PopLayer);
+        }
+    }
+    ops
+}
+
+/// Hands a finished plain brush line's outline to the renderer's caches under the shape's own key, so the page drawn again with the
+/// line in it finds the outline (and, for the fineness the live picture was cut at, the straight pieces) already made instead of
+/// working them out from the points. `shape` is the stroke as the document will keep it, `outline` and `layout` what
+/// `fl_geom::outline::LiveOutline` gave for its points, `flat` the pieces the live picture kept.
+pub fn seed_plain_stroke(shape: &Value, outline: &[[f64; 2]], layout: Option<&fl_geom::outline::Layout>, flat: &mut LiveFlat) {
+    let local_key = stroke_local_key(shape);
+    let mut seeds = vec![(local_key, Arc::new(outline_path(outline)))];
+    if let (Some(l), true) = (layout, flat.tol != 0) {
+        let tol_local = f64::from_bits(flat.tol);
+        if let Some(els) = grown_flat(outline, l, flat, tol_local) {
+            seeds.push((stroke_flat_key(local_key, tol_local), Arc::new(BezPath::from_vec(els))));
+        }
+    }
+    cache::seed_outlines(seeds);
+}
+
+/// The key a brush stroke's outline is kept under: all of the shape but its name and its paint.
+pub fn stroke_local_key(sh: &Value) -> cache::Key {
+    let mut h = Hasher::default();
+    h.value(sh, &["id", "color", "opacity", "effects"]);
+    h.key()
+}
+
+/// The key the stroke's outline cut into straight pieces at `tol_local` is kept under.
+pub fn stroke_flat_key(local_key: cache::Key, tol_local: f64) -> cache::Key {
+    let mut hf = Hasher::default();
+    hf.u64(local_key as u64);
+    hf.u64((local_key >> 64) as u64);
+    hf.f64(tol_local);
+    hf.key()
 }
 
 /// `outlinePath`: a smooth closed path through a brush stroke's outline points (quadratics through the midpoints, as

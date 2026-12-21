@@ -206,7 +206,7 @@ fn form(t: &Timelapse, w: &mut Window, ctx: &Context, cx: &mut Cx, pictures: &[f
                         if fui::io_btn(ui, cx, Id::unique("timelapse-start"), "Start recording", true, true) {
                             out = Do::Start;
                         }
-                        if fui::io_btn(ui, cx, Id::unique("timelapse-close"), "Not now", false, false) {
+                        if fui::io_btn(ui, cx, Id::unique("timelapse-not-now"), "Not now", false, false) {
                             out = Do::Close;
                         }
                     } else {
@@ -257,7 +257,9 @@ pub fn show(t: &mut Timelapse, ctx: &Context, shell: &mut Shell) {
                     w.problem = None;
                     let (tx, rx) = channel();
                     let (kind, ctx2) = (w.kind, ctx.clone());
-                    let name = if t.doc_name.is_empty() { t.doc_now().1 } else { t.doc_name.clone() };
+                    // Saved since the recording began: it goes by its file's name now.
+                    let (id, now) = t.doc_now();
+                    let name = if t.doc_name.is_empty() || id == t.doc_id { now } else { t.doc_name.clone() };
                     let file = format!("{}.{}", fl_export::plan::file_safe(&format!("{name} timelapse"), "Drawing timelapse"), kind.id());
                     let dir = shell_dir();
                     std::thread::Builder::new()
@@ -271,7 +273,7 @@ pub fn show(t: &mut Timelapse, ctx: &Context, shell: &mut Shell) {
                                 }
                                 None => {
                                     let ext = kind.id().to_string();
-                                    let mut dlg = rfd::FileDialog::new().set_title("Save the timelapse").set_file_name(file.clone()).add_filter(match kind { Kind::Mp4 => "MP4 video", Kind::Webm => "WebM video", Kind::Gif => "GIF picture" }, &[ext.as_str()]);
+                                    let mut dlg = crate::app::files::picker::Picker::new().set_title("Save the timelapse").set_file_name(file.clone()).add_filter(match kind { Kind::Mp4 => "MP4 video", Kind::Webm => "WebM video", Kind::Gif => "GIF picture" }, &[ext.as_str()]);
                                     if let Some(d) = dir {
                                         dlg = dlg.set_directory(d);
                                     }

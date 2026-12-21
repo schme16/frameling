@@ -123,6 +123,8 @@ pub fn css_sprites(d: &Data, prefix: &str, pixel_art: bool, separate: bool) -> S
     let (frame_ids, anim_ids) = css_names(d, separate);
     let mut out: Vec<String> = Vec::new();
     let first = d.cells.first();
+    // Artboards packed together can be different sizes: one that isn't the first one's size says its own.
+    let base_size = |c: &Cell| first.is_none_or(|f| (f.image.width, f.image.height) == (c.image.width, c.image.height));
     let use_class = if !d.animations.is_empty() { anim_ids[0].clone() } else { frame_ids.first().cloned().unwrap_or_else(|| "frame".into()) };
     out.push(format!("/* Made with Frameling. Use: <div class=\"{p} {p}-{use_class}\"></div> */"));
     out.push(format!(".{p} {{"));
@@ -139,7 +141,7 @@ pub fn css_sprites(d: &Data, prefix: &str, pixel_art: bool, separate: bool) -> S
     out.push(String::new());
     for (i, c) in d.cells.iter().enumerate() {
         let cls = if separate { format!("{p}-{}", frame_ids[i]) } else { format!("{p}-frame-{}", frame_ids[i]) };
-        let size = if separate { format!(" width: {}px; height: {}px;", c.image.width, c.image.height) } else { String::new() };
+        let size = if separate || !base_size(c) { format!(" width: {}px; height: {}px;", c.image.width, c.image.height) } else { String::new() };
         out.push(format!(".{cls} {{ background-position: {};{size} }}", pos(d.layout.positions[i])));
     }
     for (k, anim) in d.animations.iter().enumerate() {
@@ -154,6 +156,11 @@ pub fn css_sprites(d: &Data, prefix: &str, pixel_art: bool, separate: bool) -> S
         let seconds = round_to(total / anim.fps, 10000.0);
         out.push(String::new());
         out.push(format!(".{name} {{"));
+        let shown = &d.cells[runs[0].0];
+        if !base_size(shown) {
+            out.push(format!("  width: {}px;", shown.image.width));
+            out.push(format!("  height: {}px;", shown.image.height));
+        }
         out.push(format!("  background-position: {};", pos(d.layout.positions[runs[0].0])));
         out.push(format!("  animation: {name} {}s step-end {};", num(seconds), if anim.r#loop { "infinite".to_string() } else { format!("{} forwards", num(times)) }));
         out.push("}".into());
@@ -200,11 +207,12 @@ fn gd_float(n: f64) -> String {
     if n.fract() == 0.0 { format!("{n:.1}") } else { num(round_to(n, 10000.0)) }
 }
 
-/// Where the sheet's picture will live in a Godot project.
-pub fn godot_texture_path(custom: &str, doc_name: &str) -> String {
+/// Where the Godot files look for the sheet's picture. Godot reads a plain file name as "next to this file", so the set works in whichever
+/// folder it is exported to, and goes on working when that folder is moved or copied into a project. A path given by hand is used instead.
+pub fn godot_texture_path(custom: &str, picture: &str) -> String {
     let c = custom.trim().replace('\\', "/");
     if c.is_empty() {
-        return format!("res://sprites/{}.png", slug(doc_name, "sprites"));
+        return picture.to_string();
     }
     if c.starts_with("res://") { c } else { format!("res://{}", c.trim_start_matches('/')) }
 }

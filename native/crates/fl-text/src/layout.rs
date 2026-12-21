@@ -23,6 +23,18 @@ pub struct Glyph {
     pub letter: i64,
     /// Radians the letter is turned about its left baseline corner (text on a path; None = 0).
     pub rot: Option<f64>,
+    /// Which of the text's styles it is set in (0 is the text's own, then its parts in order), and that style's size.
+    pub style: usize,
+    pub size: f64,
+}
+
+/// How far letters of a size reach above their baseline and below it.
+pub fn ascent_of(size: f64) -> f64 {
+    size * 0.8
+}
+
+pub fn descent_of(size: f64) -> f64 {
+    size * 0.25
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -31,6 +43,8 @@ pub struct LineInfo {
     pub x: f64,
     pub w: f64,
     pub text: String,
+    /// The size of its biggest letters.
+    pub size: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -55,6 +69,9 @@ pub struct TextLayout {
 
 /// Width of a run of text in the style's font.
 pub type Measure<'a> = &'a dyn Fn(&str) -> f64;
+
+/// The same for text with parts: the number is the style the run is set in (a place in `TextStyle::specs`).
+pub type MeasureIn<'a> = &'a dyn Fn(&str, usize) -> f64;
 
 /// JavaScript's `/^\s+$/` on one grapheme: every character is white space (its set, not Rust's).
 fn is_js_space(c: char) -> bool {
@@ -93,17 +110,45 @@ fn prefix_widths(gs: &[&str], measure: Measure) -> (Vec<f64>, f64) {
     (xs, measure(&prefix))
 }
 
+/// A line's letters in runs of one style each: where every letter starts (without the letter spacing), and the width of the line.
+fn styled_widths(gs: &[&str], styles: &[usize], measure: MeasureIn) -> (Vec<f64>, f64) {
+    let (mut xs, mut x, mut i) = (Vec::with_capacity(gs.len()), 0.0, 0);
+    while i < gs.len() {
+        let st = styles[i];
+        let end = (i..gs.len()).find(|j| styles[*j] != st).unwrap_or(gs.len());
+        let (run, w) = prefix_widths(&gs[i..end], &|t| measure(t, st));
+        xs.extend(run.iter().map(|r| x + r));
+        x += w;
+        i = end;
+    }
+    (xs, x)
+}
+
 /// `layoutStraight`.
-fn layout_straight(s: &TextStyle, measure: Measure) -> TextLayout {
+fn layout_straight(s: &TextStyle, measure: MeasureIn) -> TextLayout {
     let spacing = s.letter_spacing;
     let lh = s.line_px();
     let mut glyphs: Vec<Glyph> = Vec::new();
     let mut lines: Vec<LineInfo> = Vec::new();
     let mut letter: i64 = 0;
     let mut word: i64 = 0;
+    let sizes: Vec<f64> = s.specs().iter().map(|f| f.size).collect();
+    // Where the line starts in the whole text, its baseline, and the part the walk has got to.
+    let (mut at, mut y, mut pi) = (0usize, 0.0, 0usize);
     for (li, text) in s.text.split('\n').enumerate() {
         let gs: Vec<&str> = text.graphemes(true).collect();
-        let (base, full) = prefix_widths(&gs, measure);
+        let styles: Vec<usize> = (at..at + gs.len())
+            .map(|i| {
+                while s.parts.get(pi).is_some_and(|p| p.to <= i) {
+                    pi += 1;
+                }
+                if s.parts.get(pi).is_some_and(|p| p.from <= i) { pi + 1 } else { 0 }
+            })
+            .collect();
+        at += gs.len() + 1;
+        let (base, full) = if s.parts.is_empty() { prefix_widths(&gs, &|t| measure(t, 0)) } else { styled_widths(&gs, &styles, measure) };
+        // A line is as tall as its biggest letters.
+        let size = styles.iter().map(|st| sizes[*st]).reduce(f64::max).unwrap_or(s.size);
         let xs: Vec<f64> = base.iter().enumerate().map(|(i, x)| x + i as f64 * spacing).collect();
         let w = if gs.is_empty() { 0.0 } else { full + (gs.len() as f64 - 1.0) * spacing };
         let x0 = match s.align {
@@ -111,7 +156,7 @@ fn layout_straight(s: &TextStyle, measure: Measure) -> TextLayout {
             Align::Right => -w,
             Align::Left => 0.0,
         };
-        let y = li as f64 * lh;
+        y = if s.parts.is_empty() { li as f64 * lh } else if li == 0 { 0.0 } else { y + size * s.line_times() };
         let mut in_word = false;
         for i in 0..gs.len() {
             let ch = gs[i];
@@ -123,15 +168,15 @@ fn layout_straight(s: &TextStyle, measure: Measure) -> TextLayout {
                 word += 1;
             }
             let next = if i + 1 < gs.len() { xs[i + 1] } else { w + spacing };
-            glyphs.push(Glyph { ch: ch.to_string(), x: x0 + xs[i], y, w: f64::max(0.0, next - xs[i] - spacing), line: li, word: if space { -1 } else { word - 1 }, letter: if space { -1 } else { letter }, rot: None });
+            glyphs.push(Glyph { ch: ch.to_string(), x: x0 + xs[i], y, w: f64::max(0.0, next - xs[i] - spacing), line: li, word: if space { -1 } else { word - 1 }, letter: if space { -1 } else { letter }, rot: None, style: styles[i], size: sizes[styles[i]] });
             if !space {
                 letter += 1;
             }
         }
-        lines.push(LineInfo { y, x: x0, w, text: text.to_string() });
+        lines.push(LineInfo { y, x: x0, w, text: text.to_string(), size });
     }
-    let ascent = s.size * 0.8;
-    let descent = s.size * 0.25;
+    let ascent = ascent_of(lines[0].size);
+    let descent = descent_of(lines[lines.len() - 1].size);
     let (mut min_x, mut max_x) = (0.0f64, 0.0f64);
     for l in &lines {
         min_x = min_x.min(l.x);
@@ -140,7 +185,7 @@ fn layout_straight(s: &TextStyle, measure: Measure) -> TextLayout {
     if max_x - min_x < s.size * 0.3 {
         max_x = min_x + s.size * 0.3;
     }
-    let h = (lines.len() as f64 - 1.0) * lh + ascent + descent;
+    let h = if s.parts.is_empty() { (lines.len() as f64 - 1.0) * lh } else { y } + ascent + descent;
     TextLayout { glyphs, lines, letters: letter as usize, words: word as usize, bbox: Rect { x: min_x, y: -ascent, w: max_x - min_x, h }, ascent, descent }
 }
 
@@ -150,7 +195,7 @@ pub fn walk_of(p: &crate::style::OnPath) -> Poly {
 }
 
 /// `layoutOnPath`: a straight one-line layout's letters moved onto the curve.
-fn layout_on_path(s: &TextStyle, measure: Measure) -> TextLayout {
+fn layout_on_path(s: &TextStyle, measure: MeasureIn) -> TextLayout {
     let p = s.on_path.as_ref().unwrap();
     let mut flat = s.clone();
     flat.on_path = None;
@@ -179,9 +224,10 @@ fn layout_on_path(s: &TextStyle, measure: Measure) -> TextLayout {
     }
     let (ascent, descent) = (run.ascent, run.descent);
     let bbox = bounds_of_glyphs(&glyphs, ascent, descent, s.size);
+    let size = run.lines.first().map(|l| l.size).unwrap_or(s.size);
     let first = glyphs.first();
     TextLayout {
-        lines: vec![LineInfo { y: first.map(|g| g.y).unwrap_or(0.0), x: first.map(|g| g.x).unwrap_or(0.0), w: total, text: run.lines.first().map(|l| l.text.clone()).unwrap_or_default() }],
+        lines: vec![LineInfo { y: first.map(|g| g.y).unwrap_or(0.0), x: first.map(|g| g.x).unwrap_or(0.0), w: total, text: run.lines.first().map(|l| l.text.clone()).unwrap_or_default(), size }],
         glyphs,
         letters: run.letters,
         words: run.words,
@@ -197,7 +243,7 @@ fn bounds_of_glyphs(glyphs: &[Glyph], ascent: f64, descent: f64, size: f64) -> R
         if g.letter < 0 {
             continue;
         }
-        for p in glyph_corners(g.x, g.y, g.w, g.rot.unwrap_or(0.0), ascent, descent) {
+        for p in glyph_corners(g.x, g.y, g.w, g.rot.unwrap_or(0.0), ascent_of(g.size), descent_of(g.size)) {
             x0 = x0.min(p.x);
             y0 = y0.min(p.y);
             x1 = x1.max(p.x);
@@ -212,6 +258,11 @@ fn bounds_of_glyphs(glyphs: &[Glyph], ascent: f64, descent: f64, size: f64) -> R
 
 /// `layoutText`: lays the text out. Text on a path runs along its curve.
 pub fn layout_text(s: &TextStyle, measure: Measure) -> TextLayout {
+    layout_text_in(s, &|t, _| measure(t))
+}
+
+/// The same with each run measured in its own style, for text with parts.
+pub fn layout_text_in(s: &TextStyle, measure: MeasureIn) -> TextLayout {
     if s.on_path.is_some() { layout_on_path(s, measure) } else { layout_straight(s, measure) }
 }
 
@@ -226,7 +277,7 @@ pub fn hit_glyphs(layout: &TextLayout, x: f64, y: f64, tol: f64) -> bool {
         let (dx, dy) = (x - g.x, y - g.y);
         let lx = dx * c + dy * sn;
         let ly = -dx * sn + dy * c;
-        if lx >= -tol && lx <= g.w + tol && ly >= -layout.ascent - tol && ly <= layout.descent + tol {
+        if lx >= -tol && lx <= g.w + tol && ly >= -ascent_of(g.size) - tol && ly <= descent_of(g.size) + tol {
             return true;
         }
     }

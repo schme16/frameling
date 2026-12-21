@@ -9,13 +9,16 @@ use super::select::MatrixFor;
 use super::{Cx, Draw};
 use crate::app::edit::cmds::{EdgeWay, EditCmd, InstanceField, NumChange, RepeatEdit};
 use crate::app::edit::offset_path::{done_words, offset_shapes_replace, problem_words, Corners};
+use crate::app::edit::numbers::{Picked, Who};
 use crate::app::edit::repeat_ops as ro;
+use super::transform::maths::{corners, Frame};
 use fl_doc::choices::{AskOpts, Gently};
 use fl_doc::doc::uid;
 use fl_doc::edit_ops::{self as eo, AlignTo, Axis, Boxed, Rect};
 use fl_doc::jv::s;
 use fl_doc::repeats::{can_repeat, repeat_copies};
 use fl_doc::shape_geom::shape_bounds;
+use fl_doc::store::{Store, UiPatch};
 use fl_geom::matrix::translate;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -31,6 +34,7 @@ impl Draw {
             EditCmd::Align { kind, wanted } => self.align(cx, kind, wanted),
             EditCmd::Spread { axis, gap } => self.spread(cx, axis, gap),
             EditCmd::Number(n) => self.number(cx, n),
+            EditCmd::On(who, c) => self.run_on(cx, *who, *c),
             EditCmd::Instance { field, value } => self.instance(cx, field, value),
             EditCmd::ResetInstance => self.reset_instance(cx),
             EditCmd::PlaceSymbol { id, at } => self.place_symbol(cx, &id, at),
@@ -113,10 +117,82 @@ impl Draw {
         self.land_shifts(cx, if axis == Axis::Across { "Space out across" } else { "Space out down" }, &sel, &shifts);
     }
 
+    /// What is picked and the box round it where it is on screen, for the number boxes. It follows a drag and an open transform.
+    pub fn picked_box(&self, store: &Store) -> Picked {
+        let round = |f: &Frame| {
+            let q = corners(f);
+            let (x0, x1) = q.iter().fold((f64::MAX, f64::MIN), |(a, z), p| (a.min(p.0), z.max(p.0)));
+            let (y0, y1) = q.iter().fold((f64::MAX, f64::MIN), |(a, z), p| (a.min(p.1), z.max(p.1)));
+            Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+        };
+        let Some(now) = self.xf_shown_frame(store) else { return Picked::Nothing };
+        if super::on_pixel_layer(store) {
+            let size = fl_doc::doc::find_layer(store.doc(), store.ui().active_layer_id.as_deref()).map_or(1.0, |l| fl_doc::jv::f_or(l, "pixelSize", 1.0).max(1.0));
+            let rect = match self.px.float_box() {
+                Some((x, y, w, h)) if self.xf.session().is_none() => Rect { x: x as f64 * size, y: y as f64 * size, w: w as f64 * size, h: h as f64 * size },
+                _ => round(&now),
+            };
+            return Picked::Pixels { rect, size };
+        }
+        let sel = self.selected_now(store);
+        // Still, it is the box round the shapes themselves. On the move, the corners of the box on screen are as good and cost nothing.
+        let still = self.xf_current_frame(store).is_some_and(|f| f == now) && !self.xf_dirty();
+        let rect = if still {
+            match picked_bounds(store.doc(), &self.kinds, &sel, &PartMap::new()) {
+                Some(b) => rect_of(b),
+                None => return Picked::Nothing,
+            }
+        } else {
+            round(&now)
+        };
+        match sel.as_slice() {
+            [one] if fl_doc::symbols::is_instance(one) => Picked::Symbol { rect, transform: one["transform"].clone() },
+            _ => Picked::Shapes(rect),
+        }
+    }
+
+    /// Exactly what is picked, and where.
+    pub fn who_now(&self, store: &Store) -> Who {
+        let ui = store.ui();
+        Who { layer: ui.active_layer_id.clone(), frame: ui.frame, selection: ui.selection.clone(), mask: self.px.selection() }
+    }
+
+    /// Runs a change on what was picked when it was typed, and leaves what is picked now as it is.
+    fn run_on(&mut self, cx: &mut Cx, who: Who, c: EditCmd) {
+        let now = self.who_now(cx.store);
+        if now == who {
+            return self.run_edit(c, cx);
+        }
+        // The press that finished the box is still going on: after it.
+        if self.busy() {
+            return self.cmds.borrow_mut().push(ToolCmd::Edit(EditCmd::On(Box::new(who), Box::new(c))));
+        }
+        // Another frame, or a layer that has gone: there is nothing to put it on.
+        if now.frame != who.frame || fl_doc::doc::find_layer(cx.store.doc(), who.layer.as_deref()).is_none() {
+            return;
+        }
+        self.land_loose(cx);
+        let patch = |w: &Who| UiPatch { active_layer_id: Some(w.layer.clone()), selection: Some(w.selection.clone()), ..Default::default() };
+        cx.store.set_ui(patch(&who));
+        self.px.sel = who.mask.clone();
+        self.run_edit(c, cx);
+        self.land_loose(cx);
+        cx.store.set_ui(patch(&now));
+        self.px.sel = now.mask;
+        self.live_changed = true;
+    }
+
     fn number(&mut self, cx: &mut Cx, n: NumChange) {
-        let sel = self.selected_now(cx.store);
-        let Some(b) = picked_bounds(cx.store.doc(), &self.kinds, &sel, &PartMap::new()) else { return };
-        let b = rect_of(b);
+        // What is still open under the handles lands first, so the number goes from what is on screen.
+        if self.xf_dirty() {
+            self.xf_land(cx);
+        }
+        let picked = self.picked_box(cx.store);
+        let Some(b) = picked.rect() else { return };
+        let (label, key) = n.label_key();
+        if let Picked::Pixels { size, .. } = picked {
+            return self.pixel_number(cx, n, b, size);
+        }
         let m = match &n {
             NumChange::Move { x, y } => eo::move_box_to(b, *x, *y),
             NumChange::Size { w, h, keep } => eo::size_box_to(b, *w, *h, *keep),
@@ -124,12 +200,54 @@ impl Draw {
             NumChange::Slant(d) => eo::slant_box_by(b, *d, None, true),
         };
         let Some(m) = m else { return };
-        let (label, key) = n.label_key();
+        let sel = self.selected_now(cx.store);
         self.land_matrix(cx, label, &sel, MatrixFor::All(m), &PartMap::new(), Some(&format!("num-{key}")), false);
+    }
+
+    /// A number typed for picked pixels. They move and grow by whole pixels of the art, and never to nothing.
+    fn pixel_number(&mut self, cx: &mut Cx, n: NumChange, b: Rect, size: f64) {
+        let (label, key) = n.label_key();
+        if let NumChange::Move { x, y } = n {
+            // Lifted and shifted, like the arrow keys do it: words go along, and what hangs over the edge is kept until it is put down.
+            let by = |to: Option<f64>, from: f64| to.filter(|v| v.is_finite()).map_or(0, |v| ((v - from) / size).round() as i64);
+            let (dx, dy) = (by(x, b.x), by(y, b.y));
+            if (dx, dy) != (0, 0) && !self.nudge_pixels(dx, dy, cx) {
+                self.says.extend(self.xf_why_not(cx.store));
+            }
+            return;
+        }
+        if self.px.is_floating() {
+            self.drop_floating(cx);
+        }
+        if let Some(why) = self.xf_why_not(cx.store) {
+            return self.says.push(why);
+        }
+        // Part of it may have gone over the edge as it was put down.
+        let Some(b) = self.picked_box(cx.store).rect() else { return };
+        let whole = |v: f64| (v / size).round().max(1.0) * size;
+        let m = match n {
+            NumChange::Size { w, h, keep } => {
+                let (w, h) = (w.filter(|v| v.is_finite()).map(whole), h.filter(|v| v.is_finite()).map(whole));
+                let (w, h) = match (w, h) {
+                    (Some(w), None) if keep => (w, whole(b.h * w / b.w)),
+                    (None, Some(h)) if keep => (whole(b.w * h / b.h), h),
+                    (w, h) => (w.unwrap_or(b.w), h.unwrap_or(b.h)),
+                };
+                eo::size_box_to(b, Some(w), Some(h), false)
+            }
+            NumChange::Turn(d) => eo::turn_box_by(b, d, None),
+            NumChange::Slant(_) | NumChange::Move { .. } => None,
+        };
+        if let Some(m) = m {
+            self.xf_number(cx, label, key, &m);
+        }
     }
 
     /// A lone symbol's own boxes: its scale and angle are kept, so they are what changes.
     fn instance(&mut self, cx: &mut Cx, field: InstanceField, value: f64) {
+        if self.xf_dirty() {
+            self.xf_land(cx);
+        }
         let sel = self.selected_now(cx.store);
         let Some(id) = sel.first().filter(|_| sel.len() == 1).and_then(|v| s(v, "id")).map(String::from) else { return };
         let key = field.key();

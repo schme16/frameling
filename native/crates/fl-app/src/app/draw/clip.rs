@@ -1,7 +1,7 @@
 //! What you can do with the selected shapes (`src/tools/edit-commands.ts`, `clipboard.ts`, `src/canvas/arrange.ts`): select all, delete,
 //! duplicate, copy, cut and paste, flip, arrange, nudge. The commands are handed to the shell's table (`commands.rs`), which only puts
 //! a `ToolCmd` in the queue; the drawing tools run it on the next frame, the same way they run a pen stroke. The copy lives in memory,
-//! so it works from one frame (or layer) to another and does not touch the system clipboard.
+//! so it works from one frame (or layer) to another. The computer's clipboard gets a picture of it (`copy_out.rs`).
 
 use super::edit::{active_drawing, active_layer};
 use super::handles::flip_matrix;
@@ -53,6 +53,10 @@ pub enum ToolCmd {
     Copy,
     Cut,
     Paste,
+    /// The picture from another app that Paste is holding, shrunk to fit when it is too big, or cut at the edges with `crop`.
+    PastePicture { crop: bool },
+    /// Takes that picture back, so the other answer to the big picture question can be tried.
+    UndoPastePicture,
     Flip { horizontal: bool },
     /// Turn the pixel drawing (or its selected pixels), or give it an outline.
     PixelOp(PixelOp),
@@ -76,11 +80,19 @@ pub enum ToolCmd {
     Xform(super::transform::XCmd),
     /// What the Record a move bar and commands asked of the last recording.
     Record(super::gestures::record_tool::RecAct),
+    /// Undo pressed in the middle of a press: call the press off.
+    CancelPress,
+    /// Undo while pasted or moved pixels float: they go back, and the drawing is left as it was.
+    PutBackPixels,
+    /// Turn the pixel text kept as words on this layer's drawing into pixels (`text.pixelBake`).
+    BakePixelText,
+    /// What the Select tool on a tilemap layer has besides the shared commands (`tile/select.rs`).
+    Tiles(super::tile::select::TileCmd),
 }
 
 #[derive(Default)]
 pub struct Clipboard {
-    shapes: Vec<Value>,
+    pub(super) shapes: Vec<Value>,
     /// The drawing they were copied from.
     from: Option<String>,
     /// How many times they've been pasted into each drawing since the copy (so repeated pastes step across instead of stacking).
@@ -201,6 +213,13 @@ impl Draw {
     }
 
     pub fn run_cmd(&mut self, c: ToolCmd, cx: &mut Cx) {
+        // Undo, or Escape, while a press is still in hand calls the press off and does nothing else.
+        if matches!(c, ToolCmd::CancelPress | ToolCmd::SelectNone) && self.cancel_press(cx) {
+            return;
+        }
+        if c == ToolCmd::CancelPress {
+            return;
+        }
         // The Collision tool takes Backspace and Delete first: a corner back, or the picked shape.
         if matches!(c, ToolCmd::Delete) && cx.store.ui().tool == "tile-shape" && self.tile_key("Backspace", cx) {
             return;
@@ -215,6 +234,23 @@ impl Draw {
                 }
             }
         }
+        // A picture from another app goes in before anything copied in Frameling: it was copied last.
+        match c {
+            ToolCmd::Paste if self.paste_outside_first(cx) => return,
+            ToolCmd::PastePicture { crop } => return self.paste_picture_now(crop, cx),
+            ToolCmd::UndoPastePicture => return self.undo_paste_picture(cx),
+            _ => {}
+        }
+        // On a tilemap layer the Select tool's pick has the shared commands.
+        if self.tile_cmd(&c, cx) {
+            return;
+        }
+        // Several layers picked and nothing selected on them: the arrow keys move the lot.
+        if let ToolCmd::Nudge { dx, dy } = c {
+            if self.many_nudge(dx, dy, cx) {
+                return;
+            }
+        }
         // The Transform tool takes Escape and the arrow keys while it is in hand.
         if self.xf_intercept(&c, cx) {
             return;
@@ -224,6 +260,7 @@ impl Draw {
             return;
         }
         match c {
+            ToolCmd::PastePicture { .. } | ToolCmd::UndoPastePicture => {}
             ToolCmd::SelectAll => {
                 let ui = cx.store.ui();
                 let ids = active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame).as_deref().filter(|d| s(d, "kind") == Some("vector")).map(|d| list(d, "shapes").iter().filter_map(|v| s(v, "id").map(String::from)).collect()).unwrap_or_default();
@@ -255,11 +292,13 @@ impl Draw {
             ToolCmd::Style(req) => self.style_selected(cx, &req),
             ToolCmd::Edit(c) => self.run_edit(c, cx),
             ToolCmd::TypeInto(id) => self.type_into(cx, &id),
+            ToolCmd::BakePixelText => self.pixel_text_bake(cx),
             ToolCmd::Clone(c) => self.clone_cmd(c, cx),
             ToolCmd::Flatten => self.flatten_brush(cx),
             ToolCmd::Gest(a) => self.gest_act(a, cx),
             ToolCmd::Xform(x) => self.xf_cmd(x, cx),
             ToolCmd::Record(a) => self.record_act(a, cx),
+            ToolCmd::CancelPress => {}
             ToolCmd::Flip { horizontal } => {
                 let sel = self.selected_now(cx.store);
                 let parts = self.current_parts_now(cx.store);
@@ -293,6 +332,10 @@ impl Draw {
             }
             ToolCmd::Invert | ToolCmd::PixelOp(_) => {}
             ToolCmd::Nudge { dx, dy } => self.transform_selected(cx, "Nudge", MatrixFor::All(translate(dx, dy)), Some("nudge")),
+            // Off a pixel layer there is nothing floating to put back, unless the layer changed under it.
+            ToolCmd::PutBackPixels => self.cancel_floating(),
+            // Off a tilemap layer there is nothing picked to send.
+            ToolCmd::Tiles(_) => {}
         }
     }
 
@@ -316,12 +359,19 @@ impl Draw {
         self.set_clip_flag(super::commands::HAS_PIXELS, self.px.clip.is_some());
         self.set_clip_flag(super::commands::HAS_PIXEL_SELECTION, self.px.sel.is_some() || self.px.float.is_some());
         self.set_clip_flag(super::commands::XFORM_DIRTY, self.xf_dirty());
+        let (picked, copied) = self.tile.sel_flags();
+        self.set_clip_flag(super::commands::HAS_TILE_SELECTION, picked);
+        self.set_clip_flag(super::commands::HAS_TILES, copied);
     }
 
     fn copy_selected(&mut self, store: &Store) {
         let sel = self.selected_now(store);
+        self.copied = super::copy_out::shapes_picture(store.doc(), &store.blobs, &self.kinds, &sel);
         let shapes = sel.iter().map(|sh| clone_shape(store.doc(), &self.kinds, sh, s(sh, "id").unwrap_or(""))).collect();
         self.clip = Clipboard { shapes, from: drawing_id(store), pastes: HashMap::new() };
+        if self.clip.has_shapes() {
+            self.last_copied = Some(super::paste_in::Copied::Shapes);
+        }
         self.set_clip_flag(super::commands::HAS_SHAPES, self.clip.has_shapes());
     }
 
@@ -348,7 +398,11 @@ impl Draw {
         self.land_matrix(cx, label, &sel, m, &parts, coalesce, false);
     }
 
-    fn delete_selected(&mut self, cx: &mut Cx, label: &str) {
+    pub(super) fn delete_selected(&mut self, cx: &mut Cx, label: &str) {
+        // Shapes picked on several layers all go, as one step.
+        if self.many_delete(cx, label) {
+            return;
+        }
         // Part of a merged shape picked with a box: only the part goes.
         if self.delete_cut(cx, label) {
             return;
@@ -384,6 +438,11 @@ impl Draw {
         // Onto a frame that's only carrying the last drawing along, the paste starts a new drawing, so it lands in place.
         let adds_new = li.is_some_and(|i| super::edit::auto_held_at_frame(&list(cx.store.doc(), "layers")[i], cx.store.ui().frame));
         let target = if adds_new { None } else { drawing_id(cx.store) };
+        // Pixels copied after the shapes paste as a picture.
+        if super::paste_in::decide(self.last_copied, self.clip.has_shapes(), self.px.clip.is_some()) == super::paste_in::PasteUse::Pixels {
+            self.paste_pixels_as_picture(cx);
+            return;
+        }
         if self.clip.shapes.is_empty() {
             return;
         }

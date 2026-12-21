@@ -77,12 +77,13 @@ pub struct UiState {
     /// Selected shape ids on the active drawing.
     pub selection: Vec<String>,
     pub tool: String,
-    /// The stroke colour. Never none (see `stroke_on`).
+    /// Colour A: what the brush paints with, the bucket pours and a new shape is filled with. Never none (see `stroke_on`). (Called the stroke colour before.)
     pub color: String,
-    /// The fill colour; None is none.
+    /// Colour B: the outline of a new shape, and what a right-click paints with in pixel art; None is none. (Called the fill colour before.)
     pub fill_color: Option<String>,
+    /// False when colour A is set to none.
     pub stroke_on: bool,
-    /// `fill` or `stroke`: which colour box the picker changes.
+    /// Which colour box the picker changes: `stroke` is box A and `fill` is box B (the old ids).
     pub active_well: String,
     pub brush: BrushSettings,
     pub playing: bool,
@@ -95,6 +96,13 @@ pub struct UiState {
     pub pan_y: f64,
     pub file_path: Option<String>,
     pub dirty: bool,
+    /// Layers picked together with the active one (Ctrl or Shift and a click in the layer list). Counts only while it holds the active
+    /// layer, so a layer picked any other way leaves just that one picked (`layer_picks::picked`).
+    pub layer_picks: Vec<String>,
+    /// Shapes picked on other layers along with `selection`, when a pick spans layers: each layer's id and its picked shape ids. Those layers
+    /// are in `layer_picks` too. It goes (with the layer picks it made) whenever the selection, the active layer or the frame changes some
+    /// other way, so nothing picked out of sight is left behind.
+    pub elsewhere: Vec<(String, Vec<String>)>,
 }
 
 /// `DEFAULT_BRUSH` from `src/core/doc.ts`.
@@ -124,6 +132,8 @@ pub fn initial_ui(doc: &Value) -> UiState {
         pan_y: 0.0,
         file_path: None,
         dirty: false,
+        layer_picks: Vec::new(),
+        elsewhere: Vec::new(),
     }
 }
 
@@ -140,6 +150,8 @@ pub struct UiPatch {
     pub pan_y: Option<f64>,
     pub file_path: Option<Option<String>>,
     pub dirty: Option<bool>,
+    pub layer_picks: Option<Vec<String>>,
+    pub elsewhere: Option<Vec<(String, Vec<String>)>>,
 }
 
 impl UiPatch {
@@ -154,6 +166,8 @@ impl UiPatch {
         if let Some(v) = self.pan_y { ui.pan_y = v }
         if let Some(v) = &self.file_path { ui.file_path = v.clone() }
         if let Some(v) = self.dirty { ui.dirty = v }
+        if let Some(v) = &self.layer_picks { ui.layer_picks = v.clone() }
+        if let Some(v) = &self.elsewhere { ui.elsewhere = v.clone() }
     }
 }
 
@@ -178,6 +192,22 @@ pub struct HistoryEntry {
     pub weight: usize,
     pub undo_ui: Option<UiPatch>,
     pub redo_ui: Option<UiPatch>,
+    /// The layer drawn on and the layers picked when a step that adds, takes away or moves layers was made, for Undo to bring back with them.
+    pub at_layers: Option<AtLayers>,
+    /// The same as Undo found them, for Redo.
+    pub then_layers: Option<AtLayers>,
+}
+
+/// The layer drawn on and the layers picked together.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AtLayers {
+    pub active: Option<String>,
+    pub picks: Vec<String>,
+}
+
+/// Does a step change which layers there are, or their order? (A change inside one layer has a longer path.)
+fn moves_layers(patches: &[Patch]) -> bool {
+    patches.iter().any(|p| p.path.len() <= 2 && matches!(p.path.first(), Some(fl_format::patch::Seg::Key(k)) if k == "layers"))
 }
 
 /// One step as the History panel shows it.
@@ -248,6 +278,112 @@ struct Nested {
     merge: Box<dyn Fn(&Value, &Value) -> Value>,
 }
 
+/// A whole drawing put aside while another one is in front: its document, pictures, undo and redo, view and the number that names it.
+/// What belongs to the person and not the drawing (tool, colours, brush, onion skin) stays in the store.
+pub struct Parked {
+    doc: Value,
+    blobs: Blobs,
+    ui: UiState,
+    undo_stack: Vec<HistoryEntry>,
+    redo_stack: Vec<HistoryEntry>,
+    nested: Option<Nested>,
+    follow: Option<FollowMemory>,
+    uid: u64,
+    doc_version: u64,
+    hot: std::collections::HashSet<String>,
+    hot_all: bool,
+}
+
+impl std::fmt::Debug for Parked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Parked({:?})", self.name())
+    }
+}
+
+impl Parked {
+    /// The drawing as it would be saved (what is open inside it, a tile say, merged in).
+    pub fn root_doc(&self) -> std::borrow::Cow<'_, Value> {
+        match &self.nested {
+            None => std::borrow::Cow::Borrowed(&self.doc),
+            Some(n) => std::borrow::Cow::Owned((n.merge)(&n.parent, &self.doc)),
+        }
+    }
+    pub fn pictures(&self) -> &Blobs {
+        &self.blobs
+    }
+    pub fn ui(&self) -> &UiState {
+        &self.ui
+    }
+    /// The file it was opened from or saved to.
+    pub fn file_path(&self) -> Option<&str> {
+        self.ui.file_path.as_deref()
+    }
+    pub fn dirty(&self) -> bool {
+        self.ui.dirty
+    }
+    /// The drawing's own id (not the tab's).
+    pub fn doc_id(&self) -> &str {
+        self.root_ref().get("id").and_then(Value::as_str).unwrap_or("")
+    }
+    pub fn name(&self) -> &str {
+        self.root_ref().get("name").and_then(Value::as_str).unwrap_or("")
+    }
+    fn root_ref(&self) -> &Value {
+        match &self.nested {
+            None => &self.doc,
+            Some(n) => &n.parent,
+        }
+    }
+    /// How many changes the drawing had when it was put aside, for matching a save that was cut from it.
+    pub fn doc_version(&self) -> u64 {
+        self.doc_version
+    }
+    pub fn can_undo(&self) -> bool {
+        self.undo_stack.iter().any(|e| !e.view)
+    }
+    pub fn can_redo(&self) -> bool {
+        self.redo_stack.iter().any(|e| !e.view)
+    }
+    /// Roughly the memory its undo and redo steps hold.
+    pub fn history_weight(&self) -> usize {
+        self.undo_stack.iter().chain(self.redo_stack.iter()).map(|e| e.weight).sum()
+    }
+    /// Lets go of its oldest undo steps, then its farthest redo steps, until its history holds at most `bytes` (the last few steps
+    /// of each always stay). Returns how many steps went. Used to share one memory budget among the drawings open in tabs.
+    pub fn trim_history_to(&mut self, bytes: usize) -> usize {
+        let mut weight = self.history_weight();
+        let mut gone = 0;
+        while weight > bytes && self.undo_stack.len() > ALWAYS_KEEP {
+            weight -= self.undo_stack.remove(0).weight;
+            gone += 1;
+        }
+        while weight > bytes && self.redo_stack.len() > ALWAYS_KEEP {
+            weight -= self.redo_stack.remove(0).weight;
+            gone += 1;
+        }
+        gone
+    }
+    /// Says the drawing was saved to `path` (a save that finished while another drawing was in front).
+    pub fn mark_saved(&mut self, path: &str) {
+        self.ui.file_path = Some(path.to_string());
+        self.ui.dirty = false;
+    }
+    /// Says the drawing now lives at `path`, still unsaved if it was.
+    pub fn set_file_path(&mut self, path: &str) {
+        self.ui.file_path = Some(path.to_string());
+    }
+    /// Gives it a new id (a Save as copy that finished while it was behind).
+    pub fn set_doc_id(&mut self, id: &str) {
+        let target = match &mut self.nested {
+            Some(n) => &mut n.parent,
+            None => &mut self.doc,
+        };
+        if let Value::Object(o) = target {
+            o.insert("id".into(), Value::String(id.into()));
+        }
+    }
+}
+
 /// Options for [`Store::update`].
 #[derive(Default)]
 pub struct UpdateOpts {
@@ -281,6 +417,8 @@ pub struct Store {
     pub clock: Box<dyn Fn() -> f64>,
     /// How many times a whole document has been put in.
     pub loads: u64,
+    /// A parked drawing was just brought back: the canvas keeps its zoom and pan instead of fitting the page (`take_restored_view`).
+    restored_view: bool,
     /// How many times Undo has run, so a watcher can tell a step taken back from a step made.
     pub undos: u64,
     /// Bumped on every change, so a view can tell it needs drawing again.
@@ -367,6 +505,7 @@ impl Store {
             history_steps: DEFAULT_HISTORY_STEPS,
             clock: Box::new(system_ms),
             loads: 0,
+            restored_view: false,
             undos: 0,
             version: 0,
             doc_version: 0,
@@ -497,10 +636,17 @@ impl Store {
                 last.weight += w;
             }
             _ if opts.rerun.is_some() && opts.view && !settled => {
-                self.undo_stack.push(HistoryEntry { id: next_id(), patches: Vec::new(), inverse: Vec::new(), label: label.to_string(), coalesce: None, at: now, view: true, rerun: opts.rerun, weight: RERUN_WEIGHT, undo_ui: None, redo_ui: None });
+                self.undo_stack.push(HistoryEntry { id: next_id(), patches: Vec::new(), inverse: Vec::new(), label: label.to_string(), coalesce: None, at: now, view: true, rerun: opts.rerun, weight: RERUN_WEIGHT, undo_ui: None, redo_ui: None, at_layers: None, then_layers: None });
             }
             _ => {
-                self.undo_stack.push(HistoryEntry { id: next_id(), patches: patches.clone(), inverse, label: label.to_string(), coalesce: opts.coalesce, at: now, view: opts.view, rerun: None, weight: w, undo_ui: None, redo_ui: None });
+                self.undo_stack.push(HistoryEntry { id: next_id(), patches: patches.clone(), inverse, label: label.to_string(), coalesce: opts.coalesce, at: now, view: opts.view, rerun: None, weight: w, undo_ui: None, redo_ui: None, at_layers: None, then_layers: None });
+            }
+        }
+        // Joined and dragged-out changes keep what the first of them found.
+        if !opts.view && moves_layers(&patches) {
+            let now = self.at_layers();
+            if let Some(last) = self.undo_stack.last_mut().filter(|l| l.at_layers.is_none()) {
+                last.at_layers = Some(now);
             }
         }
         self.trim_history();
@@ -600,6 +746,7 @@ impl Store {
         if self.undo_stack[at..].iter().any(|e| e.view || e.rerun.is_some()) {
             return n;
         }
+        let at_layers = self.undo_stack[at..].iter().find_map(|e| e.at_layers.clone());
         let rest: Vec<HistoryEntry> = self.undo_stack.drain(at + 1..).collect();
         let now = (self.clock)();
         let first = &mut self.undo_stack[at];
@@ -608,6 +755,7 @@ impl Store {
             first.inverse.splice(0..0, e.inverse);
             first.weight += e.weight;
         }
+        first.at_layers = at_layers;
         first.label = label.to_string();
         first.coalesce = None;
         first.at = now;
@@ -652,7 +800,16 @@ impl Store {
         let was_frame = self.ui.frame;
         let was_layer = self.ui.active_layer_id.clone();
         let was_selection = self.ui.selection.clone();
+        let was_elsewhere = (!self.ui.elsewhere.is_empty() && p.elsewhere.is_none()).then(|| self.ui.elsewhere.clone());
         p.apply(&mut self.ui);
+        if let Some(gone) = was_elsewhere.filter(|_| p.selection.is_some() || self.ui.active_layer_id != was_layer || self.ui.frame != was_frame) {
+            self.ui.elsewhere.clear();
+            // The layer picks the pick made go with it; ones picked in the layer list as well stay.
+            let made = |id: &String| was_layer.as_ref() == Some(id) || gone.iter().any(|(l, _)| l == id);
+            if p.layer_picks.is_none() && self.ui.layer_picks.iter().all(made) {
+                self.ui.layer_picks.clear();
+            }
+        }
         if let Some(frame) = p.frame {
             if frame != was_frame && p.selection.is_none() && self.ui.active_layer_id == was_layer {
                 if let Some((sel, mem)) = follow_selection(&self.doc, self.ui.active_layer_id.as_deref(), &was_selection, was_frame, frame, self.follow.as_ref()) {
@@ -783,10 +940,16 @@ impl Store {
         // Looks at other artboards on top go back first.
         let mut patches = Vec::new();
         let mut undo_ui = None;
+        let found = self.at_layers();
+        let mut back = None;
         self.join_to = None;
         self.undos += 1;
         loop {
-            let e = self.undo_stack.pop().expect("can_undo");
+            let mut e = self.undo_stack.pop().expect("can_undo");
+            if e.at_layers.is_some() {
+                e.then_layers = Some(found.clone());
+                back = e.at_layers.clone();
+            }
             patches.extend(run_step(&mut self.doc, &e, true));
             if e.undo_ui.is_some() {
                 undo_ui = e.undo_ui.clone();
@@ -798,6 +961,7 @@ impl Store {
             }
         }
         self.after_history(Some(patches));
+        self.go_to_layers(back);
         if let Some(u) = undo_ui {
             self.set_ui(u);
         }
@@ -810,6 +974,7 @@ impl Store {
         // Looks that come before the step go first, so it lands on the artboard it was made on.
         let mut patches = Vec::new();
         let mut redo_ui = None;
+        let mut back = None;
         loop {
             let mut e = self.redo_stack.pop().expect("can_redo");
             patches.extend(run_step(&mut self.doc, &e, false));
@@ -817,6 +982,7 @@ impl Store {
                 redo_ui = e.redo_ui.clone();
             }
             e.coalesce = None;
+            back = e.then_layers.clone().or(back);
             let view = e.view;
             self.undo_stack.push(e);
             if !view {
@@ -824,9 +990,23 @@ impl Store {
             }
         }
         self.after_history(Some(patches));
+        self.go_to_layers(back);
         if let Some(u) = redo_ui {
             self.set_ui(u);
         }
+    }
+
+    fn at_layers(&self) -> AtLayers {
+        AtLayers { active: self.ui.active_layer_id.clone(), picks: self.ui.layer_picks.clone() }
+    }
+
+    /// Goes back to the layer that was drawn on and the layers that were picked, those that are there.
+    fn go_to_layers(&mut self, to: Option<AtLayers>) {
+        let Some(to) = to else { return };
+        let here = |id: &str| crate::doc::find_layer(&self.doc, Some(id)).is_some();
+        let picks: Vec<String> = to.picks.iter().filter(|p| here(p)).cloned().collect();
+        let active = to.active.filter(|a| here(a)).map(Some);
+        self.set_ui(UiPatch { active_layer_id: active, layer_picks: Some(picks), ..Default::default() });
     }
 
     /// After Undo or Redo: keeps the selected shapes that are still there.
@@ -979,7 +1159,7 @@ impl Store {
         self.nested = None;
         self.follow = None;
         self.blobs = blobs;
-        let entry = |s: Step, blobs: &Blobs| HistoryEntry { id: next_id(), weight: weigh_patches(&s.patches, blobs) + weigh_patches(&s.inverse, blobs), patches: s.patches, inverse: s.inverse, label: s.label, coalesce: None, at: s.at, view: s.view, rerun: None, undo_ui: None, redo_ui: None };
+        let entry = |s: Step, blobs: &Blobs| HistoryEntry { id: next_id(), weight: weigh_patches(&s.patches, blobs) + weigh_patches(&s.inverse, blobs), patches: s.patches, inverse: s.inverse, label: s.label, coalesce: None, at: s.at, view: s.view, rerun: None, undo_ui: None, redo_ui: None, at_layers: None, then_layers: None };
         match history {
             Some(h) => {
                 let (undo, redo) = h.as_stacks(self.history_steps);
@@ -993,6 +1173,7 @@ impl Store {
         }
         self.trim_history();
         self.loads += 1;
+        self.restored_view = false;
         let u = std::mem::replace(&mut self.ui, initial_ui(&doc));
         let ui = &mut self.ui;
         ui.file_path = file_path;
@@ -1005,6 +1186,83 @@ impl Store {
         self.compact();
         self.version += 1;
         self.doc_version += 1;
+    }
+
+    /// Is the store in the middle of something that a drawing must not be swapped out from under (a group of changes, a step waiting to be joined)?
+    pub fn swap_refused(&self) -> bool {
+        self.groups_open > 0 || self.parked_redo.is_some()
+    }
+
+    /// Puts the open drawing aside and leaves an empty page in the store, which the caller fills at once (`load`). None while a group of
+    /// changes is open: switch between gestures, not in the middle of one.
+    pub fn park(&mut self) -> Option<Parked> {
+        if self.swap_refused() {
+            return None;
+        }
+        let blank = Parked {
+            doc: Value::Null,
+            blobs: Blobs::new(),
+            ui: initial_ui(&Value::Null),
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+            nested: None,
+            follow: None,
+            uid: NEXT_STORE_ID.fetch_add(1, Ordering::Relaxed),
+            doc_version: self.doc_version,
+            hot: Default::default(),
+            hot_all: false,
+        };
+        self.unpark(blank).ok()
+    }
+
+    /// Brings a parked drawing to the front and hands back the one that was there. Nothing is read from disk or rebuilt: the document, its
+    /// pictures, undo and redo, frame, selection, zoom and pan come back as they were left. Err (the drawing handed back) while a group of
+    /// changes is open. The tool, the colours and the brush stay as the person has them.
+    pub fn unpark(&mut self, incoming: Parked) -> Result<Parked, Parked> {
+        if self.swap_refused() {
+            return Err(incoming);
+        }
+        // What is nobody's business to carry over: a step waiting to be joined, the last change's patches.
+        self.join_to = None;
+        self.last_patches.clear();
+        self.view_change = false;
+        self.blocked = None;
+        // Squeeze what can be squeezed before it sits there (a drawing that is open is only packed once nobody is looking at it).
+        self.compact_with(false);
+        let Parked { doc, blobs, ui, undo_stack, redo_stack, nested, follow, uid, doc_version, hot, hot_all } = incoming;
+        // A drawing that was put away before anybody saw it (opened beside others in one go) has no view to keep: its page gets fitted.
+        let seen = ui.zoom != 1.0 || ui.pan_x != 0.0 || ui.pan_y != 0.0;
+        let mut leaving_ui = ui;
+        // The person's own settings stay; the drawing's own go with it.
+        std::mem::swap(&mut leaving_ui, &mut self.ui);
+        let keep = &leaving_ui;
+        let ui = &mut self.ui;
+        (ui.tool, ui.color, ui.fill_color, ui.stroke_on, ui.active_well, ui.brush, ui.loop_playback, ui.ping_pong, ui.onion) = (keep.tool.clone(), keep.color.clone(), keep.fill_color.clone(), keep.stroke_on, keep.active_well.clone(), keep.brush.clone(), keep.loop_playback, keep.ping_pong, keep.onion.clone());
+        ui.playing = false;
+        let out = Parked {
+            doc: std::mem::replace(&mut self.doc, doc),
+            blobs: std::mem::replace(&mut self.blobs, blobs),
+            ui: leaving_ui,
+            undo_stack: std::mem::replace(&mut self.undo_stack, undo_stack),
+            redo_stack: std::mem::replace(&mut self.redo_stack, redo_stack),
+            nested: std::mem::replace(&mut self.nested, nested),
+            follow: std::mem::replace(&mut self.follow, follow),
+            uid: std::mem::replace(&mut self.uid, uid),
+            doc_version: self.doc_version,
+            hot: std::mem::replace(&mut self.hot, hot),
+            hot_all: std::mem::replace(&mut self.hot_all, hot_all),
+        };
+        // The count only ever goes up, so a cache that watches it alone still sees a different drawing; the stamp differs by number anyway.
+        self.doc_version = self.doc_version.max(doc_version) + 1;
+        self.loads += 1;
+        self.version += 1;
+        self.restored_view = seen;
+        Ok(out)
+    }
+
+    /// True once after a parked drawing was brought back (the canvas then keeps the view it had).
+    pub fn take_restored_view(&mut self) -> bool {
+        std::mem::take(&mut self.restored_view)
     }
 
     /// Gives the open document a new id (no undo step), for a Save as copy.

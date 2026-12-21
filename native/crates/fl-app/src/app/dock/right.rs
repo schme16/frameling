@@ -179,10 +179,24 @@ impl Dock {
             }
         }
         // A tutorial step asked for these sections: open them, and scroll to them once they have been laid out.
-        let asked = std::mem::take(&mut self.model.borrow_mut().reveal);
+        let mut asked = std::mem::take(&mut self.model.borrow_mut().reveal);
+        let top = std::mem::take(&mut self.model.borrow_mut().reveal_top);
+        let mut again = false;
+        if top {
+            self.st.reveal_hold = asked.first().map(|id| (id.clone(), 12));
+        } else if asked.is_empty() {
+            if let Some((id, n)) = self.st.reveal_hold.take() {
+                if n > 0 {
+                    asked = vec![id.clone()];
+                    self.st.reveal_hold = Some((id, n - 1));
+                    again = true;
+                }
+            }
+        }
         if !asked.is_empty() {
             self.st.reveal = asked.into_iter().filter(|id| sections.contains(id)).collect();
             self.st.reveal_seen.clear();
+            self.st.reveal_top = top || again;
             for id in self.st.reveal.clone() {
                 self.st.folded.remove(&id);
             }
@@ -260,7 +274,7 @@ impl Dock {
                 self.st.reveal.clear();
                 if let Some(first) = seen.first().copied() {
                     let all = seen.iter().fold(first, |a, r| a.union(*r));
-                    if all.height() <= view_h - 8.0 {
+                    if all.height() <= view_h - 8.0 && !std::mem::take(&mut self.st.reveal_top) {
                         ui.scroll_to_rect(all, None);
                     } else {
                         ui.scroll_to_rect(Rect::from_min_size(first.min, vec2(first.width(), 38.0)), Some(egui::Align::TOP));

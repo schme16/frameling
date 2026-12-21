@@ -1,0 +1,1 @@
+A: before (33fd01ed), Show another tile greyed while drawing a tileset tile. B: after, it lists the set's tiles; picked shows Benchupper2 in the left slot.

@@ -34,10 +34,10 @@ pub fn apply(canvas: &mut CanvasView, store: &mut Store, mem: &mut Mem, op: &Vie
         }
         ViewOp::Zoom => {
             let mut saved = None;
-            canvas.dare_view(store, |ctl: &mut ViewCtl, doc: &DocSize| {
+            canvas.dare_view(store, |ctl: &mut ViewCtl, _: &DocSize| {
                 saved = Some((ctl.view, ctl.is_auto_fit()));
                 let target = ctl.view.zoom * 3.0;
-                ctl.zoom_to(target, None, doc);
+                ctl.zoom_to(target, None);
             });
             if mem.saved_view.is_none() {
                 mem.saved_view = saved;
@@ -50,8 +50,8 @@ pub fn apply(canvas: &mut CanvasView, store: &mut Store, mem: &mut Mem, op: &Vie
             let target = ((t * 37.0).sin() * 4.0, (t * 29.0).cos() * 4.0);
             let (dx, dy) = (target.0 - mem.shake.0, target.1 - mem.shake.1);
             mem.shake = target;
-            canvas.dare_view(store, |ctl, doc| {
-                ctl.pan_by(dx, dy, doc);
+            canvas.dare_view(store, |ctl, _| {
+                ctl.pan_by(dx, dy);
             });
         }
         ViewOp::Grey(on) => canvas.dare_grey(*on),
@@ -68,11 +68,11 @@ pub fn apply(canvas: &mut CanvasView, store: &mut Store, mem: &mut Mem, op: &Vie
                         if auto {
                             ctl.fit(true, doc);
                         } else {
-                            ctl.set_view(v, true, doc);
+                            ctl.set_view(v, true);
                         }
                     }
                     None => {
-                        ctl.pan_by(-sx, -sy, doc);
+                        ctl.pan_by(-sx, -sy);
                     }
                 });
             }

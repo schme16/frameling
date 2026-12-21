@@ -26,7 +26,7 @@ use fl_format::blobs::Blobs;
 use fl_pixel::convert::apply::{apply_to_pixels, apply_to_shapes, done_words, Lands, Pic, ToPixels, ToShapes};
 use fl_pixel::convert::scope::{bakes_for, covers_layer, picture_count, FramesWhere};
 use fl_pixel::convert::shapes::{trace_advice, Edges, Layering, Split, MAX_TRACE_COLOURS, MIN_TRACE_COLOURS};
-use fl_pixel::convert::size::{bytes_words, grid_bytes, grid_of, size_choices};
+use fl_pixel::convert::size::{bytes_words, grid_bytes, grid_of};
 use fl_pixel::convert::Way;
 use fl_pixel::mask::Mask;
 use ops::{frames_open, make_pictures, make_shapes, start_pixels, start_shapes, turn_into_pixels, turn_into_shapes, PixelSettings, ShapeSettings};
@@ -74,8 +74,12 @@ struct Form {
     made_for: Option<String>,
     moved_at: f64,
     drawn: bool,
-    /// What is typed in the exact pixel size box.
-    size_text: String,
+    /// What is typed in the exact pixel size box, and in the colour limit's.
+    limit_text: String,
+    /// The shapes as pixels before any crushing, for this frame, kept while the colours slider moves: (pixel size and edges they were made for, pictures).
+    raw: Option<(String, HashMap<String, crate::app::draw::dab::session::Placed>)>,
+    /// How many colours this frame's pixels have before crushing: the top of the colours slider. 0 until worked out.
+    colours_all: usize,
 }
 
 impl Convert {
@@ -174,7 +178,7 @@ impl Form {
         let px = start_pixels(&src, &doc, choices);
         let sh = start_shapes(&src, &doc, &st.blobs, choices);
         let area = art_box(&doc, &src);
-        Form { way, src, px, sh, edges_picked: false, doc, blobs: st.blobs.clone(), area, now_pic: None, after_pic: None, note: String::new(), colours_note: String::new(), warn: None, made_for: None, moved_at: 0.0, drawn: false, size_text: String::new() }
+        Form { way, src, px, sh, edges_picked: false, doc, blobs: st.blobs.clone(), area, now_pic: None, after_pic: None, note: String::new(), colours_note: String::new(), warn: None, made_for: None, moved_at: 0.0, drawn: false, limit_text: String::new(), raw: None, colours_all: 0 }
     }
 
     fn frames(&self) -> FramesWhere {
@@ -225,7 +229,12 @@ impl Form {
         self.warn = None;
         self.colours_note.clear();
         let applied = if self.way == Way::Pixels {
-            let made = make_pictures(&self.doc, &self.blobs, &self.src, &one, &self.px);
+            let rk = self.px.edges.to_string();
+            if self.raw.as_ref().is_none_or(|r| r.0 != rk) {
+                self.raw = Some((rk, make_pictures(&self.doc, &self.blobs, &self.src, &one, &self.px)));
+            }
+            let mut made = self.raw.as_ref().map(|r| r.1.clone()).unwrap_or_default();
+            self.colours_all = ops::crush_made(&mut made, self.px.colours);
             let pics: HashMap<String, Pic> = made
                 .into_iter()
                 .map(|(k, p)| {
@@ -234,14 +243,14 @@ impl Form {
                     (k, Pic { x: p.x as f64, y: p.y as f64, width: p.width as f64, height: p.height as f64, pixels: json!({"$blob": key}) })
                 })
                 .collect();
-            let a = apply_to_pixels(&mut doc, &ToPixels { layer_id: &layer_id, bakes: &one, where_: self.px.where_, pixel_size: self.px.pixel_size, pictures: &pics, shape_ids: &self.src.selection, whole: Some(whole) });
-            let (gw, gh) = grid_of(f(&self.doc, "width"), f(&self.doc, "height"), self.px.pixel_size);
+            let a = apply_to_pixels(&mut doc, &ToPixels { layer_id: &layer_id, bakes: &one, where_: self.px.where_, pixel_size: 1.0, pictures: &pics, shape_ids: &self.src.selection, whole: Some(whole) });
+            let (gw, gh) = grid_of(f(&self.doc, "width"), f(&self.doc, "height"), 1.0);
             let bytes = grid_bytes(gw, gh, pictures as f64);
             self.note = format!("Makes a grid of {} by {} pixels{}.", group(gw as usize), group(gh as usize), if pictures > 1 { format!(" for each of {}", plural(pictures, "drawing")) } else { String::new() });
             self.warn = if bytes > 400.0 * 1024.0 * 1024.0 {
-                Some(("heavy", format!("That is a lot of pixels: about {} of memory. A bigger pixel size, or fewer frames, will be much quicker.", bytes_words(bytes))))
+                Some(("heavy", format!("That is a lot of pixels: about {} of memory. Fewer frames, or a smaller page, will be much quicker.", bytes_words(bytes))))
             } else if gw * gh > 2_000_000.0 {
-                Some(("heavy", format!("{:.1} million pixels in every drawing is slow to paint on. A bigger pixel size makes it lighter.", gw * gh / 1e6)))
+                Some(("heavy", format!("{:.1} million pixels in every drawing is slow to paint on. A smaller page makes it lighter.", gw * gh / 1e6)))
             } else if pictures > 60 {
                 Some(("heavy", format!("{} will take a little while.", plural(pictures, "drawing"))))
             } else {
@@ -391,17 +400,13 @@ fn body(ui: &mut egui::Ui, cx: &mut Cx, fm: &mut Form, choices: &fl_doc::choices
                 ui.add_space(6.0);
             }
             if way == Way::Pixels {
-                let (dw, dh) = (f(&fm.doc, "width"), f(&fm.doc, "height"));
-                let sizes: Vec<(f64, String, bool, Option<&'static str>)> = size_choices(dw, dh).into_iter().map(|n| (n, if n == 1.0 { "Finest".to_string() } else { format!("{n}×") }, true, None)).collect();
-                if let Some(n) = size_row(ui, sk, fm, &sizes) {
-                    set_size(fm, n, choices);
-                }
-                ui.add_space(8.0);
                 let edges = [(true, "Hard".to_string(), true, Some("Every pixel is fully painted or empty: the pixel art look")), (false, "Soft".to_string(), true, Some("Edge pixels are partly see-through, so shapes look smooth"))];
                 if let Some(h) = seg(ui, sk, "convert-edges-px", "Edges", fm.px.edges == "hard", &edges) {
                     fm.edges_picked = true;
                     fm.px.edges = if h { "hard" } else { "smooth" };
                 }
+                limit_row(ui, sk, fm);
+                colours_row(ui, sk, fm);
             } else {
                 let o = controls::slider(ui, sk, "convert-colours", "Colours", fm.sh.trace.colours as f64, &SliderSpec::new(MIN_TRACE_COLOURS as f64, MAX_TRACE_COLOURS as f64).step(1.0), &if fm.colours_note.is_empty() { fm.sh.trace.colours.to_string() } else { format!("{} ({})", fm.sh.trace.colours, fm.colours_note) }, true);
                 if let Some(v) = o.value {
@@ -492,51 +497,78 @@ pub fn lets_go_of_pixels(way: Way, picked: bool, lands: Lands) -> bool {
     way == Way::Shapes && picked && lands == Lands::Replace
 }
 
-/// The pixel size: the usual sizes as chips, and the exact number in a box beside them (typing "1" on the way to "12" is allowed; a number that
-/// is not a whole size clamps to the nearest one when you leave the box). Returns the size when it changed.
-fn size_row(ui: &mut egui::Ui, sk: Skin, fm: &mut Form, sizes: &[(f64, String, bool, Option<&'static str>)]) -> Option<f64> {
-    controls::head(ui, sk, "Pixel size", None);
+/// What the colours slider says beside its name: every colour at the top end, black at one, else the number.
+pub fn colours_words(now: Option<usize>, all: usize) -> String {
+    match now.filter(|k| *k < all) {
+        None => if all == 1 { "1 colour".to_string() } else { format!("All {} colours", group(all)) },
+        Some(1) => "1 colour (black)".to_string(),
+        Some(k) => format!("{k} colours"),
+    }
+}
+
+/// The limits with a button of their own: the sizes of palette old machines and pixel artists use.
+const LIMITS: [usize; 6] = [2, 4, 8, 16, 32, 64];
+
+/// What was typed as a colour limit: a whole number from 1 up, or nothing for no limit. None when it isn't one.
+pub fn typed_limit(text: &str) -> Option<Option<usize>> {
+    let t = text.trim();
+    if t.is_empty() {
+        return Some(None);
+    }
+    t.parse::<usize>().ok().filter(|k| *k >= 1).map(Some)
+}
+
+/// The colour limit: the usual ones as chips, and the exact number in a box beside them. The slider below it sets the same thing.
+fn limit_row(ui: &mut egui::Ui, sk: Skin, fm: &mut Form) {
+    ui.add_space(8.0);
+    controls::head(ui, sk, "Colour limit", None);
     ui.add_space(4.0);
-    let mut out = None;
-    let id = Id::unique("convert-size-number");
-    let focused = ui.memory(|m| m.has_focus(id));
-    let now = fm.px.pixel_size;
-    if !focused && fm.size_text.parse::<f64>().ok() != Some(now) {
-        fm.size_text = format!("{now}");
+    let id = Id::unique("convert-limit-number");
+    let now = fm.px.colours;
+    if !ui.memory(|m| m.has_focus(id)) && typed_limit(&fm.limit_text) != Some(now) {
+        fm.limit_text = now.map(|k| k.to_string()).unwrap_or_default();
     }
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-        for (i, (v, text, open, why)) in sizes.iter().enumerate() {
-            let resp = chip(ui, sk, Id::unique(("convert-size", i)), text, now == *v, *open);
-            let resp = match why {
-                Some(w) => resp.on_hover_text(*w),
-                None => resp,
-            };
-            if resp.clicked() && *open {
-                out = Some(*v);
+        if chip(ui, sk, Id::unique("convert-limit-none"), "No limit", now.is_none(), true).on_hover_text("Keep every colour the shapes have").clicked() {
+            fm.px.colours = None;
+        }
+        for k in LIMITS {
+            if chip(ui, sk, Id::unique(("convert-limit", k)), &k.to_string(), now == Some(k), true).on_hover_text(format!("At most {k} colours")).clicked() {
+                fm.px.colours = Some(k);
             }
         }
-        let mut text = fm.size_text.clone();
-        let r = controls::text_box(ui, sk, id, &mut text, 64.0, false, false, true).on_hover_text("The exact pixel size, in page pixels");
+        let mut text = fm.limit_text.clone();
+        let r = controls::text_box(ui, sk, id, &mut text, 64.0, false, false, true).on_hover_text("The most colours the pixels may have. Empty is no limit.");
         if r.changed() {
-            if let Some(n) = text.trim().parse::<f64>().ok().filter(|n| n.is_finite()) {
-                let n = fl_pixel::convert::size::clamp_pixel_size(Some(n), now);
-                if n != now {
-                    out = Some(n);
-                }
+            if let Some(k) = typed_limit(&text) {
+                fm.px.colours = k;
             }
         }
-        fm.size_text = text;
+        fm.limit_text = text;
     });
-    ui.add_space(8.0);
-    out
 }
 
-fn set_size(fm: &mut Form, n: f64, choices: &fl_doc::choices::Choices) {
-    fm.px.pixel_size = n;
-    if !fm.edges_picked {
-        fm.px.edges = fl_pixel::convert::size::edges_for_pixels(&fm.doc, n, choices.current_choice("convert.edges.pixels").as_deref().unwrap_or("follow"));
+/// The colours slider (bit crushing): from every colour the pixels have, which changes nothing, down to one colour. Returns nothing; it sets the form.
+fn colours_row(ui: &mut egui::Ui, sk: Skin, fm: &mut Form) {
+    ui.add_space(8.0);
+    let all = fm.colours_all;
+    if all < 2 {
+        let words = if all == 0 { "Working out the colours..." } else { "Colours (bit crushing): there is only one colour to start with." };
+        controls::tip(ui, sk, words);
+        return;
     }
+    let now = fm.px.colours.map_or(all, |k| k.min(all)).max(1);
+    let mut spec = SliderSpec::new(1.0, all as f64).step(1.0);
+    if all > 48 {
+        spec = spec.curved(all as f64);
+    }
+    let o = controls::slider(ui, sk, "convert-colours-px", "Colours (bit crushing)", now as f64, &spec, &colours_words(fm.px.colours, all), true);
+    if let Some(v) = o.value {
+        let k = (v.round() as usize).clamp(1, all);
+        fm.px.colours = if k >= all { None } else { Some(k) };
+    }
+    ui.add_space(8.0);
 }
 
 /// `convert.toPixels` and `convert.toShapes`: each opens the window on its way, or says why it cannot.
@@ -551,6 +583,13 @@ pub fn register(table: &mut CommandTable, c: &Rc<Convert>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_typed_colour_limit_is_a_whole_number_or_none() {
+        assert_eq!(typed_limit(" 12 "), Some(Some(12)));
+        assert_eq!(typed_limit(""), Some(None), "nothing typed is no limit");
+        assert_eq!((typed_limit("0"), typed_limit("lots")), (None, None));
+    }
 
     #[test]
     fn the_pixel_selection_is_let_go_of_only_when_picked_pixels_were_turned_in_their_place() {

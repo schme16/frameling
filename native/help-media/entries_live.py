@@ -78,10 +78,10 @@ FULL = "below-menu"
 ENTRIES += [
     C("workspace-switcher", [("run", "view.workspaceSwitcher.tabs", 0.8), ("wait", 0.3), ("workspace", "animate", 1.2), ("workspace", "pixel", 1.2), ("workspace", "draw", 1.2), ("workspace", "animate", 0.8)], doc="bouncing-ball", ws="draw", crop="full"),
     C("panels-back", [("run", "view.panel.layers", 0.6), ("run", "view.hidePanels", 1.2), ("run", "view.panelsReset", 1.5)], doc="bouncing-ball", ws="animate", crop=FULL),
-    C("panel-groups", [("run", "view.panel.layers", 0.8), ("adrag", (1238, 130), (1040, 700)), ("wait", 0.8), ("adrag", (1238, 190), (1040, 100)), ("wait", 0.9)], doc="bouncing-ball", ws="animate", crop=[880, 46, 400, 745]),
+    C("panel-groups", [("run", "view.panel.layers", 0.8), ("adrag", (1238, 164), (1040, 734)), ("wait", 0.8), ("adrag", (1238, 224), (1040, 134)), ("wait", 0.9)], doc="bouncing-ball", ws="animate", crop=[880, 46, 400, 745]),
     C("floating-windows", [("run", "view.panel.layers", 0.8), ("abs", (1040, 420)), ("wait", 0.4), ("key", "ctrl+shift+backslash"), ("wait", 1.0), ("adrag", (700, 130), (400, 260)), ("wait", 0.9)], doc="bouncing-ball", ws="animate", crop=FULL),
-    C("lock-layout", [("run", "view.lockTools", 1.0), ("adrag", (66, 59), (500, 300)), ("run", "view.lockPanels", 1.0), ("wait", 0.8)], doc="bouncing-ball", ws="animate", crop=FULL),
-    C("tool-move", [("move_abs", (66, 60), 0.6), ("adrag", (66, 60), (1100, 300)), ("wait", 0.8)], doc="bouncing-ball", ws="animate", crop=FULL),
+    C("lock-layout", [("run", "view.lockTools", 1.0), ("adrag", (77, 94), (500, 300)), ("run", "view.lockPanels", 1.0), ("wait", 0.8)], doc="bouncing-ball", ws="animate", crop=FULL),
+    C("tool-move", [("move_abs", (77, 94), 0.6), ("press_abs", (77, 94)), ("move_abs", (80, 96), 0.1), ("move_abs", (88, 100), 0.1), ("move_abs", (140, 130), 0.1), ("move_abs", (260, 190), 0.1), ("move_abs", (400, 250), 0.1), ("move_abs", (520, 285), 0.1), ("move_abs", (600, 300), 0.8), ("release",), ("wait", 1.4)], doc="bouncing-ball", ws="animate", crop=FULL),
     C("canvas-navigation", [("scroll", (0.5, 0.5), 3), ("wait", 0.5), ("scroll", (0.3, 0.4), 3), ("wait", 0.5), ("scroll", (0.5, 0.5), -6), ("wait", 0.4), ("run", "view.turnRight", 0.8), ("run", "view.resetTurn", 0.8)], doc="bouncing-ball", ws="animate", crop="stage"),
     C("tool-eyedropper", [("run", "tools.eyedropper", 0.7), ("click", (0.5, 0.2)), ("wait", 0.8), ("click", (0.5, 0.85)), ("wait", 0.8)], doc="bouncing-ball", ws="animate", crop=FULL),
 ]
@@ -105,8 +105,8 @@ ENTRIES += [
     C("change-the-menus", [("prefs", "menus", 1.0), ("abs", (960, 382)), ("wait", 0.5), ("abs", (960, 418)), ("wait", 0.5), ("abs", (1024, 640)), ("wait", 1.2)], doc="bouncing-ball", ws="animate", crop="full"),
     C("pen-tablet", [("prefs", "pen", 1.0), ("adrag", (440, 440), (600, 380)), ("adrag", (600, 380), (700, 470)), ("adrag", (700, 470), (860, 370)), ("adrag", (860, 370), (940, 450)), ("wait", 1.0)], doc="bouncing-ball", ws="animate", crop="full"),
     C("hold-to-tidy", [("run", "draw.holdToTidy", 0.6), ("run", "tools.brush", 0.5), ("hdrag", [(0.35, 0.5), (0.37, 0.36), (0.5, 0.29), (0.63, 0.37), (0.65, 0.53), (0.52, 0.64), (0.38, 0.55), (0.35, 0.5)], 1.6), ("wait", 1.2)], doc=BV, ws="animate", crop="stage"),
-    C("draw-anywhere", [("abs", (42, 85)), ("wait", 0.5), ("run", "tools.brush", 0.4), ("drag", wave(0.2, 0.8, 0.5, 0.2, n=20)), ("wait", 0.6), ("abs", (97, 85)), ("wait", 0.5), ("drag", wave(0.2, 0.8, 0.7, 0.1, n=20)), ("wait", 0.8)], doc="hero-sprites", ws="animate", crop="full"),
-    C("tool-pullouts", [("hold", (48, 340), 1.4), ("wait", 0.5), ("hold", (91, 340), 1.4), ("wait", 0.5), ("hold", (48, 150), 1.4)], doc="bouncing-ball", ws="animate", crop=[0, 46, 440, 560]),
+    C("draw-anywhere", [("run", "view.panel.layers", 0.6), ("run", "tools.brush", 0.4), ("drag", wave(0.2, 0.8, 0.3, 0.1, n=20)), ("wait", 0.6), ("run", "layers.addHalf", 0.8), ("drag", wave(0.2, 0.8, 0.6, 0.1, n=20)), ("wait", 0.6), ("key", "ctrl+alt+x"), ("wait", 0.8), ("key", "ctrl+alt+x"), ("wait", 0.8)], doc="hero-sprites", ws="animate", crop="full"),
+    C("tool-pullouts", [("hold", (64, 301), 1.4), ("wait", 0.6), ("key", "Escape"), ("wait", 0.4), ("hold", (98, 301), 1.4), ("wait", 0.8)], doc="bouncing-ball", ws="animate", crop=[0, 46, 440, 560]),
     C("artboards", [("run", "view.panel.artboards", 0.8), ("run", "artboards.new", 1.0), ("run", "artboards.new", 1.0)], doc=BV, ws="animate", crop="full"),
     C("variations", [("run", "view.panel.artboards", 0.8), ("run", "artboards.makeVariation", 1.5), ("wait", 0.5)], doc="bouncing-ball", ws="animate", crop="full"),
 ]
@@ -134,5 +134,5 @@ ENTRIES += [
 
 ENTRIES += [
     P("sounds", doc="bouncing-ball", ws="animate", args=["--prefs", "general:sounds"]),
-    C("lip-sync", [("run", "view.panel.lipsync", 1.0), ("abs", (1139, 107)), ("wait", 2.0)], doc="lip-sync", ws="animate", env=VOICE, crop="full"),
+    C("lip-sync", [("run", "view.panel.lipsync", 1.0), ("abs", (1139, 141)), ("wait", 2.0)], doc="lip-sync", ws="animate", env=VOICE, crop="full"),
 ]

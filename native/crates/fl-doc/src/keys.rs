@@ -275,6 +275,11 @@ pub fn combo_from_event(e: &KeyEvent, mac: bool) -> Option<Combo> {
         }
     }
     let mut combo = Combo { mod_key: if mac { e.meta } else { e.ctrl }, alt: e.alt, shift: e.shift, key: norm_key(&key) };
+    // On a Mac the system keeps Cmd+Tab, so Mod+Tab is held with Control there, as a Mac's browsers do.
+    if mac && e.ctrl && !e.meta && mac_control_key(&combo.key) {
+        combo.mod_key = true;
+        return Some(combo);
+    }
     // On a Mac, Ctrl is its own key and isn't "Mod". On the others Cmd/Win is left alone, so it never matches.
     if if mac { e.ctrl } else { e.meta } {
         return None;
@@ -324,6 +329,11 @@ fn pc_name(k: &str) -> Option<&'static str> {
     })
 }
 
+/// Keys the Mac keeps for itself with Cmd (Cmd+Tab switches apps), so Mod means Control with them there.
+pub fn mac_control_key(key: &str) -> bool {
+    key == "Tab"
+}
+
 /// The pieces of a shortcut for showing: `["Ctrl", "Shift", "Z"]`, or `["⌘", "⇧", "Z"]` on a Mac.
 pub fn combo_parts(shortcut: &str, mac: bool) -> Vec<String> {
     let Some(mut c) = parse_combo(shortcut) else { return vec![shortcut.to_string()] };
@@ -351,7 +361,7 @@ pub fn combo_parts(shortcut: &str, mac: bool) -> Vec<String> {
             out.push("⇧".to_string());
         }
         if c.mod_key {
-            out.push("⌘".to_string());
+            out.push(if mac_control_key(&c.key) { "⌃" } else { "⌘" }.to_string());
         }
     } else {
         if c.mod_key {

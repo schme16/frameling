@@ -283,6 +283,20 @@ pub fn clean_gradients(s: &mut Obj) {
     }
 }
 
+/// A stroke, fill or path's `axes` (the turn and slant its box lies along, `{rotation, skew}` in degrees) read as it can be: two finite
+/// numbers with the skew short of a right angle, and nothing else kept. Absent, upright or unreadable axes are no field at all, so such a
+/// file reads as it always did.
+pub fn clean_axes(s: &mut Obj) {
+    let Some(raw) = s.shift_remove("axes") else { return };
+    let o = obj(Some(&raw));
+    let (r, k) = (o.and_then(|o| fin(o.get("rotation"))), o.and_then(|o| fin(o.get("skew"))));
+    let (r, k) = (r.unwrap_or(0.0), k.unwrap_or(0.0));
+    if o.is_none() || k.abs() >= 89.0 || (r.abs() < 1e-6 && k.abs() < 1e-6) {
+        return;
+    }
+    s.insert("axes".into(), Value::Object(make(vec![("rotation", n(r)), ("skew", n(k))])));
+}
+
 pub fn clean_origin(s: &mut Obj) {
     if !s.contains_key("origin") {
         return;
@@ -521,6 +535,9 @@ pub fn read_tip(raw: Option<&Value>) -> Option<Value> {
     if kind == "nib" {
         put(&mut tip, "roundness", tnum(r.get("roundness"), 0.05, 1.0));
         put(&mut tip, "nibAngle", tnum(r.get("nibAngle"), -90.0, 90.0).map(round));
+        if is_true(r.get("flat")) {
+            tip.insert("flat".into(), Value::Bool(true));
+        }
         if let Some(s) = string(r.get("angle")).filter(|s| STAMP_ANGLES.contains(s)) {
             tip.insert("angle".into(), Value::String(s.to_string()));
         }
@@ -716,6 +733,43 @@ fn read_animator(a: &Value) -> Option<Value> {
     Some(Value::Object(out))
 }
 
+/// The stretches of a text with a look of their own (`parts`): in order, never overlapping, each with at least one thing of its own.
+/// None when there are none.
+pub fn read_text_parts(v: Option<&Value>) -> Option<Value> {
+    const MOST: usize = 5000;
+    let mut out: Vec<Value> = Vec::new();
+    let mut after = 0.0;
+    for p in arr(v)?.iter().filter_map(|p| obj(Some(p))).take(MOST) {
+        let at = |k: &str| fin(p.get(k)).filter(|x| *x >= 0.0 && x.fract() == 0.0);
+        let (Some(from), Some(to)) = (at("from"), at("to")) else { continue };
+        if from >= to || from < after {
+            continue;
+        }
+        let mut o = make(vec![("from", n(from)), ("to", n(to))]);
+        if let Some(f) = string(p.get("font")).filter(|f| !trim(f).is_empty()) {
+            o.insert("font".into(), Value::String(slice(f, 120)));
+        }
+        for (k, lo, hi) in [("size", 0.5, 5000.0), ("weight", 100.0, 900.0), ("scale", 1.0, 64.0), ("stretch", 50.0, 200.0)] {
+            if let Some(x) = fin(p.get(k)) {
+                o.insert(k.into(), n(x.clamp(lo, hi)));
+            }
+        }
+        for k in ["italic", "bold"] {
+            if let Some(b) = p.get(k).and_then(Value::as_bool) {
+                o.insert(k.into(), Value::Bool(b));
+            }
+        }
+        if let Some(c) = string(p.get("color")).filter(|c| is_hex_colour(c)) {
+            o.insert("color".into(), Value::String(c.to_string()));
+        }
+        if o.len() > 2 {
+            after = to;
+            out.push(Value::Object(o));
+        }
+    }
+    (!out.is_empty()).then_some(Value::Array(out))
+}
+
 pub fn read_text_shape(s: &Obj) -> Option<Obj> {
     let id = string(s.get("id"))?;
     let text = string(s.get("text"))?;
@@ -740,17 +794,31 @@ pub fn read_text_shape(s: &Obj) -> Option<Obj> {
     if is_true(s.get("italic")) {
         out.insert("italic".into(), Value::Bool(true));
     }
+    // How wide a face of the family (optional: missing is normal, 100).
+    let stretch = clampv(s.get("stretch"), 100.0, 50.0, 200.0);
+    if stretch != 100.0 {
+        out.insert("stretch".into(), n(stretch));
+    }
     out.insert("color".into(), Value::String(colour(s.get("color"), "#000000")));
     out.insert("align".into(), match string(s.get("align")) { Some(a @ ("center" | "right")) => a.into(), _ => "left".into() });
     out.insert("lineHeight".into(), n(clampv(s.get("lineHeight"), 1.2, 0.3, 10.0)));
     out.insert("letterSpacing".into(), n(clampv(s.get("letterSpacing"), 0.0, -500.0, 5000.0)));
     out.insert("opacity".into(), n(clampv(s.get("opacity"), 1.0, 0.0, 1.0)));
+    // An outline round the letters (optional: none when it is missing or 0 wide).
+    let ow = clampv(s.get("outlineWidth"), 0.0, 0.0, 500.0);
+    if ow > 0.0 {
+        out.insert("outlineWidth".into(), n(ow));
+        out.insert("outlineColor".into(), Value::String(colour(s.get("outlineColor"), "#000000")));
+    }
     out.insert("transform".into(), read_transform(s.get("transform")));
     if !animators.is_empty() {
         out.insert("animators".into(), Value::Array(animators));
     }
     if let Some(o) = on_path {
         out.insert("onPath".into(), o);
+    }
+    if let Some(p) = read_text_parts(s.get("parts")) {
+        out.insert("parts".into(), p);
     }
     Some(out)
 }
@@ -824,6 +892,9 @@ pub fn read_particles_shape(s: &Obj) -> Option<Obj> {
     out.insert("emitFor".into(), c("emitFor", 0.0, 0.0, 100000.0));
     if is_true(s.get("prewarm")) {
         out.insert("prewarm".into(), Value::Bool(true));
+    }
+    if is_true(s.get("stretchFlight")) {
+        out.insert("stretchFlight".into(), Value::Bool(true));
     }
     out.insert("life".into(), c("life", d.life, 0.02, 600.0));
     out.insert("variance".into(), c("variance", d.variance, 0.0, 1.0));
@@ -1017,7 +1088,24 @@ pub fn read_layer_look(l: &Obj, out: &mut Obj) {
     }
 }
 
-const MAX_FOLDER_DEPTH: usize = 8;
+/// How deep folders may go: far past what anyone makes by hand, so it only stops a damaged file from nesting for ever.
+pub const MAX_FOLDER_DEPTH: usize = 100;
+
+/// The folders artboards are in, checked the way layer folders are, with only what an artboard folder has: a name and where it sits.
+pub fn read_board_folders(raw: Option<&Value>, boards: &mut [Obj]) -> Option<Value> {
+    let Some(Value::Object(all)) = read_folders(raw, boards) else { return None };
+    Some(Value::Object(
+        all.into_iter()
+            .map(|(id, f)| {
+                let mut o = make(vec![("id", Value::String(id.clone())), ("name", Value::String(slice(string(f.get("name")).unwrap_or("Folder"), 120)))]);
+                if let Some(p) = string(f.get("parent")) {
+                    o.insert("parent".into(), p.into());
+                }
+                (id, Value::Object(o))
+            })
+            .collect(),
+    ))
+}
 
 /// The folders, checked. Layers naming a folder that isn't there leave it.
 pub fn read_folders(raw: Option<&Value>, layers: &mut [Obj]) -> Option<Value> {
@@ -1076,7 +1164,7 @@ pub fn read_folders(raw: Option<&Value>, layers: &mut [Obj]) -> Option<Value> {
     // Folders nobody uses are dropped (a folder holding only folders is used).
     let mut used: HashSet<String> = HashSet::new();
     for l in layers.iter() {
-        // folderChain: ancestors of the layer's folder, stopping at a missing folder or a loop, at most 8 deep
+        // folderChain: ancestors of the layer's folder, stopping at a missing folder or a loop
         let mut seen: HashSet<String> = HashSet::new();
         let mut cur = string(l.get("folder")).filter(|s| !s.is_empty()).and_then(|f| find(&folders, f));
         let mut count = 0;
@@ -1104,5 +1192,95 @@ pub fn read_folders(raw: Option<&Value>, layers: &mut [Obj]) -> Option<Value> {
         None
     } else {
         Some(Value::Object(folders.into_iter().map(|(k, v)| (k, Value::Object(v))).collect()))
+    }
+}
+
+#[cfg(test)]
+mod flat_nib_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_flat_nib_survives_opening_and_an_oval_one_stays_without_the_word() {
+        let flat = read_tip(Some(&json!({"kind": "nib", "flat": true, "roundness": 1, "nibAngle": 0, "angle": "upright"}))).unwrap();
+        assert_eq!(flat["flat"], json!(true));
+        let oval = read_tip(Some(&json!({"kind": "nib", "roundness": 0.5}))).unwrap();
+        assert!(oval.get("flat").is_none());
+        let wrong = read_tip(Some(&json!({"kind": "nib", "flat": "yes"}))).unwrap();
+        assert!(wrong.get("flat").is_none(), "only a true counts");
+    }
+}
+
+#[cfg(test)]
+mod text_outline_tests {
+    use super::*;
+
+    fn read(v: serde_json::Value) -> Obj {
+        read_text_shape(v.as_object().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_text_outline_is_kept_cleaned_or_left_off() {
+        let base = || serde_json::json!({"id": "t", "type": "text", "text": "Hi"});
+        let mut v = base();
+        v["outlineWidth"] = serde_json::json!(4);
+        v["outlineColor"] = serde_json::json!("#123456");
+        let o = read(v);
+        assert_eq!((o["outlineWidth"].as_f64(), o["outlineColor"].as_str()), (Some(4.0), Some("#123456")));
+        let o = read(base());
+        assert!(o.get("outlineWidth").is_none() && o.get("outlineColor").is_none(), "older text has none");
+        let mut v = base();
+        v["outlineWidth"] = serde_json::json!(99999);
+        v["outlineColor"] = serde_json::json!("not a colour");
+        let o = read(v);
+        assert_eq!((o["outlineWidth"].as_f64(), o["outlineColor"].as_str()), (Some(500.0), Some("#000000")));
+        let mut v = base();
+        v["outlineWidth"] = serde_json::json!(-3);
+        assert!(read(v).get("outlineWidth").is_none());
+    }
+}
+
+#[cfg(test)]
+mod parts_and_folder_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn text_parts_are_checked_one_by_one() {
+        let read = |v: Value| read_text_parts(Some(&v));
+        let good = json!([{"from": 0, "to": 5, "font": "Lora", "size": 40}, {"from": 5, "to": 8, "weight": 700, "italic": true}]);
+        assert_eq!(read(good.clone()), Some(good));
+        let mixed = json!([
+            {"from": 3, "to": 3, "size": 20}, {"from": -1, "to": 2, "size": 20}, {"from": 0.5, "to": 2, "size": 20}, "no", {"from": 0, "to": 2},
+            {"from": 0, "to": 4, "size": 999999, "font": "  "}, {"from": 2, "to": 6, "size": 20}, {"from": 4, "to": 6, "scale": 0, "bold": true},
+        ]);
+        assert_eq!(read(mixed), Some(json!([{"from": 0, "to": 4, "size": 5000}, {"from": 4, "to": 6, "scale": 1, "bold": true}])), "empty, broken and overlapping ones go, and sizes are clamped");
+        assert_eq!(read(json!([{"from": 0, "to": 2}])), None);
+        assert_eq!(read_text_parts(None), None);
+        // A colour of its own is kept; one that isn't a colour is left out.
+        let coloured = json!([{"from": 0, "to": 3, "color": "#ff0000"}, {"from": 3, "to": 5, "color": "red"}]);
+        assert_eq!(read(coloured), Some(json!([{"from": 0, "to": 3, "color": "#ff0000"}])));
+    }
+
+    #[test]
+    fn artboard_folders_keep_a_name_and_a_place_and_the_unused_go() {
+        let board = |id: &str, f: &str| make(vec![("id", id.into()), ("folder", f.into())]);
+        let mut boards = vec![board("a", "in"), board("b", "gone")];
+        let raw = json!({"out": {"name": "Hero", "opacity": 0.5}, "in": {"name": "Walk", "parent": "out"}, "empty": {"name": "Empty"}});
+        let got = read_board_folders(Some(&raw), &mut boards);
+        assert_eq!(got, Some(json!({"out": {"id": "out", "name": "Hero"}, "in": {"id": "in", "name": "Walk", "parent": "out"}})));
+        assert!(boards[0].contains_key("folder") && !boards[1].contains_key("folder"), "a folder that isn't there is left");
+    }
+
+    #[test]
+    fn folders_nest_far_past_eight_levels() {
+        let mut raw = serde_json::Map::new();
+        for i in 0..30 {
+            raw.insert(format!("f{i}"), if i == 0 { json!({"name": "F"}) } else { json!({"name": "F", "parent": format!("f{}", i - 1)}) });
+        }
+        let mut layers = vec![make(vec![("id", "l".into()), ("folder", "f29".into())])];
+        let got = read_folders(Some(&Value::Object(raw)), &mut layers).unwrap();
+        assert_eq!(got.as_object().unwrap().len(), 30);
+        assert_eq!(got["f29"]["parent"], json!("f28"));
     }
 }

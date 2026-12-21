@@ -3,7 +3,7 @@
   "id": "undo",
   "title": "Undo and redo",
   "summary": "Every change can be taken back with Undo, and put back with Redo.",
-  "body": "Made a mistake? Press **Ctrl+Z** (**Cmd+Z** on a Mac) to undo it. Press it again to keep going back.\n\nPlacing points with the Pen, a Polygon or a Lasso? **Ctrl+Z** takes back the last point first, and only reaches your drawing once the shape is gone.\n\nChanged your mind? **Ctrl+Shift+Z** (or **Ctrl+Y**) puts the change back.\n\nWhatever you had selected stays selected after Undo or Redo, as long as it is still there.\n\nWant to see your steps, or go back a long way in one click? Open the [History panel](help:history).\n\nFrameling remembers your last 300 changes. Dragging something counts as one change, however long you drag for.\n\n**Want more, or fewer?** **Preferences, General, Undo steps** sets how many to keep, from 20 to 2000. Pixel art makes heavy steps (a step can hold a whole layer), so a very long history stops growing once it is holding a lot, always keeping the newest ones.",
+  "body": "Made a mistake? Press **Ctrl+Z** (**Cmd+Z** on a Mac) to undo it. Press it again to keep going back.\n\nStill holding the button down? **Ctrl+Z** or **Esc** calls off the stroke or drag you're in the middle of, as if it never started. Let go, and nothing lands.\n\nPlacing points with the Pen, a Polygon or a Lasso? **Ctrl+Z** takes back the last point first, and only reaches your drawing once the shape is gone.\n\nChanged your mind? **Ctrl+Shift+Z** (or **Ctrl+Y**) puts the change back.\n\nWhatever you had selected stays selected after Undo or Redo, as long as it is still there.\n\nWant to see your steps, or go back a long way in one click? Open the [History panel](help:history).\n\nFrameling remembers your last 300 changes. Dragging something counts as one change, however long you drag for.\n\n**Want more, or fewer?** **Preferences, General, Undo steps** sets how many to keep, from 20 to 2000. Pixel art makes heavy steps (a step can hold a whole layer), so a very long history stops growing once it is holding a lot, always keeping the newest ones.",
   "section": "Basics",
   "keywords": [
    "mistake",
@@ -306,7 +306,7 @@
  {
   "id": "convert-to-pixels",
   "title": "Turn shapes into pixels",
-  "summary": "Turn a drawing of shapes into pixels you can paint on, at the pixel size you choose. You see it first, and one undo takes it back.",
+  "summary": "Turn a drawing of shapes into pixels you can paint on. You see it first, and one undo takes it back.",
   "section": "Drawing",
   "keywords": [
    "rasterize",
@@ -1032,12 +1032,15 @@
  },
  {
   "id": "drawing-mode",
-  "title": "Pixels or Vectors",
-  "summary": "The switch at the top of the tool strip says what your next stroke is, pixels or vectors, and flips when you pick a tool that needs the other kind.",
+  "title": "Tools follow the layer",
+  "summary": "The same Brush paints pixels on a pixel layer and makes shapes on a vector layer. Change layer and your tools change with it.",
   "section": "Basics",
   "keywords": [
    "layer kind",
    "drawing mode",
+   "pixels or vectors",
+   "switch",
+   "toggle",
    "pixel layer",
    "vector layer",
    "tools missing",
@@ -1343,10 +1346,16 @@
  },
  {
   "id": "fill-and-stroke",
-  "title": "Fill and stroke colours",
-  "summary": "Two colour boxes: the fill for insides and the paint bucket, the stroke for lines and outlines.",
+  "title": "Colours A and B",
+  "summary": "Two colour boxes you swap between: A to paint with and fill shapes, B for outlines. X swaps them.",
   "section": "Drawing",
   "keywords": [
+   "colour a",
+   "colour b",
+   "main colour",
+   "second colour",
+   "foreground",
+   "background",
    "fill",
    "stroke",
    "outline",
@@ -1763,7 +1772,11 @@
    "color",
    "flood",
    "fill in",
-   "bucket"
+   "bucket",
+   "fill all of a colour",
+   "every pixel of a colour",
+   "only touching",
+   "contiguous"
   ],
   "media": "fill-bucket.mp4"
  },
@@ -1782,7 +1795,11 @@
    "flats",
    "tolerance",
    "colour match",
-   "anti-aliased"
+   "anti-aliased",
+   "fill all of a colour",
+   "every pixel of a colour",
+   "only touching",
+   "contiguous"
   ],
   "media": "fill-pixel.png"
  },
@@ -1818,6 +1835,51 @@
   "order": 1
  },
  {
+  "id": "tool-wheel",
+  "title": "Tool wheel",
+  "summary": "Hold the backtick key, or a pen button, and a ring of tools and quick actions opens round your pointer. Flick toward one and let go.",
+  "section": "Drawing",
+  "keywords": [
+   "ring",
+   "radial",
+   "pie menu",
+   "quick menu",
+   "flick",
+   "switch tools",
+   "pen button",
+   "barrel button",
+   "backtick",
+   "swap colours",
+   "bigger",
+   "smaller"
+  ],
+  "media": "tool-wheel.mp4",
+  "order": 1.5
+ },
+ {
+  "id": "colour-wheel",
+  "title": "Colour wheel",
+  "summary": "Hold Shift and the backtick key, or a pen button, and a ring of your colours opens round your pointer. Flick toward one and let go.",
+  "section": "Drawing",
+  "keywords": [
+   "ring",
+   "radial",
+   "pie menu",
+   "quick menu",
+   "flick",
+   "swatches",
+   "recent colours",
+   "palette",
+   "pick a colour",
+   "colour A",
+   "pen button",
+   "barrel button",
+   "backtick"
+  ],
+  "media": "colour-wheel.png",
+  "order": 1.6
+ },
+ {
   "id": "tool-pencil",
   "title": "Pencil",
   "summary": "A thin, even line for sketching. On a pixel layer it is the pixel pencil: one clean pixel at a time.",
@@ -1828,7 +1890,12 @@
    "line",
    "draw",
    "pixel pencil",
-   "pixel perfect"
+   "pixel perfect",
+   "tip",
+   "square",
+   "round",
+   "chisel",
+   "nib"
   ],
   "media": "tool-pencil.mp4",
   "order": 2
@@ -1908,6 +1975,48 @@
    "arrow tool"
   ],
   "media": "select.png"
+ },
+ {
+  "id": "select-handles",
+  "title": "Select with the Transform handles",
+  "summary": "Pick something, then move, stretch, squash, slant and turn it with the Transform handles, without switching tools. Switch it off in the Select options.",
+  "section": "Drawing",
+  "keywords": [
+   "select handles",
+   "transform handles",
+   "select and transform",
+   "resize",
+   "rotate",
+   "turn",
+   "skew",
+   "slant",
+   "squash",
+   "stretch",
+   "pivot",
+   "apply",
+   "put back",
+   "bounding box"
+  ],
+  "media": "select-handles.mp4"
+ },
+ {
+  "id": "select-auto-layer",
+  "title": "Picking from any layer",
+  "summary": "Click something with Select and it's picked on whatever layer it's on, and the layer list follows. Hidden layers are skipped. Switch it off in the Select options.",
+  "section": "Drawing",
+  "keywords": [
+   "pick any layer",
+   "auto select",
+   "auto layer",
+   "select from any layer",
+   "which layer",
+   "active layer",
+   "locked layer",
+   "hidden layer",
+   "topmost",
+   "click to select layer"
+  ],
+  "media": "select-auto-layer.mp4"
  },
  {
   "id": "tool-eyedropper",
@@ -2381,7 +2490,7 @@
  {
   "id": "tool-spray",
   "title": "Spray",
-  "summary": "A sprinkle of Paint pixels round the pointer, for grit, stars, snow and soft edges.",
+  "summary": "A sprinkle of colour A pixels round the pointer, for grit, stars, snow and soft edges.",
   "section": "Pixel art",
   "keywords": [
    "airbrush",
@@ -2413,7 +2522,7 @@
  {
   "id": "pixel-gradient",
   "title": "Gradients on pixel layers",
-  "summary": "Drag across a pixel layer and the colours blend from Paint to Back in dithered steps through your palette.",
+  "summary": "Drag across a pixel layer and the colours blend from A to B in dithered steps through your palette.",
   "section": "Pixel art",
   "keywords": [
    "gradient",
@@ -2448,7 +2557,7 @@
  {
   "id": "pixel-outline",
   "title": "Outlines",
-  "summary": "Draw a one pixel outline round everything on the frame, in the stroke colour.",
+  "summary": "Draw a one pixel outline round everything on the frame, in colour A.",
   "section": "Pixel art",
   "keywords": [
    "outline",
@@ -2624,10 +2733,12 @@
  },
  {
   "id": "pixel-wells",
-  "title": "Paint and Back colours",
-  "summary": "In the Pixel workspace two big squares at the top of the Palette hold the colour you paint with and a second colour behind it.",
+  "title": "Colours A and B in pixel art",
+  "summary": "In the Pixel workspace two big squares at the top of the Palette hold colour A, which you paint with, and colour B behind it.",
   "section": "Pixel art",
   "keywords": [
+   "colour a",
+   "colour b",
    "paint",
    "back",
    "foreground",
@@ -2637,7 +2748,13 @@
    "right click",
    "alt",
    "wells",
-   "colour"
+   "colour",
+   "secondary colour",
+   "secondary color",
+   "second colour",
+   "primary colour",
+   "right-click",
+   "right mouse"
   ],
   "media": "pixel-wells.png",
   "order": 5
@@ -2961,8 +3078,8 @@
  },
  {
   "id": "pixel-brush-dynamics",
-  "title": "Pixel brush: pen, speed, fade and colour",
-  "summary": "Let the pen, the speed of your hand or a fade-out change the size, flow, angle or scatter of every dab, and let the colour wander or smear along the stroke. Works with a mouse too.",
+  "title": "Pixel brush: pen, speed and fade",
+  "summary": "Let the pen, the speed of your hand or a fade-out change the size, flow, opacity, angle or scatter of every dab, and thin the ends of a line to a point. Works with a mouse too.",
   "section": "Pixel art",
   "keywords": [
    "tilt",
@@ -3353,7 +3470,7 @@
  {
   "id": "clipboard-system",
   "title": "Copy and paste with other apps",
-  "summary": "Paste a screenshot or a picture from a browser, send a drawing out to a chat, and move art between vector and pixel layers.",
+  "summary": "Send a drawing out to a chat or another app, and bring a screenshot or a picture from a browser in to draw over.",
   "section": "Drawing",
   "keywords": [
    "clipboard",
@@ -3592,6 +3709,23 @@
   "order": 2
  },
  {
+  "id": "timeline-pick-drawings",
+  "title": "Pick several drawings",
+  "summary": "Shift+click drawings on the timeline to add or take away a frame from each of them at once.",
+  "section": "Animating",
+  "keywords": [
+   "pick several",
+   "select frames",
+   "multiple frames",
+   "shift click",
+   "add frame to all",
+   "insert frame",
+   "hold longer"
+  ],
+  "media": "timeline-pick-drawings.png",
+  "order": 2
+ },
+ {
   "id": "timeline-shared",
   "title": "A drawing shown in more than one place",
   "summary": "A pale edge and a link on a block mean the drawing is shown in other places too. Change it and they all change, unless you make this one its own.",
@@ -3797,6 +3931,27 @@
   "order": 5
  },
  {
+  "id": "layer-swipe",
+  "title": "Hide, lock or onion skin many layers at once (swipe)",
+  "summary": "Press a layer's eye, padlock or onion skin button and drag up or down: every layer you pass gets the same change.",
+  "section": "Animating",
+  "keywords": [
+   "swipe",
+   "drag",
+   "hide layers",
+   "show layers",
+   "lock layers",
+   "unlock layers",
+   "onion skin",
+   "many layers",
+   "all layers",
+   "eye",
+   "padlock"
+  ],
+  "media": "layer-swipe.mp4",
+  "order": 6
+ },
+ {
   "id": "timeline-playing",
   "title": "Playing your animation",
   "summary": "Press Enter to watch it. It plays at your fps, and loops until you stop it.",
@@ -3916,8 +4071,8 @@
  },
  {
   "id": "draw-anywhere",
-  "title": "Draw pixels or vectors anywhere",
-  "summary": "Press Pixels or Vectors, then draw. If the layer you are on is the other kind, the stroke lands on a layer of the right kind next to it, and the two show as one row.",
+  "title": "Pixels and vectors in one drawing",
+  "summary": "Give a layer its other half and you have smooth lines and pixels side by side, shown as one row, with the same frames.",
   "section": "Drawing",
   "keywords": [
    "pixels on a vector layer",
@@ -4275,6 +4430,68 @@
   "media": "artboards.mp4"
  },
  {
+  "id": "artboards-across",
+  "title": "Draw across artboards",
+  "summary": "Drag a stroke, shape or gradient from one artboard onto the next and it carries on, each board getting its own piece on its own layer. Selections stay on the board they began on.",
+  "section": "Pixel art",
+  "keywords": [
+   "across boards",
+   "over artboards",
+   "sprite sheet",
+   "stroke crosses boards",
+   "line over several artboards",
+   "eraser across boards",
+   "spray across boards",
+   "gradient across boards",
+   "rectangle across boards",
+   "selection one board",
+   "held frame",
+   "frames on boards"
+  ],
+  "media": "artboards-across.png"
+ },
+ {
+  "id": "layer-to-artboard",
+  "title": "Copy or move a layer to another artboard",
+  "summary": "Send a layer to another artboard in one step, from its menu or by dragging it onto the Artboards panel.",
+  "section": "Pixel art",
+  "keywords": [
+   "artboard",
+   "another artboard",
+   "copy layer",
+   "move layer",
+   "send layer",
+   "drag layer",
+   "transfer",
+   "between artboards",
+   "shot",
+   "sprite",
+   "Alt"
+  ],
+  "media": "layer-to-artboard.png"
+ },
+ {
+  "id": "lasso-fill",
+  "title": "Lasso fill",
+  "summary": "Draw a loop and the inside fills with colour A, for blocking in shapes fast.",
+  "section": "Pixel art",
+  "keywords": [
+   "lasso",
+   "fill",
+   "lasso fill",
+   "freehand fill",
+   "fill shape",
+   "loop",
+   "block in",
+   "colour in",
+   "aseprite",
+   "procreate",
+   "bucket",
+   "Alt+Shift+L"
+  ],
+  "media": "lasso-fill.mp4"
+ },
+ {
   "id": "artboards-shots",
   "title": "Artboards for animation: shots",
   "summary": "Each artboard has its own timeline and length, like the shots of a film. Play them all in order, and export one, some or all.",
@@ -4379,6 +4596,21 @@
   "media": "variations-recolour.png"
  },
  {
+  "id": "artboard-folders",
+  "title": "Artboard folders",
+  "summary": "Put artboards in folders to keep a long list tidy. Folders can sit inside folders, and a folder moves and exports as one.",
+  "section": "Pixel art",
+  "keywords": [
+   "artboard folder",
+   "folder",
+   "group artboards",
+   "subfolder",
+   "organise",
+   "tidy"
+  ],
+  "media": "artboard-folders.png"
+ },
+ {
   "id": "artboards-export",
   "title": "Exporting artboards",
   "summary": "Export each artboard as its own file (into a folder or one zip), all of them in order as one, or every frame packed onto one picture (an atlas).",
@@ -4410,6 +4642,32 @@
   ],
   "media": "saving-and-opening.png",
   "order": 1
+ },
+ {
+  "id": "tabs",
+  "title": "Several drawings at once",
+  "summary": "Every open drawing has its own tab. Click one, or press Ctrl+Tab, to hop between them.",
+  "section": "Files",
+  "keywords": [
+   "tabs",
+   "tab",
+   "several drawings",
+   "multiple files",
+   "switch",
+   "next drawing",
+   "ctrl tab",
+   "open two",
+   "windows",
+   "close tab",
+   "side by side",
+   "copy between drawings",
+   "reorder tabs",
+   "drag tab",
+   "close others",
+   "control tab mac"
+  ],
+  "media": "tabs.png",
+  "order": 1.5
  },
  {
   "id": "send-a-copy",
@@ -4735,6 +4993,44 @@
   ],
   "media": "exporting.png",
   "order": 1
+ },
+ {
+  "id": "export-items",
+  "title": "Exporting layers, artboards and the name",
+  "summary": "Choose what goes out (the frames, each layer or each artboard) and what the files are called.",
+  "section": "Exporting",
+  "keywords": [
+   "export layers",
+   "separate layers",
+   "each layer",
+   "file name",
+   "rename export",
+   "name",
+   "frames",
+   "artboards",
+   "sprite parts"
+  ],
+  "media": "export-items.png",
+  "order": 2
+ },
+ {
+  "id": "export-trim",
+  "title": "Trim to what's visible",
+  "summary": "Leave the empty see-through edges out of your pictures, sheets and animations, so they are only as big as the art.",
+  "section": "Exporting",
+  "keywords": [
+   "trim",
+   "crop to content",
+   "crop",
+   "autocrop",
+   "empty edges",
+   "transparent edges",
+   "smaller picture",
+   "tight box",
+   "sprite offset"
+  ],
+  "media": "export-trim.png",
+  "order": 2.5
  },
  {
   "id": "export-ways",
@@ -5204,6 +5500,24 @@
   "media": "masks.png"
  },
  {
+  "id": "layer-settings",
+  "title": "Layer window and right-click effects",
+  "summary": "Double-click a layer, or right-click it, to set its name, see-through, blend and effects in one place. Tick an effect on or off straight from the menu.",
+  "section": "Effects",
+  "keywords": [
+   "layer window",
+   "layer settings",
+   "layer style",
+   "layer properties",
+   "right click",
+   "double click",
+   "effects menu",
+   "opacity",
+   "blend"
+  ],
+  "media": "layer-settings.png"
+ },
+ {
   "id": "layer-folders",
   "title": "Layer folders",
   "summary": "Put layers in a folder to fade, blend, mask and add effects to them together. Folders can sit inside folders. Fold one shut to tidy the timeline.",
@@ -5216,6 +5530,80 @@
    "tidy"
   ],
   "media": "layer-folders.png"
+ },
+ {
+  "id": "layers-pick-several",
+  "title": "Picking several layers",
+  "summary": "Ctrl+click or Shift+click layers to pick several, then move, stretch or turn what is on them together, or hide, lock, restack, duplicate, delete, merge or folder them all in one step.",
+  "section": "Animating",
+  "keywords": [
+   "select several layers",
+   "multiple layers",
+   "multi select",
+   "pick layers",
+   "ctrl click",
+   "shift click",
+   "select all layers"
+  ],
+  "media": "layers-pick-several.png"
+ },
+ {
+  "id": "layers-move-together",
+  "title": "Moving picked layers together",
+  "summary": "With several layers picked, move, stretch or turn everything on them as one, with the Transform box, a drag in Select, or the arrow keys.",
+  "section": "Animating",
+  "keywords": [
+   "move several layers",
+   "move layers together",
+   "scale several layers",
+   "rotate several layers",
+   "resize layers together",
+   "turn layers together",
+   "transform multiple layers",
+   "select across layers",
+   "select shapes on several layers",
+   "shift click another layer"
+  ],
+  "media": "layers-move-together.png"
+ },
+ {
+  "id": "layers-merge",
+  "title": "Merging layers",
+  "summary": "Merge down puts a layer into the one below; Merge picked layers joins several. Vectors stay shapes, anything else becomes pixels that look the same.",
+  "section": "Animating",
+  "keywords": [
+   "merge",
+   "merge down",
+   "flatten",
+   "combine layers",
+   "join layers"
+  ],
+  "media": "layers-merge.png"
+ },
+ {
+  "id": "send-to-drawing",
+  "title": "Copy to another drawing",
+  "summary": "Drag a layer, shapes or an artboard onto another drawing's tab to put a copy there.",
+  "section": "Animating",
+  "keywords": [
+   "another drawing",
+   "other file",
+   "tab",
+   "drag to tab",
+   "copy layer",
+   "copy artboard",
+   "copy shapes",
+   "between drawings",
+   "transfer",
+   "move to file",
+   "copy folder",
+   "new drawing from layer",
+   "drop on plus",
+   "tile map",
+   "tiles"
+  ],
+  "media": "send-to-drawing.png",
+  "order": 2
  },
  {
   "id": "quest-card",
@@ -6292,7 +6680,12 @@
    "typography",
    "outline",
    "convert to shapes",
-   "create outlines"
+   "create outlines",
+   "find a font",
+   "search fonts",
+   "installed fonts",
+   "font list",
+   "font preview"
   ],
   "media": "text.png"
  },
@@ -6359,7 +6752,7 @@
  {
   "id": "pixel-text",
   "title": "Pixel text: crisp letters on a pixel layer",
-  "summary": "Pick the Text tool (T) on a pixel layer, click and type. The letters are a real pixel font, land on the grid and use your palette, with no smoothing.",
+  "summary": "Pick the Text tool (T) on a pixel layer, click and type, in a built-in pixel font or any font. The letters land on the grid with no smoothing, and stay words you can click and change.",
   "section": "Drawing",
   "keywords": [
    "pixel text",
@@ -6373,7 +6766,13 @@
    "label",
    "pixel art text",
    "letters",
-   "words"
+   "words",
+   "any font",
+   "ttf font",
+   "rasterize text",
+   "edit pixel text",
+   "change pixel text",
+   "turn text into pixels"
   ],
   "media": "pixel-text.png"
  },
@@ -6412,6 +6811,31 @@
   "media": "tilemaps.mp4"
  },
  {
+  "id": "tile-select",
+  "title": "Selecting, moving and copying tiles",
+  "summary": "Pick cells on a tile layer with a box, then drag them, nudge them, cut, copy and paste them, or send them to another tile layer.",
+  "section": "Drawing",
+  "keywords": [
+   "tilemap",
+   "tile map",
+   "level",
+   "select tiles",
+   "move tiles",
+   "copy tiles",
+   "paste tiles",
+   "cut tiles",
+   "nudge",
+   "marquee",
+   "move to layer",
+   "send tiles",
+   "other layer",
+   "overwrite",
+   "multi select",
+   "arrow keys"
+  ],
+  "media": "tile-select.mp4"
+ },
+ {
   "id": "tile-mode",
   "title": "Tile mode (seamless drawing)",
   "summary": "Shows your drawing repeated on every side, and drawing off one edge carries on at the other. For seamless tiles and patterns.",
@@ -6426,6 +6850,28 @@
    "tile mode"
   ],
   "media": "tile-mode.mp4"
+ },
+ {
+  "id": "tile-neighbours",
+  "title": "Tile mode neighbours (what shows round a tile)",
+  "summary": "In tile mode, choose which artboard shows in each of the eight copies round your drawing, to check a tile beside its real neighbours.",
+  "section": "Drawing",
+  "keywords": [
+   "neighbours",
+   "neighbors",
+   "tile mode",
+   "slots",
+   "3 x 3",
+   "next to",
+   "surrounding",
+   "bench",
+   "set of tiles",
+   "tileset",
+   "flip",
+   "mirror",
+   "adjacent tile"
+  ],
+  "media": "tile-neighbours.png"
  },
  {
   "id": "tile-grid",
@@ -7015,5 +7461,29 @@
   ],
   "media": "twitch-links.png",
   "order": 23
+ },
+ {
+  "id": "make-a-font",
+  "title": "Make your own pixel font",
+  "summary": "Draw each letter on its own artboard, see your words set in it as you go, then export a font file you can type with or a bitmap font for a game.",
+  "section": "Pixel art",
+  "keywords": [
+   "font",
+   "typeface",
+   "letters",
+   "alphabet",
+   "glyph",
+   "font maker",
+   "ttf",
+   "bmfont",
+   "bitmap font",
+   "kerning",
+   "baseline",
+   "monospace",
+   "spacing",
+   "install a font",
+   "export font"
+  ],
+  "media": "make-a-font.png"
  }
 ]

@@ -1069,6 +1069,9 @@ pub fn read_tileset(raw: Option<&Value>, drawings: &Obj, warnings: &mut Vec<Stri
             if let Some(tt) = read_tile_terrain(to.get("terrain"), &terrains) {
                 tile.insert("terrain".into(), tt);
             }
+            if let Some(sl) = super::build::read_slot_layout(to.get("slots")) {
+                tile.insert("slots".into(), sl);
+            }
             tiles.push(Value::Object(tile));
         }
     }

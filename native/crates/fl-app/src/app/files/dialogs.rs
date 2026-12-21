@@ -71,6 +71,109 @@ pub fn unsaved(ctx: &Context, cx: &mut Cx, q: &Unsaved, qx: Qx) -> Option<SaveCh
     answer
 }
 
+// ---------------------------------------------------------------- Quit with several unsaved drawings
+
+/// One unsaved drawing on the quit sheet, and what to do with it.
+pub struct QuitRow {
+    pub id: u64,
+    pub name: String,
+    pub never_saved: bool,
+    pub save: bool,
+}
+
+/// The sheet that asks about every unsaved drawing at once, where Quit would otherwise ask once for each.
+pub struct QuitSheet {
+    pub rows: Vec<QuitRow>,
+}
+
+pub enum QuitAnswer {
+    Cancel,
+    /// Each drawing (by tab number) and whether to save it.
+    Go(Vec<(u64, bool)>),
+}
+
+/// The words on the main button of the quit sheet, from what is chosen: it says what will happen.
+pub fn quit_go_label(save: usize, total: usize) -> &'static str {
+    if save == total {
+        "Save all and quit"
+    } else if save == 0 {
+        "Quit without saving"
+    } else {
+        "Quit"
+    }
+}
+
+/// The question: every unsaved drawing with Save or Don't save, and the one button that carries it out. Escape is Cancel.
+pub fn quit_sheet(ctx: &Context, cx: &mut Cx, q: &mut QuitSheet) -> Option<QuitAnswer> {
+    let mut answer = None;
+    ui::raise(ctx, "quit-sheet");
+    let _ = ui::backdrop_press(ctx, cx.pal, "quit-sheet");
+    if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+        answer = Some(QuitAnswer::Cancel);
+    }
+    let go = |q: &QuitSheet| QuitAnswer::Go(q.rows.iter().map(|r| (r.id, r.save)).collect());
+    if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+        answer = Some(go(q));
+    }
+    let (pal, look) = (cx.pal.clone(), cx.look);
+    let n = q.rows.len();
+    ui::window(ctx, cx, "quit-sheet", 480.0, true, |ui, cx| {
+        egui::Frame::new().inner_margin(egui::Margin { left: 22, right: 22, top: 18, bottom: 4 }).show(ui, |ui| {
+            ui.set_width(436.0);
+            ui::words(ui, &format!("{n} drawings have changes that aren't saved"), 800, 17.0, pal.text, look, 436.0);
+            ui::gap(ui, 8.0);
+            ui::words(ui, "Pick what to do with each one. What you don't save waits a week in Recover unsaved work.", 400, 13.0, pal.muted, look, 436.0);
+            ui::gap(ui, 12.0);
+            for (i, r) in q.rows.iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    let label = if r.never_saved { format!("{} (never saved)", r.name) } else { r.name.clone() };
+                    ui::words(ui, &label, 600, 14.0, pal.text, look, 250.0);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui::btn(ui, cx, Id::unique(("quit-nosave", i)), "Don't save", if r.save { Kind::Plain } else { Kind::Primary }, true) {
+                            r.save = false;
+                        }
+                        if ui::btn(ui, cx, Id::unique(("quit-save", i)), "Save", if r.save { Kind::Primary } else { Kind::Plain }, true) {
+                            r.save = true;
+                        }
+                    });
+                });
+                ui::gap(ui, 6.0);
+            }
+        });
+        ui::gap(ui, 10.0);
+        egui::Frame::new().inner_margin(egui::Margin { left: 22, right: 22, top: 0, bottom: 18 }).show(ui, |ui| {
+            ui.set_width(436.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let saving = q.rows.iter().filter(|r| r.save).count();
+                if ui::btn_ring(ui, cx, Id::unique("quit-go"), quit_go_label(saving, n), Kind::Primary) {
+                    answer = Some(go(q));
+                }
+                if ui::btn(ui, cx, Id::unique("quit-none"), "Don't save any", Kind::Plain, saving > 0) {
+                    q.rows.iter_mut().for_each(|r| r.save = false);
+                }
+                if ui::btn(ui, cx, Id::unique("quit-cancel"), "Cancel", Kind::Plain, true) {
+                    answer = Some(QuitAnswer::Cancel);
+                }
+            });
+        });
+    });
+    answer
+}
+
+#[cfg(test)]
+mod quit_tests {
+    use super::*;
+
+    #[test]
+    fn the_main_button_says_what_will_happen() {
+        assert_eq!(quit_go_label(3, 3), "Save all and quit");
+        assert_eq!(quit_go_label(0, 3), "Quit without saving");
+        assert_eq!(quit_go_label(1, 3), "Quit");
+    }
+}
+
 // ---------------------------------------------------------------- Remove template
 
 /// "Remove "name" from your templates?", asked in a window as today's `removeTemplate` does.
@@ -130,7 +233,8 @@ pub struct ChoiceAsk {
 impl ChoiceAsk {
     pub fn new(def: ChoiceDef, reply: Reply) -> ChoiceAsk {
         let value = def.highlight.clone().unwrap_or_else(|| def.default.clone());
-        ChoiceAsk { def, reply: Some(reply), value, remember: true }
+        let remember = def.remember_off != Some(true);
+        ChoiceAsk { def, reply: Some(reply), value, remember }
     }
 
     /// Hands the answer back (None: the sheet was closed without picking).
@@ -508,4 +612,22 @@ pub fn recover(ctx: &Context, cx: &mut Cx, l: &mut RecoverList, tz: &TimeZone, n
         });
     });
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fl_doc::choices::ChoiceOption;
+
+    fn def(remember_off: bool) -> ChoiceDef {
+        let mut d = ChoiceDef::new("x.y", "X", "Which?", vec![ChoiceOption::new("a", "A"), ChoiceOption::new("b", "B")], "a", "Drawing");
+        d.remember_off = remember_off.then_some(true);
+        d
+    }
+
+    #[test]
+    fn remember_my_choice_starts_ticked_unless_the_question_says_to_start_unticked() {
+        assert!(ChoiceAsk::new(def(false), Box::new(|_| {})).remember);
+        assert!(!ChoiceAsk::new(def(true), Box::new(|_| {})).remember);
+    }
 }

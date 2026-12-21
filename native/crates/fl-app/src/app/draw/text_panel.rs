@@ -95,12 +95,10 @@ impl TextPanel {
         ui.painter().rect_filled(r, egui::CornerRadius::same(m.radius_small.round() as u8), sk.pal.raised);
         let te = egui::TextEdit::multiline(&mut words)
             .id(Id::unique(("text-panel-words", &id)))
-            .frame(egui::Frame::NONE)
-            .margin(egui::Margin::ZERO)
             .font(font(sk.look, 400, m.fs))
             .text_color(sk.pal.text)
             .hint_text(egui::RichText::new("Type the words here").color(sk.pal.faint));
-        let resp = ui.put(Rect::from_min_max(pos2(r.left() + 8.0, r.top() + 6.0), pos2(r.right() - 8.0, r.bottom() - 6.0)), te);
+        let resp = crate::app::controls::edit_lines_in(ui, r, Rect::from_min_max(pos2(r.left() + 8.0, r.top() + 6.0), pos2(r.right() - 8.0, r.bottom() - 6.0)), te);
         if resp.has_focus() {
             ui.painter().rect_stroke(r.expand(1.0), egui::CornerRadius::same(m.radius_small.round() as u8), egui::Stroke::new(2.0, sk.pal.focus), egui::StrokeKind::Inside);
         }

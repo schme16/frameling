@@ -865,6 +865,7 @@ fn blend_text(a: &Value, b: &Value, t: f64, tf: TransformBlend) -> Value {
     let mut out = with(a, "size", num(max(1.0, lerp(f(a, "size"), f(b, "size"), t))));
     out = with(&out, "weight", num(round(lerp(f(a, "weight"), f(b, "weight"), t) / 100.0) * 100.0));
     out = put(&out, "italic", pick("italic"));
+    out = put(&out, "stretch", pick("stretch"));
     out = put(&out, "align", pick("align"));
     out = with(&out, "lineHeight", num(lerp(f_or(a, "lineHeight", 1.2), f_or(b, "lineHeight", 1.2), t)));
     out = with(&out, "letterSpacing", num(lerp(f_or(a, "letterSpacing", 0.0), f_or(b, "letterSpacing", 0.0), t)));
@@ -892,7 +893,7 @@ fn blend_text(a: &Value, b: &Value, t: f64, tf: TransformBlend) -> Value {
 
 /// Emitter settings that blend smoothly. The rest (how many, how long they live, the seed, the sprite) stay as the start key's.
 const EMITTER_NUMBERS: [&str; 13] = ["width", "height", "speed", "direction", "spread", "gravity", "wind", "drag", "sizeStart", "sizeEnd", "opacityStart", "opacityEnd", "spin"];
-const EMITTER_HELD: [&str; 12] = ["emitter", "rate", "burst", "emitFor", "prewarm", "life", "variance", "sprite", "symbolId", "seed", "max", "colorBy"];
+const EMITTER_HELD: [&str; 13] = ["emitter", "rate", "burst", "emitFor", "prewarm", "life", "variance", "sprite", "symbolId", "seed", "max", "colorBy", "stretchFlight"];
 
 fn blend_particles(a: &Value, b: &Value, t: f64, tf: TransformBlend) -> Value {
     let mut out = with(a, "opacity", num(clamp01(lerp(f(a, "opacity"), f(b, "opacity"), t))));

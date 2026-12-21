@@ -3,7 +3,7 @@ Pick **View > Pixel workspace**. The first time pixel art meets the Draw workspa
 What changes:
 
 - **The tool strip shows only pixel tools** on a pixel layer: pencil, eraser, bucket, shade, dither, spray, line, rectangle, ellipse, the five ways to pick (box, lasso, polygon, magnetic lasso, magic wand), eyedropper, hand and zoom. The pencil has a size, and size 1 is the plain pencil. Other tools still work from their keys.
-- **The [Palette](help:palette) is on the left, with bigger colours**, laid out in its ramps, and the two big [Paint and Back](help:pixel-wells) squares at the top.
+- **The [Palette](help:palette) is on the left, with bigger colours**, laid out in its ramps, and the two big [A and B](help:pixel-wells) squares at the top.
 - **The mode chip** at the start of the pixel bar says how the sprite is built, and the layout follows it: see [The four ways to build a sprite](help:pixel-ways).
 - **The [Preview](help:pixel-preview) panel** leads the right side, playing your animation at real size. A one-picture file (one frame) starts with it put away, and it comes forward by itself when you add a second frame.
 - **The status bar speaks in pixels**: the zoom is a percentage of screen pixels per pixel of your sprite (800%) and the size is the sprite's own, like 32 x 32. See [Aseprite habits](help:pixel-aseprite-habits) for the zoom keys.

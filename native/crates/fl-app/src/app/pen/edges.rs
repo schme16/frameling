@@ -51,6 +51,16 @@ impl Edges {
         self.down != 0
     }
 
+    /// The pen has a button down.
+    pub fn pen_pressed(&self) -> bool {
+        self.down != 0 && self.source.is_some_and(|s| s.is_pen())
+    }
+
+    /// The mouse has a button down.
+    pub fn mouse_pressed(&self) -> bool {
+        self.down != 0 && self.source == Some(Source::Mouse)
+    }
+
     /// The buttons that count as a press: the eraser end counts only while it touches, since a hovering eraser is not a button.
     fn press_of(s: &RawPen) -> u32 {
         if s.touching { s.buttons } else { s.buttons & !bits::ERASER }

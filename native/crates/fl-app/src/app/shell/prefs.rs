@@ -89,6 +89,10 @@ pub struct Prefs {
     pub float_chrome: FloatChrome,
     pub tools_off_layer: OffLayer,
     pub fade_tile_copies: bool,
+    /// Every tool with a size shares one: change it on one and the others follow. Off keeps each tool's own.
+    pub tools_share_size: bool,
+    /// Vector lines drawn with a mouse get thinner the faster you go. Off (the usual), they are as wide as the size says.
+    pub mouse_thins: bool,
     /// How sizes are shown: the word `core/units.ts` saves (`px`, `mm`, `cm`, `in`, `pt`).
     pub units: String,
     pub onboarded: bool,
@@ -98,10 +102,15 @@ pub struct Prefs {
     pub clean_timeline: bool,
     pub pixel_thick_outlines: bool,
     pub pixel_outline_width: f64,
-    pub new_pixel_size: f64,
     pub history_steps: f64,
     pub ui_scale: f64,
     pub theme_picking: ThemePicking,
+    /// The pair of colours A and B at a fresh start and after Shift+D (native only).
+    pub start_colours: StartColours,
+    /// The Tool options panel has been closed once for a layout that still had the app's own arrangement (native only).
+    pub tool_options_tidied: bool,
+    /// The timeline was put away because the drawing was a still picture, so it comes back when one is animated (native only).
+    pub timeline_put_away: bool,
     pub plugin_diagnostics: bool,
     pub stream_safe: bool,
     pub obs_link: bool,
@@ -164,6 +173,8 @@ impl Default for Prefs {
             float_chrome: FloatChrome::Compact,
             tools_off_layer: OffLayer::Hide,
             fade_tile_copies: false,
+            tools_share_size: true,
+            mouse_thins: false,
             units: DEFAULT_UNIT.into(),
             onboarded: false,
             first_drawn: false,
@@ -172,10 +183,12 @@ impl Default for Prefs {
             clean_timeline: false,
             pixel_thick_outlines: false,
             pixel_outline_width: OUTLINE_DEFAULT,
-            new_pixel_size: NEW_PIXEL_DEFAULT,
             history_steps: HISTORY_DEFAULT,
             ui_scale: 1.0,
             theme_picking: ThemePicking::Basic,
+            start_colours: StartColours::BlackWhite,
+            tool_options_tidied: false,
+            timeline_put_away: false,
             plugin_diagnostics: false,
             stream_safe: false,
             obs_link: false,
@@ -296,7 +309,12 @@ impl Prefs {
             float_chrome: text("floatChrome").and_then(FloatChrome::from_id).unwrap_or(d.float_chrome),
             tools_off_layer: text("toolsOffLayer").and_then(OffLayer::from_id).unwrap_or(d.tools_off_layer),
             fade_tile_copies: flag("fadeTileCopies", d.fade_tile_copies),
+            tools_share_size: flag("toolsShareSize", d.tools_share_size),
+            mouse_thins: flag("mouseSpeedThins", d.mouse_thins),
             units: text("units").filter(|u| is_unit(u)).map(str::to_string).unwrap_or(d.units),
+            tool_options_tidied: flag("toolOptionsTidied", d.tool_options_tidied),
+            timeline_put_away: flag("timelinePutAway", d.timeline_put_away),
+            start_colours: text("startColours").and_then(StartColours::from_id).unwrap_or(d.start_colours),
             theme_picking: if text("themePicking") == Some("advanced") { ThemePicking::Advanced } else { ThemePicking::Basic },
             ui_scale: num("uiScale").map(|n| clamp(n, UI_SCALE_MIN, UI_SCALE_MAX)).unwrap_or(d.ui_scale),
             history_steps: num("historySteps").map(|n| js_round(clamp(n, HISTORY_MIN, HISTORY_MAX))).unwrap_or(d.history_steps),
@@ -312,7 +330,6 @@ impl Prefs {
             obs_link: flag("obsLink", d.obs_link),
             obs_address: text("obsAddress").filter(|s| !js_trim(s).is_empty()).map(|s| slice_utf16(s, 200)).unwrap_or(d.obs_address),
             pixel_outline_width: clamp_outline(num("pixelOutlineWidth")),
-            new_pixel_size: num("newPixelSize").map(|n| clamp(js_round(n), NEW_PIXEL_MIN, NEW_PIXEL_MAX)).unwrap_or(d.new_pixel_size),
             recent: get("recentCommands").as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).take(8).collect()).unwrap_or_default(),
             custom_themes,
             dock: v.get("dock").filter(|d| d.is_object()).cloned(),
@@ -353,8 +370,13 @@ impl Prefs {
         m.insert("floatChrome".into(), json!(self.float_chrome.id()));
         m.insert("toolsOffLayer".into(), json!(self.tools_off_layer.id()));
         m.insert("fadeTileCopies".into(), json!(self.fade_tile_copies));
+        m.insert("toolsShareSize".into(), json!(self.tools_share_size));
+        m.insert("mouseSpeedThins".into(), json!(self.mouse_thins));
         m.insert("units".into(), json!(self.units));
         m.insert("themePicking".into(), json!(self.theme_picking.id()));
+        m.insert("startColours".into(), json!(self.start_colours.id()));
+        m.insert("toolOptionsTidied".into(), json!(self.tool_options_tidied));
+        m.insert("timelinePutAway".into(), json!(self.timeline_put_away));
         m.insert("uiScale".into(), json!(self.ui_scale));
         m.insert("historySteps".into(), json!(self.history_steps));
         m.insert("onboarded".into(), json!(self.onboarded));
@@ -368,7 +390,6 @@ impl Prefs {
         m.insert("obsLink".into(), json!(self.obs_link));
         m.insert("obsAddress".into(), json!(self.obs_address));
         m.insert("pixelOutlineWidth".into(), json!(self.pixel_outline_width));
-        m.insert("newPixelSize".into(), json!(self.new_pixel_size));
         m.insert("recentCommands".into(), json!(self.recent));
         Value::Object(m)
     }
@@ -393,6 +414,10 @@ impl Prefs {
 /// Where the files live: `FRAMELING_CONFIG_DIR` if set (the screenshot harness uses it), else the platform's config folder.
 pub fn config_dir() -> Option<PathBuf> {
     std::env::var_os("FRAMELING_CONFIG_DIR").map(PathBuf::from).or_else(|| {
+        // Tests never read or write the settings of whoever runs them: without a folder of their own they have none.
+        if cfg!(test) {
+            return None;
+        }
         if cfg!(target_os = "windows") {
             std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("frameling"))
         } else if cfg!(target_os = "macos") {

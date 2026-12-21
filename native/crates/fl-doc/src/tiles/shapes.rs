@@ -170,3 +170,16 @@ pub fn slot_points(shapes: &[Shape], flags: u32, tw: f64, th: f64, ox: f64, oy: 
         })
         .collect()
 }
+
+/// The shapes mirrored inside a tile `tw` x `th`, across (left to right) or up and down. A polygon's points are reversed too, so it
+/// keeps going round the same way.
+pub fn flip_shapes(shapes: &[Shape], tw: f64, th: f64, across: bool) -> Vec<Shape> {
+    let m = |(x, y): Pt| if across { (tw - x, y) } else { (x, th - y) };
+    shapes
+        .iter()
+        .map(|s| match s {
+            Shape::Box { x, y, w, h } => if across { Shape::Box { x: tw - x - w, y: *y, w: *w, h: *h } } else { Shape::Box { x: *x, y: th - y - h, w: *w, h: *h } },
+            Shape::Polygon(p) => Shape::Polygon(p.iter().rev().map(|&q| m(q)).collect()),
+        })
+        .collect()
+}

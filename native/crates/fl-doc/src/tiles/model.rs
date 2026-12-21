@@ -5,7 +5,7 @@
 
 use super::cells::*;
 use super::props::{props_of, write_props};
-use super::shapes::{fit_shapes, shapes_of, Shape};
+use super::shapes::{fit_shapes, flip_shapes, shapes_of, Shape};
 use crate::doc::{tile_origin, tilemap_grid, uid, BlobCopy, DEFAULT_TILE_SIZE};
 use crate::jv::{f, f_or, list, num, s};
 use fl_format::load::Blobs;
@@ -51,7 +51,7 @@ pub fn tile_index(doc: &Value, key: u32) -> Option<usize> {
     tiles_of(doc).iter().position(|t| f(t, "key") == key as f64)
 }
 
-fn unique_tile_name(doc: &Value, base: &str) -> String {
+pub fn unique_tile_name(doc: &Value, base: &str) -> String {
     let names: Vec<&str> = tiles_of(doc).iter().filter_map(|t| s(t, "name")).collect();
     if !names.contains(&base) {
         return base.to_string();
@@ -297,6 +297,70 @@ pub fn set_tile_size(doc: &mut Value, blobs: &Blobs, made: &mut Vec<BlobCopy>, w
         o.shift_remove("gridY");
     }
     true
+}
+
+/// Pixels `w` x `h` (four bytes each) mirrored across (left to right) or up and down.
+pub fn flip_pixels(px: &[u8], w: usize, h: usize, across: bool) -> Vec<u8> {
+    let mut out = vec![0u8; px.len()];
+    for y in 0..h {
+        for x in 0..w {
+            let (sx, sy) = if across { (w - 1 - x, y) } else { (x, h - 1 - y) };
+            let (d, s) = ((y * w + x) * 4, (sy * w + sx) * 4);
+            out[d..d + 4].copy_from_slice(&px[s..s + 4]);
+        }
+    }
+    out
+}
+
+/// Flips a tile itself: the picture in every frame, its collision shapes and its terrain edges. Every place it's used on a map
+/// shows it flipped. False when there's no such tile.
+pub fn flip_tile(doc: &mut Value, blobs: &Blobs, made: &mut Vec<BlobCopy>, key: u32, across: bool) -> bool {
+    let Some(i) = tile_index(doc, key) else { return false };
+    let (tw, th) = tile_size(doc);
+    let tile = doc["tileset"]["tiles"][i].clone();
+    let mut done: Vec<String> = Vec::new();
+    for fr in list(&tile, "frames") {
+        let Some(id) = s(fr, "drawingId") else { continue };
+        if done.iter().any(|x| x == id) {
+            continue;
+        }
+        done.push(id.to_string());
+        let Some(d) = doc.get("drawings").and_then(|ds| ds.get(id)).filter(|d| s(d, "kind") == Some("pixel")).cloned() else { continue };
+        let (dw, dh) = (f_or(&d, "width", 0.0) as usize, f_or(&d, "height", 0.0) as usize);
+        let Some(old) = d.get("pixels").and_then(crate::doc::blob_key).and_then(|k| blobs.get(k)).filter(|b| b.len() == dw * dh * 4) else { continue };
+        let k = fresh_key(id);
+        made.push(BlobCopy::made(k.clone(), flip_pixels(old, dw, dh, across)));
+        doc["drawings"][id]["pixels"] = json!({"$blob": k});
+    }
+    flip_props(doc, i, tw, th, across);
+    true
+}
+
+/// A tile's collision shapes and terrain edges, mirrored to match a flipped picture.
+fn flip_props(doc: &mut Value, i: usize, tw: f64, th: f64, across: bool) {
+    let t = &mut doc["tileset"]["tiles"][i];
+    if let Some(c) = t.get("collision") {
+        let shapes = flip_shapes(&shapes_of(Some(c)), tw, th, across);
+        t["collision"]["shapes"] = Value::Array(shapes.iter().map(Shape::to_value).collect());
+    }
+    if let Some(bits) = t.get("terrain").and_then(|x| x.get("bits")).and_then(Value::as_object).cloned() {
+        t["terrain"]["bits"] = Value::Object(bits.into_iter().map(|(k, v)| (super::terrain::flipped_bit(&k, across), v)).collect());
+    }
+}
+
+/// A flipped copy of a tile, just after it, leaving the original as it was. Returns the copy's key.
+pub fn duplicate_flipped(doc: &mut Value, blobs: &Blobs, made: &mut Vec<BlobCopy>, key: u32, across: bool) -> Option<u32> {
+    let before = made.len();
+    let copy = duplicate_tile(doc, blobs, made, key)?;
+    let (tw, th) = tile_size(doc);
+    // The copy's pictures are the bytes it just asked for: flip those.
+    for m in &mut made[before..] {
+        if let Some(b) = &m.made {
+            m.made = Some(std::sync::Arc::new(flip_pixels(b, tw as usize, th as usize, across)));
+        }
+    }
+    flip_props(doc, tile_index(doc, copy)?, tw, th, across);
+    Some(copy)
 }
 
 /// Sets where a tile edge sits from the stage's top-left corner (0 = the tiles start at the corner). The tiles already on a map move with

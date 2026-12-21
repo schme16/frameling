@@ -4,19 +4,17 @@
 
 use super::cmds::{EditCmd, InstanceField, NumChange};
 use super::commands::{picked_count, Queue};
+use super::numbers::{aimed, hold, to_show, Picked, Scale, Side};
 use super::state::EditState;
-use super::widgets::{chip, note, num_box, shown, two_cells, NumOut};
+use super::widgets::{chip, note, num_box, shown, NumOut};
 use crate::app::controls::Skin;
 use crate::app::dock::panel::{Panel, PanelCx};
-use crate::app::draw::clip::{selected_shapes, ToolCmd};
+use crate::app::draw::clip::ToolCmd;
 use crate::app::shell::theme::font;
 use crate::app::shell::tip::TipExt;
 use crate::app::shell::widgets::themed_scroll;
 use egui::{pos2, vec2, Color32, CornerRadius, Id, Rect, Sense, Stroke, StrokeKind, Ui};
 use fl_doc::edit_ops::{self as eo, AlignKind, AlignTo, Axis};
-use fl_doc::jv::s;
-use fl_doc::shape_geom::shapes_bounds;
-use fl_doc::shape_kinds::ShapeKinds;
 use serde_json::Value;
 use std::rc::Rc;
 
@@ -140,7 +138,7 @@ impl Panel for AlignPanel {
         scrolled(ui, cx, "align-scroll", &mut h, |ui, _cx, s| {
             let m = s.look.metrics();
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 for (kind, label, tip) in ALIGN_BUTTONS {
                     if glyph_button(ui, s, Id::unique(("align", label)), glyph(Some(kind), None), label, &format!("{tip}, to {where_}."), n > 0) {
                         cmds.borrow_mut().push(ToolCmd::Edit(EditCmd::Align { kind, wanted }));
@@ -161,7 +159,7 @@ impl Panel for AlignPanel {
                 });
             }
             ui.add_space(4.0);
-            ui.horizontal_top(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 for (axis, label, desc) in [(Axis::Across, "Space out across", "Make the gaps between three or more shapes the same, left to right."), (Axis::Down, "Space out down", "Make the gaps between three or more shapes the same, top to bottom.")] {
                     if glyph_button(ui, s, Id::unique(("spread", label)), glyph(None, Some(axis)), label, desc, n >= eo::MIN_SPREAD) {
                         let dpi = eo::clean_dpi(doc_dpi);
@@ -198,9 +196,9 @@ fn gap_box(ui: &mut Ui, s: Skin, id: Id, text: &mut String, suffix: &str) {
     let boxr = Rect::from_min_size(pos2(r.left(), r.top() + label_h), vec2(84.0, 28.0));
     ui.painter().rect_filled(boxr, cr(m.radius_small), s.pal.bg);
     let edit_r = Rect::from_min_max(pos2(boxr.left() + 8.0, boxr.top()), pos2(boxr.right() - if suffix.is_empty() { 4.0 } else { 24.0 }, boxr.bottom()));
-    let te = egui::TextEdit::singleline(text).id(id).frame(egui::Frame::NONE).margin(egui::Margin::ZERO).font(font(s.look, 400, m.fs)).text_color(s.pal.text).hint_text(egui::RichText::new("even").color(s.pal.faint)).align(egui::Align2::LEFT_CENTER).desired_width(edit_r.width());
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(edit_r));
-    let resp = child.add(te).tip_full("Gap", Some("Leave this empty to share out the room the shapes already take. Type a number to set the gap between each one exactly."), &[]);
+    let te = egui::TextEdit::singleline(text).id(id).font(font(s.look, 400, m.fs)).text_color(s.pal.text).hint_text(egui::RichText::new("even").color(s.pal.faint));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(boxr));
+    let resp = crate::app::controls::edit_in(&mut child, boxr, edit_r, te).tip_full("Gap", Some("Leave this empty to share out the room the shapes already take. Type a number to set the gap between each one exactly."), &[]);
     if !suffix.is_empty() {
         let g = ui.painter().layout_no_wrap(suffix.to_string(), font(s.look, 400, m.fs_small), s.pal.faint);
         ui.painter().galley(pos2(boxr.right() - 8.0 - g.size().x, boxr.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
@@ -217,23 +215,13 @@ pub struct PositionPanel {
     store: Rc<std::cell::RefCell<fl_doc::store::Store>>,
     cmds: Queue,
     state: Rc<EditState>,
-    kinds: ShapeKinds,
-    keep: bool,
     height: f32,
 }
 
 impl PositionPanel {
     pub fn new(store: Rc<std::cell::RefCell<fl_doc::store::Store>>, cmds: Queue, state: Rc<EditState>) -> PositionPanel {
-        PositionPanel { store, cmds, state, kinds: crate::app::draw::kinds::kinds(), keep: true, height: 200.0 }
+        PositionPanel { store, cmds, state, height: 200.0 }
     }
-}
-
-/// What the section shows for the picked shapes.
-enum Body {
-    Nothing,
-    Pixels,
-    Shapes(eo::Rect),
-    Symbol(Value, eo::Rect),
 }
 
 impl Panel for PositionPanel {
@@ -250,114 +238,83 @@ impl Panel for PositionPanel {
         Some(self.height)
     }
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>) {
-        let (body, dpi) = {
-            let st = self.store.borrow();
-            let layer_kind = fl_doc::doc::find_layer(st.doc(), st.ui().active_layer_id.as_deref()).and_then(|l| s(l, "kind")).map(String::from);
-            let dpi = eo::clean_dpi(st.doc().get("dpi").and_then(Value::as_f64));
-            let body = if layer_kind.as_deref() == Some("pixel") {
-                Body::Pixels
-            } else {
-                let sel = selected_shapes(&st);
-                match shapes_bounds(st.doc(), &self.kinds, &sel) {
-                    None => Body::Nothing,
-                    Some(b) => {
-                        let rect = eo::Rect { x: b.x, y: b.y, w: b.w, h: b.h };
-                        match sel.as_slice() {
-                            [one] if s(one, "type") == Some("instance") => Body::Symbol(one.clone(), rect),
-                            _ => Body::Shapes(rect),
-                        }
-                    }
-                }
-            };
-            (body, dpi)
-        };
-        let unit = cx.shell.prefs.units.clone();
+        let picked = to_show(ui, &self.state);
+        let dpi = eo::clean_dpi(self.store.borrow().doc().get("dpi").and_then(Value::as_f64));
+        let scale = Scale::new(&picked, &cx.shell.prefs.units, dpi);
         let mut focus = self.state.focus_numbers.take();
-        let (cmds, mut keep, mut h) = (self.cmds.clone(), self.keep, self.height);
+        let (cmds, state, mut h) = (self.cmds.clone(), self.state.clone(), self.height);
         scrolled(ui, cx, "position-scroll", &mut h, |ui, _cx, s| {
-            let m = s.look.metrics();
-            let len = |px: f64| shown(eo::px_to(px, &unit, dpi)).replace("-0", "0");
-            let suffix = if unit == "px" { "" } else { unit.as_str() };
-            let step = if unit == "px" { 1.0 } else { 10f64.powi(-(eo::unit_places(&unit) as i32)) };
-            let send = |c: EditCmd| cmds.borrow_mut().push(ToolCmd::Edit(c));
-            // Whatever was typed or stepped goes through the same place: the number in the unit, back to pixels.
-            let px = |o: NumOut| match o {
-                NumOut::Set(v) | NumOut::Step(v) => eo::to_px(v, &unit, dpi),
-            };
+            let Some(b) = picked.rect() else { return note(ui, s, "Select something on the canvas to place it exactly.") };
+            let send = |o: NumOut, c: EditCmd| cmds.borrow_mut().push(ToolCmd::Edit(aimed(&state, o, c)));
             let plain = |o: NumOut| match o {
                 NumOut::Set(v) | NumOut::Step(v) => v,
             };
-            match body {
-                Body::Nothing => note(ui, s, "Select something on the canvas to place it exactly."),
-                Body::Pixels => note(ui, s, "Position and size for selected pixels, in whole pixels of the art, comes with the pixel work. Shapes work here already."),
-                Body::Shapes(b) => {
-                    ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-                    let (a, c) = two_cells(ui, s);
-                    if let Some(o) = num_box(ui, s, Id::unique("num-x"), "X", &len(b.x), suffix, a, step, std::mem::take(&mut focus)) {
-                        send(EditCmd::Number(NumChange::Move { x: Some(px(o)), y: None }));
-                    }
-                    if let Some(o) = num_box(ui, s, Id::unique("num-y"), "Y", &len(b.y), suffix, c, step, false) {
-                        send(EditCmd::Number(NumChange::Move { x: None, y: Some(px(o)) }));
-                    }
-                    let (a, c) = two_cells(ui, s);
-                    if let Some(o) = num_box(ui, s, Id::unique("num-w"), "Width", &len(b.w), suffix, a, step, false) {
-                        send(EditCmd::Number(NumChange::Size { w: Some(px(o)), h: None, keep }));
-                    }
-                    if let Some(o) = num_box(ui, s, Id::unique("num-h"), "Height", &len(b.h), suffix, c, step, false) {
-                        send(EditCmd::Number(NumChange::Size { w: None, h: Some(px(o)), keep }));
-                    }
-                    let (a, c) = two_cells(ui, s);
-                    if let Some(o) = num_box(ui, s, Id::unique("num-turn"), "Turn by", "0", "\u{b0}", a, 1.0, false) {
-                        send(EditCmd::Number(NumChange::Turn(plain(o))));
-                    }
-                    if let Some(o) = num_box(ui, s, Id::unique("num-slant"), "Slant by", "0", "\u{b0}", c, 1.0, false) {
-                        send(EditCmd::Number(NumChange::Slant(plain(o))));
-                    }
-                    keep_box(ui, s, &mut keep);
-                    note(ui, s, "X and Y are the left and top of the selection's box. Turn and Slant go by the amount you type, from where the shapes are now.");
+            let boxed = |ui: &mut Ui, id: Id, label: &str, text: &str, suffix: &str, r: Rect, step: f64, focus: bool| {
+                hold(ui, id, &state);
+                num_box(ui, s, id, label, text, suffix, r, step, focus)
+            };
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            let mut cells = super::widgets::Cells::new(ui, 6);
+            for f in Side::ALL {
+                let r = cells.next(ui, s);
+                if let Some(o) = boxed(ui, Id::unique(("num", f.label())), f.label(), &scale.text(f.of(&b)), scale.suffix(), r, scale.step(), std::mem::take(&mut focus)) {
+                    send(o, EditCmd::Number(f.change(scale.px(o), state.keep.get())));
                 }
-                Body::Symbol(inst, b) => {
-                    ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-                    let t = &inst["transform"];
+            }
+            match &picked {
+                Picked::Nothing => {}
+                Picked::Pixels { .. } | Picked::Shapes(_) => {
+                    let pixels = matches!(picked, Picked::Pixels { .. });
+                    let r = cells.next(ui, s);
+                    if let Some(o) = boxed(ui, Id::unique("num-turn"), "Turn by", "0", "\u{b0}", r, 1.0, false) {
+                        send(o, EditCmd::Number(NumChange::Turn(plain(o))));
+                    }
+                    if !pixels {
+                        let r = cells.next(ui, s);
+                        if let Some(o) = boxed(ui, Id::unique("num-slant"), "Slant by", "0", "\u{b0}", r, 1.0, false) {
+                            send(o, EditCmd::Number(NumChange::Slant(plain(o))));
+                        }
+                    }
+                    keep_box(ui, s, &state.keep);
+                    note(
+                        ui,
+                        s,
+                        if pixels {
+                            "Counted in whole pixels of the art, from its top left corner. Turn goes by the amount you type, from where the pixels are now."
+                        } else {
+                            "X and Y are the left and top of the selection's box. Turn and Slant go by the amount you type, from where the shapes are now."
+                        },
+                    );
+                }
+                Picked::Symbol { transform: t, .. } => {
+                    // Its own scale and angle, which it remembers, so these say what it has rather than how far to go.
                     let f = |k: &str, d: f64| t.get(k).and_then(Value::as_f64).unwrap_or(d);
-                    let (a, c) = two_cells(ui, s);
-                    if let Some(o) = num_box(ui, s, Id::unique("inst-x"), "X", &len(f("x", 0.0)), suffix, a, step, std::mem::take(&mut focus)) {
-                        send(EditCmd::Instance { field: InstanceField::X, value: px(o) });
+                    for (field, label, now, suffix, per) in [
+                        (InstanceField::Rotation, "Turn", f("rotation", 0.0), "\u{b0}", 1.0),
+                        (InstanceField::Skew, "Slant", f("skew", 0.0), "\u{b0}", 1.0),
+                        (InstanceField::ScaleX, "Scale across", f("scaleX", 1.0) * 100.0, "%", 100.0),
+                        (InstanceField::ScaleY, "Scale down", f("scaleY", 1.0) * 100.0, "%", 100.0),
+                    ] {
+                        let r = cells.next(ui, s);
+                        if let Some(o) = boxed(ui, Id::unique(("inst", label)), label, &shown(now), suffix, r, 1.0, false) {
+                            send(o, EditCmd::Instance { field, value: plain(o) / per });
+                        }
                     }
-                    if let Some(o) = num_box(ui, s, Id::unique("inst-y"), "Y", &len(f("y", 0.0)), suffix, c, step, false) {
-                        send(EditCmd::Instance { field: InstanceField::Y, value: px(o) });
-                    }
-                    let (a, c) = two_cells(ui, s);
-                    if let Some(o) = num_box(ui, s, Id::unique("inst-sx"), "Width", &shown(f("scaleX", 1.0) * 100.0), "%", a, 1.0, false) {
-                        send(EditCmd::Instance { field: InstanceField::ScaleX, value: plain(o) / 100.0 });
-                    }
-                    if let Some(o) = num_box(ui, s, Id::unique("inst-sy"), "Height", &shown(f("scaleY", 1.0) * 100.0), "%", c, 1.0, false) {
-                        send(EditCmd::Instance { field: InstanceField::ScaleY, value: plain(o) / 100.0 });
-                    }
-                    let (a, c) = two_cells(ui, s);
-                    if let Some(o) = num_box(ui, s, Id::unique("inst-rot"), "Turn", &shown(f("rotation", 0.0)), "\u{b0}", a, 1.0, false) {
-                        send(EditCmd::Instance { field: InstanceField::Rotation, value: plain(o) });
-                    }
-                    if let Some(o) = num_box(ui, s, Id::unique("inst-skew"), "Slant", &shown(f("skew", 0.0)), "\u{b0}", c, 1.0, false) {
-                        send(EditCmd::Instance { field: InstanceField::Skew, value: plain(o) });
-                    }
-                    let g = ui.painter().layout(format!("Size on the page: {}", eo::format_size(b.w, b.h, &unit, dpi)), font(s.look, 400, m.fs_small), s.pal.muted, ui.available_width());
-                    let (r, _) = ui.allocate_exact_size(g.size(), Sense::hover());
-                    ui.painter().galley(r.min, g, Color32::PLACEHOLDER);
+                    keep_box(ui, s, &state.keep);
                     ui.add_space(8.0);
                     if crate::app::controls::button(ui, s, "inst-reset", "Reset size and turn", false, true).on_hover_text("Back to full size and straight, where it stands").clicked() {
-                        send(EditCmd::ResetInstance);
+                        cmds.borrow_mut().push(ToolCmd::Edit(EditCmd::ResetInstance));
                     }
                 }
             }
         });
-        self.keep = keep;
         self.height = h;
     }
 }
 
 /// "Keep proportions": typing a width also sets the height, and the other way round.
-fn keep_box(ui: &mut Ui, s: Skin, on: &mut bool) {
+fn keep_box(ui: &mut Ui, s: Skin, keep: &std::cell::Cell<bool>) {
+    let on = keep.get();
     let m = s.look.metrics();
     let g = ui.painter().layout_no_wrap("Keep proportions".into(), font(s.look, 400, m.fs_small), s.pal.text);
     let (r, _) = ui.allocate_exact_size(vec2(16.0 + 8.0 + g.size().x, 20.0), Sense::hover());
@@ -365,9 +322,9 @@ fn keep_box(ui: &mut Ui, s: Skin, on: &mut bool) {
     crate::app::shell::pointer::hand(&resp);
     let b = Rect::from_center_size(pos2(r.left() + 8.0, r.center().y), vec2(16.0, 16.0));
     let p = ui.painter();
-    p.rect_filled(b, cr(3.0), if *on { s.pal.sunny } else { s.pal.bg });
-    p.rect_stroke(b, cr(3.0), Stroke::new(1.0, if *on { s.pal.sunny } else { s.pal.faint }), StrokeKind::Inside);
-    if *on {
+    p.rect_filled(b, cr(3.0), if on { s.pal.sunny } else { s.pal.bg });
+    p.rect_stroke(b, cr(3.0), Stroke::new(1.0, if on { s.pal.sunny } else { s.pal.faint }), StrokeKind::Inside);
+    if on {
         let c = b.center();
         p.line_segment([pos2(c.x - 4.0, c.y), pos2(c.x - 1.0, c.y + 3.5)], Stroke::new(2.0, s.pal.chosen_fg));
         p.line_segment([pos2(c.x - 1.0, c.y + 3.5), pos2(c.x + 4.5, c.y - 3.5)], Stroke::new(2.0, s.pal.chosen_fg));
@@ -375,6 +332,6 @@ fn keep_box(ui: &mut Ui, s: Skin, on: &mut bool) {
     p.galley(pos2(r.left() + 24.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
     resp.clone().tip("Typing a width also sets the height, and the other way round, so the shape doesn't squash");
     if resp.clicked() {
-        *on = !*on;
+        keep.set(!on);
     }
 }

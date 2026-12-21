@@ -197,3 +197,36 @@ mod tests {
         assert!(same_kind.iter().all(|r| !matches!(r, Row::Layer(l) if l.half.is_some())));
     }
 }
+
+/// What a double-click on a layer's row does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DoubleClick {
+    /// On the name: type a new one.
+    Rename,
+    /// Anywhere else on the row: open the Layer window (name, see-through, blend, effects).
+    Window,
+}
+
+/// A double-click lands on the name when the pointer is over the words themselves, and on the row when it is anywhere else.
+pub fn double_click_goes(name: Option<egui::Rect>, at: Option<egui::Pos2>) -> DoubleClick {
+    match (name, at) {
+        (Some(r), Some(p)) if r.contains(p) => DoubleClick::Rename,
+        _ => DoubleClick::Window,
+    }
+}
+
+#[cfg(test)]
+mod double_click_tests {
+    use super::*;
+    use egui::{pos2, Rect};
+
+    #[test]
+    fn the_name_renames_and_the_rest_of_the_row_opens_the_window() {
+        let name = Rect::from_min_max(pos2(40.0, 8.0), pos2(120.0, 28.0));
+        assert_eq!(double_click_goes(Some(name), Some(pos2(60.0, 18.0))), DoubleClick::Rename);
+        assert_eq!(double_click_goes(Some(name), Some(pos2(200.0, 18.0))), DoubleClick::Window);
+        assert_eq!(double_click_goes(Some(name), Some(pos2(10.0, 18.0))), DoubleClick::Window);
+        assert_eq!(double_click_goes(None, Some(pos2(60.0, 18.0))), DoubleClick::Window);
+        assert_eq!(double_click_goes(Some(name), None), DoubleClick::Window);
+    }
+}

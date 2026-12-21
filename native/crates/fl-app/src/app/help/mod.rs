@@ -23,7 +23,7 @@ mod tests;
 
 use std::rc::Rc;
 
-use egui::{Align2, Area, Color32, Context, Id, Key, Modifiers, Order, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Area, Color32, Context, Id, Key, Modifiers, Order, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use fl_doc::registry::{HelpTopic, Registry};
 
 use crate::app::files::quill::{Qx, Quill};
@@ -230,7 +230,7 @@ impl Help {
     /// frame's windows are all drawn.
     pub fn raise(&self, ctx: &Context) {
         if self.open {
-            ctx.move_to_top(egui::LayerId::new(Order::Foreground, Id::unique("help-backdrop")));
+            ctx.move_to_top(egui::LayerId::new(Order::Foreground, Id::unique(("files-backdrop", "help"))));
             ctx.move_to_top(egui::LayerId::new(Order::Foreground, Id::unique("help-window")));
         }
     }
@@ -374,8 +374,8 @@ impl Help {
         let m = look.metrics();
         let p = ui.painter().clone();
         p.rect_filled(r, cr(m.radius_small), pal.bg);
-        let te = egui::TextEdit::singleline(&mut self.query).id(Id::unique("help-search")).frame(egui::Frame::NONE).margin(0.0).font(font(look, 400, m.fs)).text_color(pal.text).hint_text(egui::RichText::new("Search help").color(pal.faint)).desired_width(r.width() - 40.0).align(Align2::LEFT_CENTER);
-        let resp = ui.put(Rect::from_min_max(pos2(r.left() + 33.0, r.top() + 0.5), pos2(r.right() - 9.0, r.top() + 26.5)), te);
+        let te = egui::TextEdit::singleline(&mut self.query).id(Id::unique("help-search")).font(font(look, 400, m.fs)).text_color(pal.text).hint_text(egui::RichText::new("Search help").color(pal.faint));
+        let resp = crate::app::controls::edit_in(ui, r, Rect::from_min_max(pos2(r.left() + 33.0, r.top()), pos2(r.right() - 9.0, r.bottom())), te);
         if self.focus_search {
             resp.request_focus();
             if resp.has_focus() {

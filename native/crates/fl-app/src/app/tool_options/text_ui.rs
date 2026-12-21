@@ -4,12 +4,15 @@
 
 use super::{fmt, GAP};
 use crate::app::ask::ToastOpts;
+use crate::app::controls::font_picker::{font_entries, font_picker_live, Entry, Picked};
 use crate::app::controls::{self, slider, Skin, SliderSpec};
 use crate::app::dock::panel::PanelCx;
 use crate::app::draw::text::{defaults, set_defaults};
+use crate::app::draw::text_look::{highlighted, set_pixel_look, shown, shown_style, try_look};
 use crate::app::draw::text_ops as ops;
 use egui::Ui;
 use fl_doc::jv::{f_or, s};
+use fl_text::parts::Look;
 use fl_text::anim::{anim_info, Kind, TEXT_ANIMS};
 use serde_json::{json, Value};
 
@@ -37,27 +40,85 @@ pub(super) mod apply {
         }
     }
 
-    pub fn font(cx: &mut PanelCx<'_>, f: String) {
-        set_defaults(|t| t.font = f.clone());
-        say(cx, ops::update_texts(&mut cx.store.borrow_mut(), "Text font", None, None, move |t| t["font"] = json!(f)));
+    /// Some letters highlighted change by themselves, and what new text starts with stays as it was.
+    fn look(cx: &mut PanelCx<'_>, label: &str, key: Option<String>, picked: Option<&Value>, look: Look, start: impl FnOnce(&mut crate::app::draw::text::TextDefaults)) {
+        let part = highlighted(picked.and_then(|t| s(t, "id")));
+        if part.is_none() {
+            set_defaults(start);
+        }
+        // A run of the same change to the same letters is one undo step.
+        let key = key.and_then(|k| picked.and_then(|t| s(t, "id")).map(|id| format!("{k}-{id}-{part:?}")));
+        say(cx, ops::change_look(&mut cx.store.borrow_mut(), label, key, &look));
     }
 
-    /// `picked` is the id of the one picked text, when there is one (a drag of the slider is one undo step for it).
-    pub fn size(cx: &mut PanelCx<'_>, picked: Option<String>, v: f64) {
+    /// The font button's answer: `stepped` to with the arrows, a run of fonts is one undo step.
+    pub fn font(cx: &mut PanelCx<'_>, picked: Option<&Value>, f: Picked) {
+        try_look(f.trying.clone().map(|f| Look { font: Some(f), ..Default::default() }));
+        let stepped = f.stepped;
+        if let Some(f) = f.pick {
+            let key = stepped.then(|| "text-font".to_string());
+            look(cx, "Text font", key, picked, Look { font: Some(f.clone()), ..Default::default() }, |t| t.font = f);
+        }
+    }
+
+    pub fn size(cx: &mut PanelCx<'_>, picked: Option<&Value>, v: f64) {
         let v = v.round().max(1.0);
-        set_defaults(|t| t.size = v);
-        let key = picked.map(|i| format!("text-size-{i}"));
-        say(cx, ops::update_texts(&mut cx.store.borrow_mut(), "Text size", key, None, move |t| t["size"] = json!(v)));
+        look(cx, "Text size", Some("text-size".into()), picked, Look { size: Some(v), ..Default::default() }, |t| t.size = v);
     }
 
-    pub fn weight(cx: &mut PanelCx<'_>, w: f64) {
-        set_defaults(|t| t.weight = w);
-        say(cx, ops::update_texts(&mut cx.store.borrow_mut(), "Text weight", None, None, move |t| t["weight"] = json!(w)));
+    pub fn weight(cx: &mut PanelCx<'_>, picked: Option<&Value>, w: f64) {
+        look(cx, "Text weight", None, picked, Look { weight: Some(w), ..Default::default() }, |t| t.weight = w);
+    }
+
+    /// A narrower or wider face of the family (condensed, expanded), where it has one.
+    pub fn width(cx: &mut PanelCx<'_>, picked: Option<&Value>, w: f64) {
+        look(cx, "Text width", None, picked, Look { stretch: Some(w), ..Default::default() }, |_| {});
+    }
+
+    pub fn italic(cx: &mut PanelCx<'_>, picked: Option<&Value>, on: bool) {
+        look(cx, "Text italic", None, picked, Look { italic: Some(on), ..Default::default() }, |_| {});
     }
 
     pub fn align(cx: &mut PanelCx<'_>, a: String) {
         set_defaults(|t| t.align = a.clone());
         say(cx, ops::update_texts(&mut cx.store.borrow_mut(), "Text alignment", None, None, move |t| t["align"] = json!(a)));
+    }
+}
+
+/// The widths the Width box offers for a family: those it has here, and the one the text has now even when the family lacks it.
+pub(super) fn width_choices(font: &str, now: f64) -> Vec<f64> {
+    let mut list = fl_text::fonts::widths(font);
+    if !list.contains(&now) {
+        list.push(now);
+        list.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    }
+    list
+}
+
+/// What a size says when the letters have more than one.
+pub(super) const MIXED: &str = "Mixed";
+
+/// The font button's words for text in this font, or in several.
+pub(super) fn font_now(font: &str, several: bool) -> Entry {
+    let e = Entry::font(font);
+    if several { Entry::several(e) } else { e }
+}
+
+pub(super) fn size_words(size: f64, several: bool) -> String {
+    if several { MIXED.into() } else { format!("{}px", fmt(size)) }
+}
+
+/// The same for pixel text.
+pub(super) fn pixel_font_now(t: &fl_text::pixel::PixelTextStyle, mixed: fl_text::parts::Mixed) -> Entry {
+    let e = crate::app::draw::pixel_text::font_entry(&t.font);
+    if mixed.font { Entry::several(e) } else { e }
+}
+
+/// The pixel text font button's answer.
+pub(super) fn pixel_font(f: Picked) {
+    try_look(f.trying.map(|f| Look { font: Some(f), ..Default::default() }));
+    if let Some(f) = f.pick {
+        set_pixel_look(Look { font: Some(f), ..Default::default() });
     }
 }
 
@@ -81,23 +142,39 @@ pub(super) fn align_index(a: &str) -> usize {
 impl super::ToolOptionsPanel {
     /// The Text tool's options on a pixel layer (`PixelTextOptions.tsx`): the font, the size in whole pixels, bold, spacing and line up.
     pub(super) fn pixel_text(&mut self, ui: &mut Ui, sk: Skin) {
-        use crate::app::draw::pixel_text::{set_style, style};
-        use fl_text::pixel::{PixelAlign, PixelFont, MAX_LINE_GAP, MAX_SCALE, MAX_SPACING, MIN_LINE_GAP, MIN_SCALE, PIXEL_FONTS};
-        let t = style();
+        use crate::app::draw::pixel_text::{font_choices, set_style};
+        use fl_text::pixel::{PixelAlign, MAX_LINE_GAP, SLIDER_SCALE, MAX_SIZE, MAX_SPACING, MIN_LINE_GAP, MIN_SCALE, MIN_SIZE};
+        let (t, mixed) = shown_style();
         controls::tip(ui, sk, "Click on the picture and type. Press Esc when you're done.");
         ui.add_space(GAP);
-        let names: Vec<&str> = PIXEL_FONTS.iter().map(|f| f.name).collect();
-        if let Some(i) = controls::choice(ui, sk, "pxt-font", "Font", &names, t.font as usize, true) {
-            set_style(|s| s.font = if i == 1 { PixelFont::Tiny } else { PixelFont::Classic });
+        if !controls::is_hidden(&"pxt-font") {
+            controls::head(ui, sk, "Font", None);
+            ui.add_space(4.0);
+            let w = ui.available_width();
+            let f = font_picker_live(ui, sk, "pxt-font", w, &pixel_font_now(&t, mixed), || font_choices(&t.font));
+            pixel_font(f);
+            ui.add_space(GAP);
         }
-        ui.add_space(GAP);
-        let shown = if t.scale == 1 { "Normal".to_string() } else { format!("{} times bigger", t.scale) };
-        if let Some(v) = slider(ui, sk, "pxt-size", "Size", t.scale as f64, &SliderSpec::new(MIN_SCALE as f64, MAX_SCALE as f64).step(1.0), &shown, true).value {
-            set_style(|s| s.scale = v.round() as i64);
+        if t.font.is_builtin() {
+            let shown = if mixed.size { MIXED.to_string() } else if t.scale == 1 { "Normal".to_string() } else { format!("{} times bigger", t.scale) };
+            if let Some(v) = slider(ui, sk, "pxt-size", "Size", t.scale as f64, &SliderSpec::new(MIN_SCALE as f64, (t.scale.max(SLIDER_SCALE)) as f64).step(1.0), &shown, true).value {
+                set_pixel_look(Look { scale: Some(v.round()), ..Default::default() });
+            }
+        } else {
+            let shown = if mixed.size { MIXED.to_string() } else { format!("{} pixels tall", t.size) };
+            if let Some(v) = slider(ui, sk, "pxt-px", "Size", t.size as f64, &SliderSpec::new(MIN_SIZE as f64, MAX_SIZE as f64).step(1.0), &shown, true).value {
+                set_pixel_look(Look { size: Some(v.round()), ..Default::default() });
+            }
         }
         ui.add_space(GAP);
         if controls::toggle(ui, sk, "pxt-bold", "Bold", t.bold, true) {
-            set_style(|s| s.bold = !t.bold);
+            set_pixel_look(Look { bold: Some(!t.bold), ..Default::default() });
+        }
+        if !t.font.is_builtin() {
+            ui.add_space(GAP);
+            if controls::toggle(ui, sk, "pxt-italic", "Italic", t.italic, true) {
+                set_pixel_look(Look { italic: Some(!t.italic), ..Default::default() });
+            }
         }
         ui.add_space(GAP);
         let shown = format!("{} pixel{} extra", t.spacing, if t.spacing == 1 { "" } else { "s" });
@@ -124,7 +201,7 @@ impl super::ToolOptionsPanel {
             set_style(|s| s.align = [PixelAlign::Left, PixelAlign::Center, PixelAlign::Right][i]);
         }
         ui.add_space(4.0);
-        controls::tip(ui, sk, "Alt and the arrow keys nudge the words one pixel.");
+        controls::tip(ui, sk, "Alt and the arrow keys nudge the words one pixel. Click finished words to type into them again.");
     }
 
     /// The Text tool's options, and the picked text's.
@@ -142,50 +219,48 @@ impl super::ToolOptionsPanel {
             ui.add_space(GAP);
         }
         // Font.
-        let font = one.as_ref().and_then(|t| s(t, "font")).unwrap_or(&d.font).to_string();
-        controls::head(ui, sk, "Font", None);
-        ui.add_space(4.0);
-        let (shipped, system) = fl_text::fonts::replacement_fonts(std::slice::from_ref(&font));
-        let here = fl_text::fonts::font_is_here(&font);
-        let mut pick: Option<String> = None;
-        egui::ComboBox::from_id_salt("text-font").width(ui.available_width()).selected_text(if here { font.clone() } else { format!("{font} (not on this computer)") }).show_ui(ui, |ui| {
-            for f in shipped.iter().chain(system.iter()) {
-                if ui.selectable_label(f.eq_ignore_ascii_case(&font), f).clicked() {
-                    pick = Some(f.clone());
-                }
-            }
-        });
-        if let Some(f) = pick {
-            apply::font(cx, f);
+        let (now, mixed) = one.as_ref().map(shown).unwrap_or_default();
+        let font = now.font.clone().unwrap_or_else(|| d.font.clone());
+        if !controls::is_hidden(&"text-font") {
+            controls::head(ui, sk, "Font", None);
+            ui.add_space(4.0);
+            let w = ui.available_width();
+            let f = font_picker_live(ui, sk, "text-font", w, &font_now(&font, mixed.font), || font_entries(&font));
+            apply::font(cx, one.as_ref(), f);
         }
         ui.add_space(GAP);
         // Size.
-        let size = one.as_ref().map(|t| f_or(t, "size", d.size)).unwrap_or(d.size);
-        let o = slider(ui, sk, "text-size", "Size", size, &SliderSpec::new(6.0, 400.0).curved(400.0).step(1.0), &format!("{}px", fmt(size)), true);
+        let size = now.size.unwrap_or(d.size);
+        let o = slider(ui, sk, "text-size", "Size", size, &SliderSpec::new(6.0, 400.0).curved(400.0).step(1.0), &size_words(size, mixed.size), true);
         if let Some(v) = o.value {
-            apply::size(cx, one.as_ref().and_then(|t| s(t, "id")).map(str::to_string), v);
+            apply::size(cx, one.as_ref(), v);
         }
         ui.add_space(GAP);
         // Weight and italic.
-        let weight = one.as_ref().map(|t| f_or(t, "weight", d.weight)).unwrap_or(d.weight);
+        let weight = now.weight.unwrap_or(d.weight);
         let labels: Vec<&str> = WEIGHTS.iter().map(|w| w.1).collect();
         if let Some(i) = controls::choice(ui, sk, "text-weight", "Weight", &labels, weight_at(weight), true) {
-            apply::weight(cx, WEIGHTS[i].0);
+            apply::weight(cx, one.as_ref(), WEIGHTS[i].0);
         }
         ui.add_space(GAP);
+        // Width: only for a family that comes in more than one (or text already set to another).
         if one.is_some() {
-            let italic = one.as_ref().and_then(|t| t.get("italic")).and_then(Value::as_bool).unwrap_or(false);
+            let stretch = now.stretch.unwrap_or(100.0);
+            let list = width_choices(&font, stretch);
+            if list.len() > 1 {
+                let labels: Vec<String> = list.iter().map(|w| fl_text::fonts::width_name(*w)).collect();
+                let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+                let at = list.iter().position(|w| *w == stretch).unwrap_or(0);
+                if let Some(i) = controls::choice(ui, sk, "text-width", "Width", &labels, at, true) {
+                    apply::width(cx, one.as_ref(), list[i]);
+                }
+                ui.add_space(GAP);
+            }
+        }
+        if one.is_some() {
+            let italic = now.italic.unwrap_or(false);
             if controls::toggle(ui, sk, "text-italic", "Italic", italic, true) {
-                say(
-                    cx,
-                    ops::update_texts(&mut cx.store.borrow_mut(), "Text italic", None, None, move |t| {
-                        if italic {
-                            t.as_object_mut().map(|o| o.remove("italic"));
-                        } else {
-                            t["italic"] = json!(true);
-                        }
-                    }),
-                );
+                apply::italic(cx, one.as_ref(), !italic);
             }
             ui.add_space(GAP);
         }
@@ -212,8 +287,43 @@ impl super::ToolOptionsPanel {
             say(cx, ops::update_texts(&mut cx.store.borrow_mut(), "Text letter spacing", Some(format!("text-ls-{id}")), None, move |t| t["letterSpacing"] = json!(v)));
         }
         ui.add_space(GAP);
+        // An outline round the letters (a stroke): how thick, and in what colour.
+        let ow = f_or(&t, "outlineWidth", 0.0);
+        let shown = if ow > 0.0 { format!("{}px", fmt(ow)) } else { "None".to_string() };
+        let o = slider(ui, sk, "text-outline", "Outline", ow, &SliderSpec::new(0.0, 40.0).step(0.5), &shown, true);
+        if let Some(v) = o.value {
+            let v = (v * 2.0).round() / 2.0;
+            say(
+                cx,
+                ops::update_texts(&mut cx.store.borrow_mut(), "Text outline", Some(format!("text-ow-{id}")), None, move |t| {
+                    if v > 0.0 {
+                        t["outlineWidth"] = json!(v);
+                        if t.get("outlineColor").and_then(Value::as_str).is_none() {
+                            t["outlineColor"] = json!("#000000");
+                        }
+                    } else if let Some(o) = t.as_object_mut() {
+                        o.remove("outlineWidth");
+                    }
+                }),
+            );
+        }
+        if ow > 0.0 {
+            ui.add_space(4.0);
+            let hex = s(&t, "outlineColor").unwrap_or("#000000").to_string();
+            controls::head(ui, sk, "Outline colour", Some(&hex));
+            ui.add_space(2.0);
+            let field = controls::ColourField { id: egui::Id::unique(("text-outline-colour", &id)), label: "Outline colour", value: &hex, alpha: false, why: "", size: 26.0, ring: false, square: false, edge: 1.0, quick: true };
+            if let Some(v) = controls::colour_field(ui, sk, &field).changed {
+                let v = fl_doc::colour::solid_of(&v);
+                say(cx, ops::update_texts(&mut cx.store.borrow_mut(), "Text outline colour", None, None, move |t| t["outlineColor"] = json!(v)));
+            }
+        }
+        ui.add_space(GAP);
         self.text_path_fields(ui, cx, sk, &t);
-        self.text_animators(ui, cx, sk, &t);
+        // Letter animations only play with frames, so a still drawing leaves them out until Add animation.
+        if cx.shell.env.animated {
+            self.text_animators(ui, cx, sk, &t);
+        }
         if controls::button(ui, sk, "text-convert", "Convert to shapes", true, true).clicked() {
             cx.shell.request("text.toShapes");
         }

@@ -5,6 +5,7 @@
   "icon": "sliders",
   "zone": "right",
   "order": 10,
+  "startsAway": true,
   "help": "tool-options"
  },
  {
@@ -202,6 +203,15 @@
   "zone": "right",
   "order": 82,
   "help": "pixel-slices"
+ },
+ {
+  "id": "font",
+  "title": "Font",
+  "icon": "font",
+  "zone": "right",
+  "order": 84,
+  "startsAway": true,
+  "help": "make-a-font"
  },
  {
   "id": "quests",

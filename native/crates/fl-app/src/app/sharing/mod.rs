@@ -848,7 +848,7 @@ impl Sharing {
             let p = std::path::PathBuf::from(dir).join("review-comments.json");
             p.exists().then_some(p)
         } else {
-            rfd::FileDialog::new().set_title("Bring in review comments").add_filter("Review comments", &["json"]).pick_file()
+            crate::app::files::picker::Picker::new().set_title("Bring in review comments").add_filter("Review comments", &["json"]).pick_file()
         };
         let Some(path) = picked else { return };
         let Ok(text) = std::fs::read_to_string(&path) else {
@@ -897,7 +897,7 @@ impl Sharing {
         let target = if let Some(dir) = std::env::var_os("FRAMELING_AUTOMATION_DIR") {
             Some(std::path::PathBuf::from(dir).join("my-review-comments.json"))
         } else {
-            rfd::FileDialog::new().set_title("Save my comments").set_file_name("my-review-comments.json").add_filter("Review comments", &["json"]).save_file()
+            crate::app::files::picker::Picker::new().set_title("Save my comments").set_file_name("my-review-comments.json").add_filter("Review comments", &["json"]).save_file()
         };
         let Some(p) = target else { return };
         match std::fs::write(&p, text) {

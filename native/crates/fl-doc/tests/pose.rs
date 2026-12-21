@@ -149,6 +149,7 @@ fn test_kinds() -> Kinds {
             let q = apply(m, f(sh, "x"), f(sh, "y"));
             with(&with(&with(sh, "x", num(q.0)), "y", num(q.1)), "r", num(f(sh, "r") * matrix_scale(m)))
         }),
+        own_box: None,
         moving: Some(Box::new(|sh| jv::has(sh, "moves"))),
         pose: Some(Box::new(|_doc, sh, local, env| {
             let mut out = with(&with(sh, "x", num(f(sh, "x") + local * 2.0)), "y", num(f(sh, "y") + sin(local)));
@@ -543,6 +544,14 @@ fn editing_steps(base: &Value) -> Value {
     Value::Array(steps)
 }
 
+/// Does a folder case hold folders nested past 8 levels? That was as deep as they went in the app these answers came from; they go much
+/// deeper now (`boards/folders.rs` and `fl-format/src/load/shapes.rs` hold the new depth).
+fn past_the_old_depth(c: &Value) -> bool {
+    let Some(a) = c["a"].get(0) else { return false };
+    let folders = a.get("folders").unwrap_or(a);
+    folders.as_object().is_some_and(|f| f.keys().any(|id| fl_doc::folders::folder_chain(Some(folders), Some(id)).len() > 8))
+}
+
 /// Runs every case of one function name (or all), collecting what differs.
 #[test]
 fn pure_functions_match() {
@@ -557,7 +566,7 @@ fn pure_functions_match() {
         *by_fn.entry(s(c, "fn").unwrap().to_string()).or_default() += 1;
         counting_ids();
         let got = run_case(c, docs, &kinds);
-        if !same(&got, &c["out"]) {
+        if !same(&got, &c["out"]) && !past_the_old_depth(c) {
             bad.push(format!("case {i} {} {}: {}", s(c, "fn").unwrap(), short(&c["a"]), diff(&got, &c["out"], "out").unwrap_or_else(|| "differs".into())));
         }
     }

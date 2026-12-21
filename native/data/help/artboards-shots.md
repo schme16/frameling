@@ -11,4 +11,4 @@ For animation, think of each [artboard](help:artboards) as a **shot**: it has it
 **Export them:**
 - **All in order, as one** makes one video or GIF of every shot back to back. Each shot becomes a named clip, and its sounds and markers come along. With **Sprite sheet**, every board is a frame of one sprite instead.
 - **Each as its own file** gives a file per shot.
-- **This artboard** exports just the one you have open.
+- **Frames** (instead of **Artboards**) exports just the one you have open.

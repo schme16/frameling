@@ -96,11 +96,26 @@ fn signed_area(r: &Ring) -> f64 {
 
 /// The letters of a text shape as outlines in the stage's space: curves back in, overlaps joined, holes kept.
 pub fn text_outlines(shape: &Value) -> Vec<Value> {
+    outlines_where(shape, &|_| true)
+}
+
+/// The same, one set for each colour the words are drawn in, in the order they first come: None is the text's own colour.
+pub fn text_outlines_by_colour(shape: &Value) -> Vec<(Option<String>, Vec<Value>)> {
+    let mut colours: Vec<Option<String>> = Vec::new();
+    for p in pieces(shape) {
+        if !colours.contains(&p.color) {
+            colours.push(p.color);
+        }
+    }
+    colours.into_iter().map(|c| { let o = outlines_where(shape, &|p| p.color == c); (c, o) }).filter(|(_, o)| !o.is_empty()).collect()
+}
+
+fn outlines_where(shape: &Value, keep: &dyn Fn(&crate::draw::Piece) -> bool) -> Vec<Value> {
     let m = kurbo::Affine::new(text_matrix(shape));
     let mut outer: Vec<MultiPolygon> = Vec::new();
     let mut holes: Vec<MultiPolygon> = Vec::new();
     for p in pieces(shape) {
-        if p.alpha < 0.5 {
+        if p.alpha < 0.5 || !keep(&p) {
             continue;
         }
         let path = m * &p.path;
@@ -142,4 +157,86 @@ pub fn text_to_fill(shape: &Value, id: &str) -> Option<Value> {
         out["group"] = g.clone();
     }
     Some(out)
+}
+
+/// The text as shapes: its letters as a fill, and an outlined text's outline as a stroke-only line under them, the two grouped,
+/// so it looks the same and the outline can still be changed. Ids are made by `new_id`.
+pub fn text_to_shapes(shape: &Value, new_id: &mut dyn FnMut(&str) -> String) -> Vec<Value> {
+    let by_colour = text_outlines_by_colour(shape);
+    if by_colour.len() > 1 {
+        return coloured_shapes(shape, by_colour, new_id);
+    }
+    let letters_id = new_id("sh");
+    let Some(mut letters) = text_to_fill(shape, &letters_id) else { return Vec::new() };
+    let Some((ow, oc)) = crate::draw::outline_of(shape) else { return vec![letters] };
+    // The outline is in the text's own units; the traced letters have its transform in them, so it grows with the text.
+    let [a, b, c, d, ..] = text_matrix(shape);
+    let ow = ow * (a * d - b * c).abs().sqrt();
+    let group = shape.get("group").and_then(Value::as_str).map(String::from).unwrap_or_else(|| new_id("g"));
+    letters["group"] = json!(group);
+    let edge = json!({
+        "id": new_id("sh"), "type": "path", "group": group, "paths": letters["paths"].clone(), "fill": null,
+        "stroke": {"color": oc, "width": ow * 2.0, "join": "round", "cap": "round"},
+        "opacity": letters["opacity"].clone(),
+    });
+    vec![edge, letters]
+}
+
+/// Text whose words have colours of their own: a fill for each colour, grouped, over the outline when it has one.
+fn coloured_shapes(shape: &Value, by_colour: Vec<(Option<String>, Vec<Value>)>, new_id: &mut dyn FnMut(&str) -> String) -> Vec<Value> {
+    let group = shape.get("group").and_then(Value::as_str).map(String::from).unwrap_or_else(|| new_id("g"));
+    let own = shape.get("color").cloned().unwrap_or(json!("#000000"));
+    let opacity = shape.get("opacity").cloned().unwrap_or(json!(1));
+    let mut out = Vec::new();
+    if let Some((ow, oc)) = crate::draw::outline_of(shape) {
+        let [a, b, c, d, ..] = text_matrix(shape);
+        let ow = ow * (a * d - b * c).abs().sqrt();
+        out.push(json!({
+            "id": new_id("sh"), "type": "path", "group": group, "paths": text_outlines(shape), "fill": null,
+            "stroke": {"color": oc, "width": ow * 2.0, "join": "round", "cap": "round"}, "opacity": opacity,
+        }));
+    }
+    for (c, paths) in by_colour {
+        let color = c.map_or_else(|| own.clone(), Value::String);
+        out.push(json!({ "id": new_id("sh"), "type": "fill", "group": group, "paths": paths, "color": color, "opacity": opacity }));
+    }
+    out
+}
+
+#[cfg(test)]
+mod outline_shapes_tests {
+    use super::*;
+
+    fn text(extra: Value) -> Value {
+        let mut t = json!({"id": "t", "type": "text", "text": "Ho", "font": "Nunito", "size": 40, "weight": 700, "align": "left", "color": "#ff0000", "opacity": 1,
+            "transform": {"x": 10, "y": 80, "rotation": 0, "scaleX": 2, "scaleY": 2, "skew": 0}});
+        for (k, v) in extra.as_object().unwrap() {
+            t[k] = v.clone();
+        }
+        t
+    }
+
+    #[test]
+    fn an_outlined_text_becomes_its_outline_under_its_letters_grouped() {
+        let mut n = 0;
+        let mut id = |p: &str| {
+            n += 1;
+            format!("{p}{n}")
+        };
+        let plain = text_to_shapes(&text(json!({})), &mut id);
+        if plain.is_empty() {
+            panic!("Nunito should trace");
+        }
+        assert_eq!(plain.len(), 1, "no outline, just the letters");
+        let made = text_to_shapes(&text(json!({"outlineWidth": 3, "outlineColor": "#00ff00"})), &mut id);
+        assert_eq!(made.len(), 2);
+        let (edge, letters) = (&made[0], &made[1]);
+        assert_eq!((edge["type"].as_str(), letters["type"].as_str()), (Some("path"), Some("fill")));
+        assert!(edge["fill"].is_null());
+        assert_eq!(edge["stroke"]["color"].as_str(), Some("#00ff00"));
+        assert!((edge["stroke"]["width"].as_f64().unwrap() - 12.0).abs() < 1e-9, "3 each side, doubled by the text's 2x size");
+        assert_eq!(edge["group"], letters["group"]);
+        assert!(edge["group"].is_string());
+        assert_eq!(edge["paths"], letters["paths"]);
+    }
 }

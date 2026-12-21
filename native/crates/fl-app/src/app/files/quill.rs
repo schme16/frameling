@@ -187,17 +187,60 @@ fn says_with(ui: &mut Ui, cx: &Cx, qx: &Qx, width: f32, make: &dyn Fn(&egui::Pai
     let (row, _) = ui.allocate_exact_size(vec2(width, h), Sense::hover());
     qx.q.paint(&p, pos2(row.left(), row.center().y - side / 2.0), clip, size);
     let b = Rect::from_min_size(pos2(row.left() + side + 4.0, row.center().y - bh / 2.0), vec2(bw, bh));
-    let rad = cr(m.radius);
+    bubble(&p, pal, m.radius, b, true);
+    p.galley(pos2(b.left() + 14.0 + 1.0, b.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+}
+
+/// A speech bubble in `b`, with its tail pointing left at him when `tail` (a 10px square turned 45 degrees, its left two sides lined).
+fn bubble(p: &egui::Painter, pal: &crate::app::shell::theme::Palette, radius: f32, b: Rect, tail: bool) {
+    let rad = cr(radius);
     p.rect_filled(b, rad, pal.raised);
     p.rect_stroke(b, rad, Stroke::new(1.0, pal.line), StrokeKind::Inside);
-    // The tail: a 10px square turned 45 degrees, its left two sides lined, pointing at him.
+    if !tail {
+        return;
+    }
     let c = pos2(b.left() - 1.0, b.bottom() - 19.0);
     let d = 5.0 * std::f32::consts::SQRT_2;
     let pts = [pos2(c.x - d, c.y), pos2(c.x, c.y - d), pos2(c.x + d, c.y), pos2(c.x, c.y + d)];
     p.add(egui::Shape::convex_polygon(pts.to_vec(), pal.raised, Stroke::NONE));
     p.line_segment([pts[1], pts[0]], Stroke::new(1.0, pal.line));
     p.line_segment([pts[0], pts[3]], Stroke::new(1.0, pal.line));
-    p.galley(pos2(b.left() + 14.0 + 1.0, b.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+}
+
+/// Quill with several bubbles one above the other, the first with its tail at him: he says a few things in a row. With him elsewhere on
+/// the screen the words stand alone as plain paragraphs.
+pub fn says_many(ui: &mut Ui, cx: &Cx, qx: &Qx, width: f32, texts: &[String], clip: &[Beat], size: f32) {
+    let (pal, look) = (cx.pal, cx.look);
+    let m = look.metrics();
+    let (f, lh) = (font(look, 400, m.fs), m.fs * 1.4);
+    let p = ui.painter().clone();
+    if !qx.here {
+        for t in texts {
+            let g = wrapped(&p, t, f.clone(), pal.text, width, lh, egui::Align::Min);
+            let (r, _) = ui.allocate_exact_size(g.size(), Sense::hover());
+            p.galley(r.min, g, Color32::PLACEHOLDER);
+            ui.add_space(6.0);
+        }
+        return;
+    }
+    let side = qx.q.drawn(size);
+    let bw = width - side - 4.0;
+    let gaps = 8.0;
+    let galleys: Vec<_> = texts.iter().map(|t| wrapped(&p, t, f.clone(), pal.text, bw - 28.0, lh, egui::Align::Min)).collect();
+    let heights: Vec<f32> = galleys.iter().map(|g| g.size().y + 20.0 + 2.0).collect();
+    let column = heights.iter().sum::<f32>() + gaps * (heights.len().max(1) - 1) as f32;
+    let h = side.max(column);
+    let (row, _) = ui.allocate_exact_size(vec2(width, h), Sense::hover());
+    let top = row.top() + (h - column) / 2.0;
+    // With more words than he is tall he stands level with the first bubble, so its tail points at him.
+    qx.q.paint(&p, pos2(row.left(), if column >= side { top } else { row.center().y - side / 2.0 }), clip, size);
+    let mut y = top;
+    for (i, (g, bh)) in galleys.into_iter().zip(heights).enumerate() {
+        let b = Rect::from_min_size(pos2(row.left() + side + 4.0, y), vec2(bw, bh));
+        bubble(&p, pal, m.radius, b, i == 0);
+        p.galley(pos2(b.left() + 14.0 + 1.0, b.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+        y += bh + gaps;
+    }
 }
 
 /// An empty spot with Quill and a friendly line (`QuillEmpty`): him, then the words in the middle. With him turned off, `plain`.

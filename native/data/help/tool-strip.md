@@ -14,7 +14,7 @@ Press its button or its key.
 
 Switch between a vector layer and a pixel layer and nothing moves, so your hand can learn the strip. A tool that doesn't work on the layer you're on is left off the strip, so the strip is shorter and everything else stays exactly where it was: Shade, Dither, Spray and the Magic wand wait out of sight on a vector layer (the soft brushes and the Retouch tools stay in their pull-outs, greyed), and Text, Gradient and the curve tools on a pixel layer. To see every tool all the time, set **Tools that do not work here** to **Grey them out** in **Preferences, General**. They wait where they sit, and resting on one says why.
 
-While they're out of sight, the switch at the top shows which kind of layer you're on. Press the other side to jump to a layer they work on, or right-click it to see them greyed out instead. [Which layer you're drawing on](help:drawing-mode) says more.
+While they're out of sight, the group's name says how many (**3 off**). Rest on it to read which, or press **Ctrl+Alt+X** to go to the other kind of layer. To see them greyed out instead, use **Preferences, General**. [Tools follow the layer](help:drawing-mode) says more.
 
 A few tools share one place with their pixel twin: the Lasso, Polygon select, Magnetic lasso and Select each have one button that picks the one for the layer you're on, so changing layer never loses your lasso.
 

@@ -22,7 +22,7 @@ use super::{Cx, Draw};
 use fl_doc::jv::{list, s};
 use fl_doc::store::UiPatch;
 use fl_pen::stream::ToolPointer;
-use maths::{angle_from_pivot, corners, hit_box, move_box, move_pivot, skew_box, stretch_box, turn_box, BoxHit, Frame, Handle, Pt};
+use maths::{angle_from_pivot, corners, place, hit_box, move_box, move_pivot, skew_box, stretch_box, turn_box, BoxHit, Frame, Handle, Pt};
 
 pub use cmds::{register, Info, PutBackFirst, XCmd};
 pub use session::Xform;
@@ -203,7 +203,7 @@ impl Draw {
                 let edge = !handle.is_corner();
                 if edge && skewing {
                     let snap = !shift_key && e.shift;
-                    self.xf_set_frame(skew_box(&f0, handle, (e.x, e.y), e.alt, snap), cur.pivot, Some("Slant"));
+                    self.xf_set_frame(skew_box(&f0, handle, start, (e.x, e.y), e.alt, snap), cur.pivot, Some("Slant"));
                 } else {
                     // Corners and sides pull on guides and the page, like Select does.
                     let p = if pixel {
@@ -300,7 +300,7 @@ fn js_round(v: f64) -> f64 {
 pub fn arrow_for(f: &Frame, h: Handle, skewing: bool) -> Cursor {
     let r = &f.r0;
     let centre = (r.x + r.w / 2.0, r.y + r.h / 2.0);
-    let c = fl_geom::matrix::apply(&f.m, centre.0, centre.1);
+    let c = place(f, centre);
     let at = match h {
         Handle::Nw => (r.x, r.y),
         Handle::N => (r.x + r.w / 2.0, r.y),
@@ -311,7 +311,7 @@ pub fn arrow_for(f: &Frame, h: Handle, skewing: bool) -> Cursor {
         Handle::Sw => (r.x, r.y + r.h),
         Handle::W => (r.x, r.y + r.h / 2.0),
     };
-    let p = fl_geom::matrix::apply(&f.m, at.0, at.1);
+    let p = place(f, at);
     let mut a = (p.1 - c.1).atan2(p.0 - c.0);
     // A slant moves along the side, so its arrow points that way, a quarter turn from the squash arrow.
     if skewing {

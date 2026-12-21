@@ -148,6 +148,8 @@ impl Draw {
             if let Some(sh) = shapes.iter_mut().find(|x| s(x, "id") == Some(id.as_str()) && editable(x)) {
                 if let Some(slot) = sh.get_mut("paths").and_then(|p| p.get_mut(sub)) {
                     *slot = sp;
+                    // Edited by hand: no longer the shape that was turned.
+                    fl_doc::shape_geom::set_axes(sh, None);
                 }
             }
         });

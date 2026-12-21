@@ -10,6 +10,7 @@ pub mod cli;
 pub mod dialog;
 pub mod job;
 mod artboards;
+mod items;
 mod more;
 mod player;
 mod third;
@@ -20,6 +21,7 @@ mod tests;
 
 use crate::app::ask::{Action, Kind as AskKind, ToastOpts};
 use crate::app::files::saver::show_in_folder;
+use crate::app::files::names::name_after_file;
 use crate::app::files::snapshot::{Progress as Copy, SLICE, SnapJob, Snapshot};
 use crate::app::prefs::widgets::Cx;
 use crate::app::shell::commands::Handler;
@@ -29,7 +31,7 @@ use fl_doc::store::Store;
 use fl_export::artboard_export::Mode;
 use fl_export::plan::{plan_export, with_real_size, Plan};
 use fl_export::run::{run_export, Made, Output, Progress, RunCtx, Stop};
-use fl_export::settings::{format_info, ExportSettings};
+use fl_export::settings::{format_info, ExportSettings, Items};
 use job::{pick_each_target, pick_target, starting_settings, write_made, Saved, Target, Written};
 use serde_json::Value;
 use std::cell::RefCell;
@@ -50,6 +52,10 @@ enum Cmd {
     All,
     /// Pack artboards into one sprite sheet: the window opens on Sprite sheet with "Packed onto one sheet" picked.
     Atlas,
+    /// File > Export > Layers...: the window opens with Layers picked.
+    Layers,
+    /// Export picked layers...: the window opens with just the layers picked in the layer list ticked.
+    PickedLayers,
     /// Play all artboards in order: the shots player.
     Play,
 }
@@ -88,8 +94,10 @@ struct Run {
     settings: ExportSettings,
     plan: Plan,
     target: Target,
-    /// Exporting several artboards: how, which ones, and the window's row as it was (so Cancel puts it back).
-    atlas: Option<(Mode, Vec<String>, artboards::Atlas)>,
+    /// Several layers or artboards: what they are, how they go out and how many. None for one plain export.
+    many: Option<(Items, Mode, usize)>,
+    /// How the shots fit, as the window had it (so Cancel puts it back).
+    atlas: artboards::Atlas,
 }
 
 enum Stage {
@@ -131,6 +139,9 @@ pub struct Export {
     all_pending: bool,
     /// Exporting several artboards was asked for: how, and which ones (none given means all). The next window opens on it.
     boards_next: Option<(Mode, Vec<String>)>,
+    /// The next window opens with Layers picked.
+    /// Which of them start ticked (none given means the ones that show).
+    layers_next: Option<Vec<String>>,
     /// The shots player, while its window is up.
     player: Option<player::Player>,
     /// Timelapse of a session (`timelapse/`): its commands, badge and window ride on this one's turn each frame.
@@ -153,14 +164,14 @@ impl Export {
 
     pub fn with_saved(ctx: &egui::Context, store: Rc<RefCell<Store>>, saved: Saved) -> Export {
         let tileset = tileset::TilesetExport::new(ctx, store.clone());
-        Export { done: 0, shared: Rc::new(Shared::default()), store: store.clone(), stage: Stage::Idle, saved, ctx: ctx.clone(), demo: None, demo_wait: 0, worst_ms: 0.0, frames: 0, slow: 0, quill: Default::default(), tileset, queue: Default::default(), all_total: 0, all_pending: false, boards_next: None, player: None, timelapse: crate::app::timelapse::Timelapse::new(ctx, store.clone()) }
+        Export { done: 0, shared: Rc::new(Shared::default()), store: store.clone(), stage: Stage::Idle, saved, ctx: ctx.clone(), demo: None, demo_wait: 0, worst_ms: 0.0, frames: 0, slow: 0, quill: Default::default(), tileset, queue: Default::default(), all_total: 0, all_pending: false, boards_next: None, layers_next: None, player: None, timelapse: crate::app::timelapse::Timelapse::new(ctx, store.clone()) }
     }
 
     /// File > Export and Export again, with the keys the catalogue gives them. The formats this version does not make have no command,
     /// so their menu entries and palette lines stay greyed.
     pub fn register(&mut self, shell: &mut Shell) {
         self.timelapse.register(shell);
-        for (id, cmd) in [("file.export", Cmd::Open), ("file.exportAgain", Cmd::Again)] {
+        for (id, cmd) in [("file.export", Cmd::Open), ("file.exportAgain", Cmd::Again), ("file.exportLayers", Cmd::Layers)] {
             let shared = self.shared.clone();
             shell.commands.register(id, Handler::new(move || shared.cmds.borrow_mut().push(cmd)));
         }
@@ -170,6 +181,9 @@ impl Export {
             let shared = self.shared.clone();
             shell.commands.register(id, Handler::new(move || shared.cmds.borrow_mut().push(cmd)).enabled(many(self.store.clone())));
         }
+        // Nothing being edited inside, where the layers are a symbol's or a tile's own.
+        let (shared, st) = (self.shared.clone(), self.store.clone());
+        shell.commands.register("layers.exportPicked", Handler::new(move || shared.cmds.borrow_mut().push(Cmd::PickedLayers)).enabled(move || st.try_borrow().map(|s| !picked_layers(&s).is_empty()).unwrap_or(true)));
         let shared = self.shared.clone();
         shell.commands.register("file.exportAll", Handler::new(move || shared.cmds.borrow_mut().push(Cmd::All)));
         for (id, format) in FORMAT_COMMANDS {
@@ -225,6 +239,8 @@ impl Export {
             self.shared.cmds.borrow_mut().push(Cmd::Open);
             return;
         }
+        // `exportlayers:sheet`: the window with Layers picked.
+        self.layers_next = name.starts_with("exportlayers").then(Vec::new);
         self.demo = name.split_once(':').map(|(_, f)| f.to_string());
         self.demo_wait = 20;
         self.shared.cmds.borrow_mut().push(Cmd::Open);
@@ -277,6 +293,7 @@ impl Export {
             return;
         }
         let boards = self.boards_next.take();
+        let layers = self.layers_next.take();
         let mut st = starting_settings(&self.saved, &snap.doc);
         if let Some(f) = self.demo.take() {
             // `sheet:css` is a sprite sheet with that engine picked.
@@ -300,8 +317,17 @@ impl Export {
         } else {
             let mut d = Box::new(Dialog::new(snap, st, error));
             if let Some((mode, ids)) = boards {
-                d.atlas.mode = mode;
-                d.atlas.ids = (!ids.is_empty()).then_some(ids);
+                items::set_kind(&mut d, Items::Artboards);
+                d.st.items_as = mode.word().map(str::to_string);
+                d.st.pick_ids((!ids.is_empty()).then_some(ids));
+            }
+            if let Some(ids) = layers {
+                items::set_kind(&mut d, Items::Layers);
+                // Several picked layers start as the one picture they make; a pill away they are a file each.
+                if !ids.is_empty() {
+                    d.st.items_as = if ids.len() > 1 { Mode::Merged } else { Mode::Each }.word().map(str::to_string);
+                    d.st.pick_ids(Some(ids));
+                }
             }
             self.stage = Stage::Dialog(d);
         }
@@ -317,8 +343,8 @@ impl Export {
             self.stage = Stage::Dialog(d);
             return;
         }
-        // Each artboard as its own file: into a folder, or one zip, asked once and then remembered (`artboards.exportAs`).
-        if artboards::mode(&d) == Mode::Each {
+        // Each layer or artboard as its own file: into a folder, or one zip, asked once and then remembered (`artboards.exportAs`).
+        if items::many_files(&d) {
             let (tx, rx) = channel();
             let ctx = self.ctx.clone();
             let asked = shell.prefs_win.choices.choose("artboards.exportAs", move |v| {
@@ -335,17 +361,18 @@ impl Export {
         self.pick_where(d, settings, plan, None);
     }
 
-    /// Asks where the file goes, on a thread of its own so the window still turns. `zip` is the answer for several artboards, one file each.
+    /// Asks where the file goes, on a thread of its own so the window still turns. `zip` is the answer for several layers or artboards, one file each.
     fn pick_where(&mut self, d: Box<Dialog>, settings: ExportSettings, plan: Plan, zip: Option<bool>) {
         let (tx, rx) = channel();
         let (picked, name, dir) = (settings.clone(), plan.clone(), self.saved.dir());
-        let set = fl_export::artboard_export::set_name(&d.doc);
+        let what = if items::kind(&d) == Items::Layers { "layers" } else { "artboards" };
+        let set = fl_export::layer_export::set_file_name(&d.doc, &settings, what);
         let ctx = self.ctx.clone();
         std::thread::Builder::new()
             .name("export-where".into())
             .spawn(move || {
                 let target = match zip {
-                    Some(zip) => pick_each_target(zip, &set, &dir),
+                    Some(zip) => pick_each_target(zip, &set, what, &dir),
                     None => pick_target(&picked, &name, &dir),
                 };
                 let _ = tx.send(target);
@@ -357,22 +384,25 @@ impl Export {
 
     fn run(&mut self, d: Box<Dialog>, settings: ExportSettings, plan: Plan, target: Target) {
         let frame = d.frame();
-        let how = artboards::mode(&d);
-        let ids = artboards::chosen(&d);
-        let atlas = (how != Mode::One).then(|| (how, ids.clone(), d.atlas.clone()));
-        // What the worker makes: the open drawing, the artboards joined into a film, each on its own, or all on one sheet.
-        let film = match artboards::film(&d) {
-            Some(Ok(f)) => Some((f.doc.clone(), fl_export::artboard_export::film_settings(&settings))),
+        let (kind, how, ids) = (items::kind(&d), items::mode(&d), items::chosen(&d));
+        let lone = items::lone_layer(&d);
+        let many = (!matches!(how, Mode::One | Mode::Merged) && lone.is_none()).then_some((kind, how, ids.len()));
+        let atlas = d.atlas.clone();
+        // What the worker makes: the open drawing, one layer of it, some layers stacked, the artboards joined into a film, or (below) several things.
+        let other = match (&lone, artboards::film(&d)) {
+            _ if how == Mode::Merged => Some((fl_export::layer_export::merged_doc(&d.doc, &ids), settings.clone())),
+            (Some(id), _) => Some(fl_export::layer_export::one_layer(&d.doc, id, &fl_export::layer_export::layer_names(&d.doc, &ids)[0], &settings, true)),
+            (None, Some(Ok(f))) => Some((f.doc.clone(), fl_export::artboard_export::film_settings(&settings))),
             _ => None,
         };
-        let frames: std::collections::HashMap<String, usize> = if how == Mode::Each {
+        let frames: std::collections::HashMap<String, usize> = if kind == Items::Artboards && how == Mode::Each {
             ids.iter().map(|id| (id.clone(), crate::app::boards::underlay::remembered_frame(id, fl_export::plan::doc_length(&fl_doc::boards::artboard_doc(&d.doc, id))))).collect()
         } else {
             Default::default()
         };
         let zip_each = matches!(target, Target::File(_));
         let title = format!("Exporting {}", format_info(&settings.format).title);
-        let summary = artboards::summary(&d).unwrap_or_else(|| format!("{} frame{}, {} \u{d7} {} px", plan.count, if plan.count == 1 { "" } else { "s" }, plan.width, plan.height));
+        let summary = items::summary(&d).unwrap_or_else(|| format!("{} frame{}, {} \u{d7} {} px", plan.count, if plan.count == 1 { "" } else { "s" }, plan.width, plan.height));
         let snap = d.into_snapshot();
         let (tx, rx) = channel();
         let progress = Arc::new(Mutex::new(Progress { done: 0, total: plan.count, label: "Getting ready".into() }));
@@ -390,17 +420,21 @@ impl Export {
                         wake.request_repaint();
                     };
                     let started = Instant::now();
-                    let made = match how {
-                        Mode::Atlas => fl_export::artboard_atlas::atlas_files(&fl_export::artboard_atlas::AtlasJob { root: &snap.doc, ids: &ids, blobs: &snap.blobs, scale: st2.scale, transparent: st2.transparent, pot: st2.sheet.pot, cancel: &c2, progress: &report, threads })
+                    let layers = || fl_export::layer_export::LayersJob { root: &snap.doc, ids: &ids, blobs: &snap.blobs, settings: &st2, frame, cancel: &c2, progress: &report, threads };
+                    let in_one = |(files, notes): (Vec<(String, Vec<u8>)>, Vec<String>)| {
+                        // The zip's own name is the one that was asked for, so what it is called here is not used.
+                        fl_export::artboard_export::made_of(files, notes, zip_each.then_some("set.zip")).map_err(Stop::Problem)
+                    };
+                    let made = match many.map(|m| (m.0, m.1)) {
+                        Some((Items::Layers, Mode::Joined)) => fl_export::layer_export::layers_together(&layers()),
+                        Some((Items::Layers, _)) => fl_export::layer_export::each_layer(&layers()).and_then(in_one),
+                        Some((_, Mode::Atlas)) => fl_export::artboard_atlas::atlas_files(&fl_export::artboard_atlas::AtlasJob { root: &snap.doc, ids: &ids, blobs: &snap.blobs, scale: st2.scale, transparent: st2.transparent, sheet: &st2.sheet, trim: st2.trims(), name: fl_export::plan::typed_name(&st2), cancel: &c2, progress: &report, threads })
                             .map(|(files, main)| Made { output: Output::Files { folder: String::new(), files, main }, notes: vec![] }),
-                        Mode::Each => {
+                        Some((_, Mode::Each)) => {
                             let of = |id: &str, _len: usize| frames.get(id).copied().unwrap_or(0);
-                            fl_export::artboard_export::each_files(&fl_export::artboard_export::EachJob { root: &snap.doc, ids: &ids, blobs: &snap.blobs, settings: &st2, frame_of: &of, cancel: &c2, progress: &report, threads }).and_then(|(files, notes)| {
-                                let zip = zip_each.then(|| format!("{}-artboards.zip", fl_export::artboard_export::set_name(&snap.doc)));
-                                fl_export::artboard_export::made_of(files, notes, zip.as_deref()).map_err(Stop::Problem)
-                            })
+                            fl_export::artboard_export::each_files(&fl_export::artboard_export::EachJob { root: &snap.doc, ids: &ids, blobs: &snap.blobs, settings: &st2, frame_of: &of, cancel: &c2, progress: &report, threads }).and_then(in_one)
                         }
-                        _ => match &film {
+                        _ => match &other {
                             Some((doc, fst)) => run_export(&RunCtx { doc, blobs: &snap.blobs, settings: fst, current_frame: frame, cancel: &c2, progress: &report, threads }),
                             None => run_export(&RunCtx { doc: &snap.doc, blobs: &snap.blobs, settings: &st2, current_frame: frame, cancel: &c2, progress: &report, threads }),
                         },
@@ -425,7 +459,7 @@ impl Export {
                 ctx.request_repaint();
             })
             .expect("a thread to export on");
-        self.stage = Stage::Running(Run { rx, progress, cancel, title, summary, settings, plan, target, atlas }, None);
+        self.stage = Stage::Running(Run { rx, progress, cancel, title, summary, settings, plan, target, many, atlas }, None);
     }
 
     /// Once a frame: takes the commands, copies a slice, draws the window that is up, and moves to the next step when the person has
@@ -441,6 +475,11 @@ impl Export {
         if let Some(doc) = other {
             if matches!(self.stage, Stage::Idle) {
                 let st = self.store.borrow();
+                // One artboard's copy carries the drawing's own name, so it goes by the file's name too; one with a name of its own keeps it.
+                let mut doc = doc;
+                if fl_doc::jv::s(&doc, "name") == fl_doc::jv::s(&st.root_doc(), "name") {
+                    name_after_file(&mut doc, st.ui().file_path.as_deref());
+                }
                 let snap = Snapshot { doc, blobs: st.blobs.clone(), steps: None, version: st.doc_version, frame: 0.0, slices: 0, worst_slice_ms: 0.0, restarts: 0 };
                 drop(st);
                 self.open_dialog(snap, None, false, shell);
@@ -468,6 +507,11 @@ impl Export {
             }
             // Anything else asked for ends a run of saved ways.
             self.queue.clear();
+            match c {
+                Cmd::Layers => self.layers_next = Some(Vec::new()),
+                Cmd::PickedLayers => self.layers_next = Some(picked_layers(&self.store.borrow())),
+                _ => {}
+            }
             if matches!(c, Cmd::Atlas) {
                 self.boards_next = Some((Mode::Atlas, Vec::new()));
                 self.demo = Some("sheet".to_string());
@@ -495,7 +539,10 @@ impl Export {
                         self.stage = Stage::Copying { job, again };
                         ctx.request_repaint();
                     }
-                    Copy::Done(snap) => self.open_dialog(*snap, None, again, shell),
+                    Copy::Done(mut snap) => {
+                        name_after_file(&mut snap.doc, self.store.borrow().ui().file_path.as_deref());
+                        self.open_dialog(*snap, None, again, shell);
+                    }
                 }
             }
             Stage::Dialog(mut d) => {
@@ -503,6 +550,7 @@ impl Export {
                 let choices = shell.prefs_win.choices.clone();
                 let words = |id: &str| choices.current_choice(id).unwrap_or_default();
                 (d.atlas.fit, d.atlas.picture, d.atlas.bar) = (words("artboards.fit"), words("artboards.pictureSize"), words("artboards.barColor"));
+                d.hide_name = shell.prefs.stream_safe && self.store.borrow().ui().file_path.is_some();
                 let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
                 let out = dialog::show(ctx, &mut cx, &mut d, true);
                 for (id, now) in [("artboards.fit", &d.atlas.fit), ("artboards.pictureSize", &d.atlas.picture)] {
@@ -568,12 +616,11 @@ impl Export {
 
     fn finished(&mut self, run: Run, done: Done, shell: &mut Shell) {
         let Done { snap, outcome } = done;
+        let doc_id = fl_doc::jv::s(&snap.doc, "id").map(str::to_string);
         let back = |this: &mut Export, error: Option<String>| {
             let mut d = Box::new(Dialog::new(snap, run.settings.clone(), error));
             d.error = d.error.take();
-            if let Some((_, _, a)) = &run.atlas {
-                d.atlas = a.clone();
-            }
+            d.atlas = run.atlas.clone();
             this.stage = Stage::Dialog(d);
         };
         match outcome {
@@ -582,15 +629,16 @@ impl Export {
                 (self.worst_ms, self.frames, self.slow) = (0.0, 0, 0);
                 self.done += 1;
                 self.saved.last = Some(run.settings.clone());
+                self.saved.last_doc = doc_id;
                 self.saved.last_dir = w.shown.parent().map(|p| p.to_string_lossy().into_owned());
                 self.saved.save();
                 let name = w.shown.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 let shown: PathBuf = w.shown.clone();
                 let more = if w.paths.len() > 1 { format!(" and {} more file{}", w.paths.len() - 1, if w.paths.len() == 2 { "" } else { "s" }) } else { String::new() };
-                let said = match &run.atlas {
-                    Some((Mode::Atlas, ids, _)) => format!("Exported {} artboards onto {name}.", ids.len()),
-                    Some((Mode::Each, ids, _)) => {
-                        let what = format!("{} artboard{} as {}", ids.len(), if ids.len() == 1 { "" } else { "s" }, format_info(&run.settings.format).title);
+                let said = match run.many {
+                    Some((Items::Artboards, Mode::Atlas, n)) => format!("Exported {n} artboards onto {name}."),
+                    Some((kind, Mode::Each, n)) => {
+                        let what = items::said(kind, n, &run.settings.format);
                         if matches!(run.target, Target::File(_)) { format!("Exported {what} in {name}.") } else { format!("Exported {what}.") }
                     }
                     _ => format!("Exported {name}{more}."),
@@ -622,13 +670,22 @@ impl Export {
     }
 }
 
+/// The layers picked in the layer list that have a picture to export. None inside a symbol or a tile, whose layers aren't the drawing's.
+fn picked_layers(s: &Store) -> Vec<String> {
+    if s.nested_tag().is_some() || !fl_doc::jv::list(s.doc(), "editing").is_empty() {
+        return Vec::new();
+    }
+    let can: Vec<&str> = fl_export::layer_export::layers_of(s.doc()).into_iter().map(|l| fl_doc::jv::s_or_empty(l, "id")).collect();
+    fl_doc::layer_picks::picked(s.doc(), s.ui()).into_iter().filter(|id| can.contains(&id.as_str())).collect()
+}
+
 /// The settings of each way this drawing keeps, in the order they were saved (one that can't be read is left out).
 fn saved_ways(doc: &Value) -> std::collections::VecDeque<ExportSettings> {
     fl_export::ways::ways_of(doc.get("exports")).iter().filter_map(|w| w.get("settings").cloned()).filter_map(|v| serde_json::from_value::<ExportSettings>(v).ok()).collect()
 }
 
 /// Asked on the worker's thread, when files that are already in the folder would be replaced (`files:writeMany`).
-fn confirm_replace(there: &[String]) -> bool {
+pub(in crate::app) fn confirm_replace(there: &[String]) -> bool {
     let message = if there.len() == 1 { format!("There's already a file called \"{}\" in that folder.", there[0]) } else { format!("{} of these files are already in that folder.", there.len()) };
-    rfd::MessageDialog::new().set_level(rfd::MessageLevel::Warning).set_title("Replace it?").set_description(format!("{message}\n\nReplace it with the new one?")).set_buttons(rfd::MessageButtons::YesNo).show() == rfd::MessageDialogResult::Yes
+    crate::app::files::picker::message().set_level(rfd::MessageLevel::Warning).set_title("Replace it?").set_description(format!("{message}\n\nReplace it with the new one?")).set_buttons(rfd::MessageButtons::YesNo).show() == rfd::MessageDialogResult::Yes
 }

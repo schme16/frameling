@@ -34,7 +34,7 @@ pub struct Preset {
     pub width: f64,
     pub height: f64,
     pub fps: f64,
-    /// Pixel art: the size of one art pixel in document units.
+    /// Pixel art: the size of one art pixel in document units. Always 1 here, so a tool's size is the size it draws.
     pub pixel_size: Option<f64>,
     pub length: Option<f64>,
     /// Pixel art: the art grid, for the card's label.
@@ -44,8 +44,8 @@ pub struct Preset {
 pub const PRESETS: [Preset; 4] = [
     Preset { id: "doodle", title: "Doodle", blurb: "A roomy wide page for sketching and cartoons.", icon: "brush", width: 1280.0, height: 720.0, fps: 12.0, pixel_size: None, length: None, grid: None },
     Preset { id: "square", title: "Square", blurb: "Good for icons, stickers and posts.", icon: "rect", width: 1080.0, height: 1080.0, fps: 12.0, pixel_size: None, length: None, grid: None },
-    Preset { id: "game-sprite", title: "Game sprite", blurb: "Pixel art on a 64 by 64 grid, for characters and tiles.", icon: "pixel", width: 512.0, height: 512.0, fps: 12.0, pixel_size: Some(8.0), length: Some(START_PICTURE), grid: Some((64.0, 64.0)) },
-    Preset { id: "tiny-sprite", title: "Tiny sprite", blurb: "Pixel art on a 32 by 32 grid. Chunky and charming.", icon: "heart", width: 512.0, height: 512.0, fps: 12.0, pixel_size: Some(16.0), length: Some(START_PICTURE), grid: Some((32.0, 32.0)) },
+    Preset { id: "game-sprite", title: "Game sprite", blurb: "Pixel art on a 64 by 64 grid, for characters and tiles.", icon: "pixel", width: 64.0, height: 64.0, fps: 12.0, pixel_size: Some(1.0), length: Some(START_PICTURE), grid: Some((64.0, 64.0)) },
+    Preset { id: "tiny-sprite", title: "Tiny sprite", blurb: "Pixel art on a 32 by 32 grid. Chunky and charming.", icon: "heart", width: 32.0, height: 32.0, fps: 12.0, pixel_size: Some(1.0), length: Some(START_PICTURE), grid: Some((32.0, 32.0)) },
 ];
 
 /// Builds the document for a preset.
@@ -69,7 +69,6 @@ pub struct CustomSpec {
     pub height: f64,
     pub fps: f64,
     pub pixel: bool,
-    pub pixel_size: f64,
     /// Dots per inch, for sizes in mm, cm, in or pt (None is 96). Not used for pixel art.
     pub dpi: Option<f64>,
     /// Whether the drawing starts as an animation. None is how Custom worked before the tickbox: vector drawings animate, pixel
@@ -81,7 +80,7 @@ pub struct CustomSpec {
 
 impl Default for CustomSpec {
     fn default() -> CustomSpec {
-        CustomSpec { name: NAME_START.into(), width: FIRST_VECTOR.0, height: FIRST_VECTOR.1, fps: DEFAULT_FPS, pixel: false, pixel_size: 8.0, dpi: None, animate: Some(false), away: None }
+        CustomSpec { name: NAME_START.into(), width: FIRST_VECTOR.0, height: FIRST_VECTOR.1, fps: DEFAULT_FPS, pixel: false, dpi: None, animate: Some(false), away: None }
     }
 }
 
@@ -107,7 +106,6 @@ impl CustomSpec {
         m.insert("height".into(), n(self.height));
         m.insert("fps".into(), n(self.fps));
         m.insert("pixel".into(), json!(self.pixel));
-        m.insert("pixelSize".into(), n(self.pixel_size));
         if let Some(a) = self.animate {
             m.insert("animate".into(), json!(a));
         }
@@ -131,7 +129,6 @@ impl CustomSpec {
             height: side(num("height"), 1, pixel),
             fps: clamp_int(num("fps"), 1.0, 60.0, DEFAULT_FPS),
             pixel,
-            pixel_size: clamp_int(num("pixelSize"), 1.0, 64.0, 8.0),
             dpi: None,
             animate: Some(raw.get("animate") == Some(&json!(true))),
             away: None,
@@ -179,8 +176,7 @@ impl CustomSpec {
     /// The size the drawing will be, in pixels, as the card says it.
     pub fn size(&self) -> (f64, f64) {
         if self.pixel {
-            let ps = clamp_int(self.pixel_size, 1.0, 64.0, 8.0);
-            (clamp_int(self.width, 1.0, 512.0, 64.0) * ps, clamp_int(self.height, 1.0, 512.0, 64.0) * ps)
+            (clamp_int(self.width, 1.0, 512.0, 64.0), clamp_int(self.height, 1.0, 512.0, 64.0))
         } else {
             (clamp_int(self.width, 1.0, 8192.0, 1280.0), clamp_int(self.height, 1.0, 8192.0, 720.0))
         }
@@ -195,7 +191,7 @@ pub fn doc_from_custom(c: &CustomSpec) -> Value {
     // Ticking Animation starts it as one. An old saved spec with no tickbox answer animated vector drawings and not pixel ones.
     let animated = c.animate.unwrap_or(!c.pixel);
     let (w, h) = c.size();
-    let mut doc = new_doc(&NewDoc { name: Some(name), width: Some(w), height: Some(h), fps: Some(fps), animated: Some(animated), length, pixel_size: c.pixel.then(|| clamp_int(c.pixel_size, 1.0, 64.0, 8.0)), ..Default::default() });
+    let mut doc = new_doc(&NewDoc { name: Some(name), width: Some(w), height: Some(h), fps: Some(fps), animated: Some(animated), length, pixel_size: c.pixel.then_some(1.0), ..Default::default() });
     let dpi = clean_dpi(c.dpi);
     if !c.pixel && dpi != DEFAULT_DPI {
         doc["dpi"] = n(dpi);
@@ -234,9 +230,14 @@ pub const WAYS: [WayInfo; 4] = [
 /// The sizes the chips offer.
 pub const SIZE_CHOICES: [(f64, f64); 5] = [(16.0, 16.0), (24.0, 24.0), (32.0, 32.0), (48.0, 48.0), (64.0, 64.0)];
 
-/// Document pixels in one art pixel, so a sprite fills about 512 document pixels whatever its size.
-pub fn pixel_size_for(width: f64, height: f64) -> f64 {
-    1f64.max((512.0 / 1f64.max(width).max(height)).floor())
+/// The tool a new drawing starts with: the pencil when it is pixel art (it has a pixel layer, and its page is sprite sized or its pixels
+/// are chunky), else the brush, for drawing and painting alike.
+pub fn fresh_tool(doc: &Value) -> &'static str {
+    let layers = doc.get("layers").and_then(Value::as_array).cloned().unwrap_or_default();
+    let side = |k: &str| doc.get(k).and_then(Value::as_f64).unwrap_or(f64::INFINITY);
+    let sprite_sized = side("width").max(side("height")) <= size_limit(true);
+    let pixel_art = layers.iter().find(|l| l.get("kind").and_then(Value::as_str) == Some("pixel")).is_some_and(|l| sprite_sized || l.get("pixelSize").and_then(Value::as_f64).unwrap_or(1.0) > 1.0);
+    if pixel_art { "pencil" } else { "brush" }
 }
 
 /// The boards a sprite sheet starts with (`SHEET_BOARDS`), and how many boards frames on boards start with (`FRAME_BOARDS`).
@@ -263,9 +264,8 @@ fn idle_clip(end: f64) -> Value {
 /// (a board for each sprite, each with its own layers and an idle clip).
 pub fn new_sprite_doc(way: Way, width: f64, height: f64, blobs: &mut Blobs) -> Option<Value> {
     let (w, h) = (1f64.max(round(width)), 1f64.max(round(height)));
-    let ps = pixel_size_for(w, h);
     let frames = if matches!(way, Way::Picture | Way::Boards) { START_PICTURE } else { START_ANIMATION };
-    let mut doc = new_doc(&NewDoc { name: Some("Untitled pixel art".into()), width: Some(w * ps), height: Some(h * ps), fps: Some(12.0), length: Some(frames), background: Some(None), pixel_size: Some(ps), ..Default::default() });
+    let mut doc = new_doc(&NewDoc { name: Some("Untitled pixel art".into()), width: Some(w), height: Some(h), fps: Some(12.0), length: Some(frames), background: Some(None), pixel_size: Some(1.0), ..Default::default() });
     let mut drawings = Map::new();
     let cels = blank_cels(&mut drawings, blobs, frames as usize);
     doc["layers"][0]["cels"] = Value::Array(cels);
@@ -308,13 +308,31 @@ pub fn new_sprite_doc(way: Way, width: f64, height: f64, blobs: &mut Blobs) -> O
     Some(doc)
 }
 
+/// A font to draw: an artboard for each printable ASCII character, named after it, all on one pixel layer. It opens on the capital A.
+pub fn new_font_doc(name: &str, width: f64, height: f64) -> (Value, Blobs) {
+    let mut blobs = Blobs::new();
+    let mut doc = new_sprite_doc(Way::Picture, width, height, &mut blobs).expect("a picture is always made");
+    let list = fl_font::chars::ascii();
+    fl_font::start::make_font(&mut doc, &list);
+    doc["name"] = json!(name);
+    doc["layers"][0]["name"] = json!("Letters");
+    doc["ext"][fl_font::info::KEY]["family"] = json!(name);
+    if let Some(b) = fl_font::glyphs::boards(&doc).iter().find(|b| b.ch == Some('A')) {
+        fl_doc::boards::switch_artboard(&mut doc, &b.id);
+    }
+    (doc, blobs)
+}
+
 // ---------------------------------------------------------------- small facts about a made drawing
 
-#[cfg(test)]
 /// True when nothing is drawn yet: no shapes and no coloured pixels in any drawing. Blank starters show as sizes.
 pub fn is_blank_doc(doc: &Value, blobs: &Blobs) -> bool {
     let Some(ds) = doc.get("drawings").and_then(Value::as_object) else { return true };
     for d in ds.values() {
+        // A drawing kept squeezed is one somebody drew.
+        if fl_format::packed::is_stub(d) {
+            return false;
+        }
         let has = match d.get("kind").and_then(Value::as_str) {
             Some("vector") => d.get("shapes").and_then(Value::as_array).is_some_and(|s| !s.is_empty()),
             Some("tilemap") => d.get("cells").and_then(Value::as_array).is_some_and(|c| c.iter().any(|v| v.as_f64() != Some(0.0))),
@@ -403,7 +421,6 @@ mod tests {
         s.width = f("width").unwrap();
         s.height = f("height").unwrap();
         s.fps = f("fps").unwrap();
-        s.pixel_size = f("pixelSize").unwrap();
         s.animate = v["animate"].as_bool();
         s.dpi = f("dpi");
         s
@@ -482,9 +499,6 @@ mod tests {
         for (s, want) in SIZE_CHOICES.iter().zip(g["sizeChoices"].as_array().unwrap()) {
             assert_eq!(*s, (want["w"].as_f64().unwrap(), want["h"].as_f64().unwrap()));
         }
-        for c in g["pixelSizeFor"].as_array().unwrap() {
-            assert_eq!(pixel_size_for(c["w"].as_f64().unwrap(), c["h"].as_f64().unwrap()), c["ps"].as_f64().unwrap());
-        }
         for c in g["sprites"].as_array().unwrap() {
             steady();
             let way = match c["way"].as_str().unwrap() {
@@ -537,5 +551,52 @@ mod tests {
             let bytes = fl_format::save::save_file(&doc, &blobs, "t", "2026-12-01T00:00:00.000Z", &Default::default()).unwrap();
             std::fs::write(std::path::Path::new(&dir).join(format!("{name}.frameling")), bytes).unwrap();
         }
+    }
+
+    #[test]
+    fn a_new_drawing_starts_with_the_pencil_for_pixel_art_and_the_brush_for_the_rest() {
+        let mut blobs = Blobs::new();
+        let sprite = new_sprite_doc(Way::Sheet, 16.0, 16.0, &mut blobs).unwrap();
+        assert_eq!(fresh_tool(&sprite), "pencil");
+        for p in PRESETS.iter() {
+            let d = doc_from_preset(p);
+            assert_eq!(fresh_tool(&d), if p.pixel_size.is_some() { "pencil" } else { "brush" }, "{}", p.title);
+        }
+        assert_eq!(fresh_tool(&json!({"layers": [{"kind": "vector"}]})), "brush");
+        assert_eq!(fresh_tool(&json!({"width": 1280, "height": 720, "layers": [{"kind": "pixel", "pixelSize": 1}]})), "brush", "a painting");
+    }
+
+    /// A tool's size is the size it draws: nothing you can start has one art pixel stand for several page pixels.
+    #[test]
+    fn every_way_to_start_pixel_art_is_one_to_one() {
+        fn sizes(v: &Value, out: &mut Vec<f64>) {
+            match v {
+                Value::Object(m) => {
+                    out.extend(m.get("pixelSize").and_then(Value::as_f64));
+                    m.values().for_each(|x| sizes(x, out));
+                }
+                Value::Array(a) => a.iter().for_each(|x| sizes(x, out)),
+                _ => {}
+            }
+        }
+        let one_to_one = |doc: &Value, what: &str, pixel: bool| {
+            let mut all = Vec::new();
+            sizes(doc, &mut all);
+            assert!(all.iter().all(|s| *s == 1.0), "{what}: {all:?}");
+            assert_eq!(!all.is_empty(), pixel, "{what}");
+        };
+        for p in PRESETS.iter() {
+            one_to_one(&doc_from_preset(p), p.title, p.pixel_size.is_some());
+        }
+        for w in WAYS.iter() {
+            one_to_one(&new_sprite_doc(w.way, 32.0, 32.0, &mut Blobs::new()).unwrap(), w.name, true);
+        }
+        for t in crate::app::files::templates::all() {
+            one_to_one(&t.make().0, &t.name, t.kind == crate::app::files::templates::Kind::Pixel);
+        }
+        // A form remembered from before, when it asked for the size of one pixel.
+        let old = CustomSpec::clean(&json!({"width": 32, "height": 32, "pixel": true, "pixelSize": 8}));
+        assert_eq!(old.size(), (32.0, 32.0));
+        one_to_one(&doc_from_custom(&old), "Custom", true);
     }
 }

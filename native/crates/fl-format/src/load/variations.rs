@@ -70,6 +70,7 @@ fn cel_keys(k: &str, v: &Value) -> Option<bool> {
         "length" => is_int_min(v, 1.0),
         "tween" => is_obj_or_arr(v),
         "autoHold" => v.is_boolean(),
+        "runFrom" => is_num(v),
         "drawingId" => v.is_string(),
         "offset" => obj(Some(v)).is_some_and(|o| o.get("x").is_some_and(is_num) && o.get("y").is_some_and(is_num)),
         _ => return None,

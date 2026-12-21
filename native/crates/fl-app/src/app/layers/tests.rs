@@ -31,6 +31,7 @@ struct Rig {
     store: Rc<RefCell<Store>>,
     time: f64,
     pointer: egui::Pos2,
+    mods: Modifiers,
 }
 
 use crate::app::shell::Shell;
@@ -41,11 +42,12 @@ impl Rig {
     fn new() -> Rig {
         let ctx = egui::Context::default();
         let shell = Shell::with_prefs(&ctx, crate::app::shell::prefs::Prefs::default(), false);
-        Rig { ctx, shell, store: Rc::new(RefCell::new(Store::new(doc()))), time: 0.0, pointer: pos2(5.0, 5.0) }
+        Rig { ctx, shell, store: Rc::new(RefCell::new(Store::new(doc()))), time: 0.0, pointer: pos2(5.0, 5.0), mods: Modifiers::NONE }
     }
 
     fn frame(&mut self, panel: &mut dyn Panel, mut events: Vec<Event>) -> std::time::Duration {
         events.insert(0, Event::PointerMoved(self.pointer));
+        events.insert(0, Event::ModifiersChanged(self.mods));
         self.time += 1.0 / 60.0;
         let raw = RawInput { screen_rect: Some(Rect::from_min_max(pos2(0.0, 0.0), pos2(800.0, 700.0))), events, time: Some(self.time), ..Default::default() };
         let t = std::time::Instant::now();
@@ -71,11 +73,17 @@ impl Rig {
     }
 
     fn click(&mut self, panel: &mut dyn Panel, at: egui::Pos2) {
+        self.press(panel, at, PointerButton::Primary, Modifiers::NONE);
+    }
+
+    fn press(&mut self, panel: &mut dyn Panel, at: egui::Pos2, button: PointerButton, mods: Modifiers) {
         self.pointer = at;
+        self.mods = mods;
         self.frame(panel, vec![]);
-        self.frame(panel, vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
-        self.frame(panel, vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+        self.frame(panel, vec![Event::PointerButton { pos: at, button, pressed: true, modifiers: mods }]);
+        self.frame(panel, vec![Event::PointerButton { pos: at, button, pressed: false, modifiers: mods }]);
         self.frame(panel, vec![]);
+        self.mods = Modifiers::NONE;
     }
 }
 
@@ -101,6 +109,41 @@ fn the_eye_hides_a_layer_as_one_undo_step_and_the_lock_locks_it() {
 }
 
 #[test]
+fn dragging_down_the_eyes_hides_every_row_passed_as_one_undo_step() {
+    let mut r = Rig::new();
+    let mut p = LayersPanel::new(hub());
+    r.settle(&mut p);
+    // Top, Folder, Inside, Under: press Top's eye, drag down past Under (the folder's eye sits elsewhere, but the row counts), let go.
+    let a = button_at(0, 3);
+    r.pointer = a;
+    r.frame(&mut p, vec![]);
+    r.frame(&mut p, vec![Event::PointerButton { pos: a, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+    for k in 1..=16 {
+        r.pointer = pos2(a.x - 3.0, a.y + k as f32 * 9.0);
+        r.frame(&mut p, vec![]);
+    }
+    let end = r.pointer;
+    r.frame(&mut p, vec![Event::PointerButton { pos: end, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+    r.frame(&mut p, vec![]);
+    {
+        let st = r.store.borrow();
+        let d = st.doc();
+        for i in 0..3 {
+            assert_eq!(d["layers"][i]["visible"], json!(false), "layer {i}");
+        }
+        assert_eq!(d["folders"]["f"]["visible"], json!(false));
+        let (done, _) = st.history_list();
+        assert_eq!(done.last().map(|e| e.label.as_str()), Some("Hide layers"));
+    }
+    r.store.borrow_mut().undo();
+    let st = r.store.borrow();
+    for i in 0..3 {
+        assert_eq!(st.doc()["layers"][i]["visible"], json!(true), "layer {i} after Undo");
+    }
+    assert_eq!(st.doc()["folders"]["f"]["visible"], json!(true));
+}
+
+#[test]
 fn a_row_click_picks_the_layer_and_a_folder_twisty_shuts_the_folder() {
     let mut r = Rig::new();
     let mut p = LayersPanel::new(hub());
@@ -118,7 +161,7 @@ fn a_row_click_picks_the_layer_and_a_folder_twisty_shuts_the_folder() {
 fn the_three_panels_draw_and_say_how_tall_a_section_is() {
     let mut r = Rig::new();
     let recent = Rc::new(RefCell::new(Recent::unsaved(vec!["#ff0000".into()])));
-    let mut colours = ColoursPanel::new(recent, Rc::new(RefCell::new("#ffc94a".into())), crate::app::colours::gradients::load(), Rc::new(std::cell::Cell::new(false)));
+    let mut colours = ColoursPanel::new(recent, Rc::new(RefCell::new(("#1d1b26".into(), "#ffc94a".into()))), crate::app::colours::gradients::load(), Rc::new(std::cell::Cell::new(false)));
     let mut tool = ToolOptionsPanel::new(Rc::new(RefCell::new(ToolState::unsaved())), Choices::new(fl_doc::owners::Owners::new(), None));
     let mut layers = LayersPanel::new(hub());
     for p in [&mut colours as &mut dyn Panel, &mut tool, &mut layers] {
@@ -142,7 +185,7 @@ fn the_three_panels_draw_and_say_how_tall_a_section_is() {
 fn a_colour_picked_in_the_panel_is_the_colour_drawing_uses() {
     let mut r = Rig::new();
     let recent = Rc::new(RefCell::new(Recent::unsaved(vec![])));
-    let mut colours = ColoursPanel::new(recent.clone(), Rc::new(RefCell::new("#ffc94a".into())), crate::app::colours::gradients::load(), Rc::new(std::cell::Cell::new(false)));
+    let mut colours = ColoursPanel::new(recent.clone(), Rc::new(RefCell::new(("#1d1b26".into(), "#ffc94a".into()))), crate::app::colours::gradients::load(), Rc::new(std::cell::Cell::new(false)));
     r.settle(&mut colours);
     // The swatch of ink sits at the left of the swatch row; a click on it makes it the outline colour and a recent one.
     r.store.borrow_mut().set_ui_with(|u| u.color = "#ff0000".into());
@@ -168,10 +211,122 @@ fn each_layers_command_registers_once() {
     crate::app::timeline::edit::commands::register(&mut table, &store, &timeline, &hub);
     let draw = crate::app::draw::Draw::new();
     crate::app::draw::commands::register(&mut table, &store, &choices, &crate::app::ask::Queue::new(false), &draw.cmds, &draw.clip_has);
-    crate::app::colours::register(&mut table, &store, Rc::new(RefCell::new("#ffc94a".into())), &crate::app::colours::gradients::load(), &fl_doc::choices::Choices::new(fl_doc::owners::Owners::new(), None), &Rc::new(std::cell::Cell::new(false)));
+    crate::app::colours::register(&mut table, &store, Rc::new(RefCell::new(("#1d1b26".into(), "#ffc94a".into()))), &crate::app::colours::gradients::load(), &fl_doc::choices::Choices::new(fl_doc::owners::Owners::new(), None), &Rc::new(std::cell::Cell::new(false)));
     assert!(table.registered_twice().is_empty(), "registered more than once: {:?}", table.registered_twice());
     // The ones the Layers panel's buttons and menu lean on are all there.
     for id in ["layers.addVector", "layers.addPixel", "layers.delete", "layers.duplicate", "layers.up", "layers.down", "layers.toggleVisible", "layers.toggleLocked", "layers.addMask"] {
         assert!(table.has(id), "{id}");
     }
+}
+
+#[test]
+fn add_buttons_keep_their_words_only_while_they_fit() {
+    let words = [40.0, 30.0, 30.0];
+    // 79 + 69 + 69 + 12 = 229
+    assert!(super::add_buttons_fit(&words, 229.0));
+    assert!(!super::add_buttons_fit(&words, 228.0));
+}
+
+#[test]
+fn double_clicking_the_row_opens_the_layer_window_and_double_clicking_the_name_renames() {
+    let h = hub();
+    let mut r = Rig::new();
+    let mut p = LayersPanel::new(h.clone());
+    r.settle(&mut p);
+    let y = AREA.top() + TOOLS_H + ROW_H / 2.0;
+    // Off the name (the grip at the left): the window, for the top layer.
+    r.click(&mut p, pos2(12.0, y));
+    r.click(&mut p, pos2(12.0, y));
+    assert_eq!(h.take_layer_windows(), vec!["c".to_string()]);
+    assert!(p.editing.is_none());
+    // On the name: the name box, and no window.
+    r.time += 2.0;
+    r.click(&mut p, pos2(60.0, y));
+    r.click(&mut p, pos2(60.0, y));
+    assert!(p.editing.is_some(), "the name box opens");
+    assert!(h.take_layer_windows().is_empty());
+}
+
+#[test]
+fn the_list_finds_the_row_of_the_layer_you_draw_on() {
+    let d = doc();
+    let r = rows::rows(&d, &HashSet::new());
+    let ids: Vec<String> = r.iter().filter_map(|x| if let Row::Layer(l) = x { Some(l.id.clone()) } else { None }).collect();
+    assert!(!ids.is_empty());
+    for id in &ids {
+        let i = row_of(&r, id).expect("a row");
+        assert!(matches!(&r[i], Row::Layer(l) if &l.id == id));
+    }
+    assert_eq!(row_of(&r, "nope"), None);
+}
+
+
+/// The middle of the name in row `i`.
+fn row_at(i: usize) -> egui::Pos2 {
+    pos2(120.0, AREA.top() + TOOLS_H + i as f32 * ROW_H + ROW_H / 2.0)
+}
+
+#[test]
+fn ctrl_and_shift_clicks_pick_several_and_a_plain_click_goes_back_to_one() {
+    let mut r = Rig::new();
+    let mut p = LayersPanel::new(hub());
+    r.settle(&mut p);
+    // Rows: Top (c), Folder, Inside (b), Under (a).
+    r.click(&mut p, row_at(0));
+    r.press(&mut p, row_at(3), PointerButton::Primary, Modifiers::COMMAND);
+    r.settle(&mut p);
+    {
+        let st = r.store.borrow();
+        assert_eq!(fl_doc::layer_picks::picked(st.doc(), st.ui()), vec!["a".to_string(), "c".to_string()]);
+        assert_eq!(st.ui().active_layer_id.as_deref(), Some("a"));
+    }
+    r.press(&mut p, row_at(0), PointerButton::Primary, Modifiers::SHIFT);
+    r.settle(&mut p);
+    {
+        let st = r.store.borrow();
+        assert_eq!(fl_doc::layer_picks::picked(st.doc(), st.ui()).len(), 3, "the run from Under up to Top");
+    }
+    // The eye on a picked row hides them all, as one step.
+    r.click(&mut p, button_at(3, 3));
+    {
+        let st = r.store.borrow();
+        for i in 0..3 {
+            assert_eq!(st.doc()["layers"][i]["visible"], json!(false), "layer {i}");
+        }
+        assert_eq!(st.history_list().0.last().map(|e| e.label.as_str()), Some("Hide 3 layers"));
+    }
+    r.click(&mut p, row_at(3));
+    r.settle(&mut p);
+    let st = r.store.borrow();
+    assert_eq!(fl_doc::layer_picks::picked(st.doc(), st.ui()), vec!["a".to_string()]);
+}
+
+#[test]
+fn a_right_click_or_the_dots_open_the_menu() {
+    let mut r = Rig::new();
+    let mut p = LayersPanel::new(hub());
+    r.settle(&mut p);
+    r.press(&mut p, row_at(0), PointerButton::Secondary, Modifiers::NONE);
+    r.settle(&mut p);
+    assert!(p.menu.is_some(), "a right-click on a row opens its menu");
+    p.menu = None;
+    r.click(&mut p, button_at(0, 0));
+    r.settle(&mut p);
+    assert!(p.menu.is_some(), "the dots open it too");
+}
+
+#[test]
+fn a_quick_right_click_with_press_and_let_go_in_one_frame_keeps_the_menu_open() {
+    let mut r = Rig::new();
+    let mut p = LayersPanel::new(hub());
+    r.settle(&mut p);
+    let at = row_at(0);
+    r.pointer = at;
+    r.frame(&mut p, vec![]);
+    r.frame(&mut p, vec![
+        Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed: true, modifiers: Modifiers::NONE },
+        Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed: false, modifiers: Modifiers::NONE },
+    ]);
+    r.settle(&mut p);
+    assert!(p.menu.is_some());
 }

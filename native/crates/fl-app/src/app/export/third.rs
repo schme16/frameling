@@ -178,7 +178,7 @@ pub fn warn_lines(ui: &mut Ui, cx: &mut Cx, lines: &[String], w: f32) {
 
 /// What the clip flow's inputs and checks do in a sprite sheet: Godot's script carries them, other engines and separate pictures have no flow.
 pub fn sheet_flow_notes(ui: &mut Ui, cx: &mut Cx, d: &Dialog, w: f32) {
-    let godot = d.st.sheet.engine.as_deref() == Some("godot") && d.st.sheet.content != fl_export::settings::Content::Separate;
+    let godot = d.st.sheet.engine.as_deref() == Some("godot") && !super::dialog::packed_artboards(d) && d.st.sheet.content != fl_export::settings::Content::Separate;
     warn_lines(ui, cx, &flow_export_notes(&d.doc, if godot { "godot" } else { "other" }), w);
 }
 

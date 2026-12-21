@@ -160,6 +160,9 @@ pub struct Params {
     pub seed: f64,
     pub max: Option<f64>,
     pub opacity: f64,
+    /// Set the first time the emitter is stretched or turned (`stretchFlight`): its spray stretches with it. Without it, as before
+    /// December 2026, a stretch makes the particles bigger but they fly the same.
+    pub stretch_flight: bool,
 }
 
 impl Params {
@@ -202,6 +205,7 @@ impl Params {
             seed: f_or(v, "seed", 1.0),
             max: v.get("max").and_then(Value::as_f64),
             opacity: f_or(v, "opacity", 1.0),
+            stretch_flight: fl_doc::jv::truthy(v.get("stretchFlight")),
         }
     }
 }
@@ -271,26 +275,44 @@ pub fn particles_at(s: &Params, time: f64) -> Vec<Particle> {
         }
         let sx = m[0] * lx + m[2] * ly + m[4];
         let sy = m[1] * lx + m[3] * ly + m[5];
-        // Which way it goes turns with the emitter.
         let ang = (s.direction + s.spread * (2.0 * rand(s.seed, n, 3.0) - 1.0)) * std::f64::consts::PI / 180.0;
-        let mut dx = m[0] * cos(ang) + m[2] * sin(ang);
-        let mut dy = m[1] * cos(ang) + m[3] * sin(ang);
-        let len = {
-            let h = hypot(dx, dy);
-            if h == 0.0 || h.is_nan() { 1.0 } else { h }
-        };
-        dx /= len;
-        dy /= len;
         let speed = max(0.0, vary(s.speed, s.variance, rand(s.seed, n, 4.0)));
         let k = max(0.0, s.drag);
-        let (px, vx) = motion(dx * speed, s.wind, k, age);
-        let (py, vy) = motion(dy * speed, s.gravity, k, age);
-        let (mut x, mut y) = (sx + px, sy + py);
-        if s.wobble != 0.0 && !s.wobble.is_nan() {
-            let ph = rand(s.seed, n, 5.0) * std::f64::consts::PI * 2.0;
-            x += s.wobble * sin(age * 2.1 + ph);
-            y += s.wobble * 0.6 * cos(age * 1.7 + ph * 1.3);
-        }
+        let wobble = |x: &mut f64, y: &mut f64, by: f64| {
+            if s.wobble != 0.0 && !s.wobble.is_nan() {
+                let ph = rand(s.seed, n, 5.0) * std::f64::consts::PI * 2.0;
+                *x += s.wobble * by * sin(age * 2.1 + ph);
+                *y += s.wobble * by * 0.6 * cos(age * 1.7 + ph * 1.3);
+            }
+        };
+        let (x, y, vx, vy) = if s.stretch_flight {
+            // It sets off the way the emitter sends it, turned, flipped and stretched with it, so a stretched emitter throws the same
+            // spray, stretched. Gravity, wind and the wobble keep their own way (down stays down) and grow with the emitter's size.
+            let dx = m[0] * cos(ang) + m[2] * sin(ang);
+            let dy = m[1] * cos(ang) + m[3] * sin(ang);
+            let (lx, lvx) = motion(dx * speed, 0.0, k, age);
+            let (ly, lvy) = motion(dy * speed, 0.0, k, age);
+            let (wx, wvx) = motion(0.0, s.wind, k, age);
+            let (gy, gvy) = motion(0.0, s.gravity, k, age);
+            let (mut x, mut y) = (sx + lx + wx * avg_scale, sy + ly + gy * avg_scale);
+            wobble(&mut x, &mut y, avg_scale);
+            (x, y, lvx + wvx * avg_scale, lvy + gvy * avg_scale)
+        } else {
+            // Which way it goes turns with the emitter; how far is in stage pixels.
+            let mut dx = m[0] * cos(ang) + m[2] * sin(ang);
+            let mut dy = m[1] * cos(ang) + m[3] * sin(ang);
+            let len = {
+                let h = hypot(dx, dy);
+                if h == 0.0 || h.is_nan() { 1.0 } else { h }
+            };
+            dx /= len;
+            dy /= len;
+            let (px, vx) = motion(dx * speed, s.wind, k, age);
+            let (py, vy) = motion(dy * speed, s.gravity, k, age);
+            let (mut x, mut y) = (sx + px, sy + py);
+            wobble(&mut x, &mut y, 1.0);
+            (x, y, vx, vy)
+        };
         let size_k = max(0.0, 1.0 + clamp(s.variance, 0.0, 1.0) * (rand(s.seed, n, 6.0) - 0.5));
         let size = max(0.0, (s.size_start + (s.size_end - s.size_start) * u) * size_k * avg_scale);
         let flip = if rand(s.seed, n, 9.0) < 0.5 && s.sprite == Sprite::Confetti { -1.0 } else { 1.0 };
@@ -432,6 +454,15 @@ pub struct EmitterBox {
 }
 
 /// `emitterBox`: the emitter's own box on the stage, for selecting and moving it (never smaller than `min`).
+/// The emitter's box before its own transform (centred on its position) and the matrix that puts it on the stage.
+pub fn emitter_own_box(s: &Value, min_size: f64) -> (EmitterBox, Mat) {
+    let m = emitter_matrix(s.get("transform").unwrap_or(&Value::Null));
+    let width = if s_of(s, "emitter") == Some("point") { 0.0 } else { f_or(s, "width", 0.0) };
+    let height = if s_of(s, "emitter") == Some("area") { f_or(s, "height", 0.0) } else { 0.0 };
+    let (hw, hh) = (max(min_size, width) / 2.0, max(min_size, height) / 2.0);
+    (EmitterBox { x: -hw, y: -hh, w: hw * 2.0, h: hh * 2.0 }, m)
+}
+
 pub fn emitter_box(s: &Value, min_size: f64) -> EmitterBox {
     let m = emitter_matrix(s.get("transform").unwrap_or(&Value::Null));
     let width = if s_of(s, "emitter") == Some("point") { 0.0 } else { f_or(s, "width", 0.0) };

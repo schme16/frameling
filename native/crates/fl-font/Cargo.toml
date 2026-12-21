@@ -1,0 +1,20 @@
+[package]
+name = "fl-font"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fl-doc = { path = "../fl-doc" }
+fl-format = { path = "../fl-format" }
+fl-render = { path = "../fl-render" }
+fl-export = { path = "../fl-export" }
+serde_json.workspace = true
+kurbo = "0.13"
+# Writes the font file. Kept to the version that shares its reader (read-fonts) with the one the renderer already brings.
+write-fonts = "0.55"
+
+[dev-dependencies]
+fl-text = { path = "../fl-text" }
+# Reads the font back, so a test says what another program would see in it.
+skrifa = "0.49"

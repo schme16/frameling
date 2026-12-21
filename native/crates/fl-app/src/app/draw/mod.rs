@@ -13,10 +13,12 @@
 //! `dab/` is the pixel brush: the Brush on a pixel layer, and `pixel-brush`, drawn by the dab engine (`fl-dab`). Left for later waves: the pixel pencil, mirror drawing, Hold to
 //! tidy, the pencil's clean line, gradient wells, the magnetic lasso, and the tips and effects that need the dry media.
 
+pub mod across;
 pub mod anywhere;
 pub mod arrange_cmds;
 pub mod bucket;
 pub mod clip;
+pub mod copy_out;
 pub mod cut;
 pub mod commands;
 pub mod dab;
@@ -39,6 +41,8 @@ pub mod pixel;
 pub mod pick;
 pub mod restyle;
 pub mod select;
+pub mod sel_menu;
+pub mod sel_xf;
 pub mod shape_tool;
 pub mod shapes;
 pub mod stroke;
@@ -48,10 +52,14 @@ pub mod quick;
 pub mod text;
 pub mod text_commands;
 pub mod text_panel;
+pub mod text_look;
 pub mod text_ops;
 pub mod swap_ui;
 pub mod tile;
 pub mod transform;
+pub mod turned;
+pub mod many;
+pub mod paste_in;
 
 #[cfg(test)]
 mod tests;
@@ -96,15 +104,20 @@ pub struct DrawSettings {
     pub hold_ms: f64,
     /// Pencil on vector layers: false draws the hand-drawn outline, true a clean even line.
     pub pencil_clean: bool,
+    /// Pencil on vector layers: the shape of its tip.
+    pub pencil_tip: fl_doc::tool_options::PencilTip,
     /// Record a move: how closely the keys follow the hand, whether the move is kept as one path, and whether a path turns to face along it.
     pub record_detail: f64,
     pub record_path: bool,
     pub record_face: bool,
+    /// Vector lines drawn with a mouse get thinner the faster you go, as a pen gets thinner the lighter you press (the preference
+    /// "Mouse speed thins lines"). Off, a mouse line is as wide as its size all the way along.
+    pub mouse_thins: bool,
 }
 
 impl Default for DrawSettings {
     fn default() -> Self {
-        DrawSettings { pencil_size: 2.0, eraser_size: 16.0, pick_active_layer_only: false, hold_ms: quick::HOLD_MS_DEFAULT, pencil_clean: false, record_detail: 0.5, record_path: false, record_face: false }
+        DrawSettings { pencil_size: 2.0, eraser_size: 16.0, pick_active_layer_only: false, hold_ms: quick::HOLD_MS_DEFAULT, pencil_clean: false, pencil_tip: fl_doc::tool_options::PencilTip::Round, record_detail: 0.5, record_path: false, record_face: false, mouse_thins: false }
     }
 }
 
@@ -135,6 +148,8 @@ pub enum Tool {
     Jumble,
     /// The Gradient tool on a pixel layer (`pixel/gradient.rs`).
     Gradient,
+    /// Lasso fill: a loop on a pixel layer whose inside fills with Paint (`pixel/lasso_fill.rs`).
+    LassoFill,
     /// Select on a pixel layer: a box, a lasso, a polygon or the wand (`pixel/select.rs`).
     PixelSelect(pixel::select::Pick),
     /// The soft paint tools and the chalk and charcoal tool (`media/`).
@@ -145,6 +160,25 @@ pub enum Tool {
     Gesture(gestures::Kind),
     /// Transform: a box with handles round the selection (`transform/`).
     Transform,
+}
+
+/// The kind of layer a tool makes when it draws on a page that has none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FirstLayer {
+    Vector,
+    Pixel,
+    Tiles,
+}
+
+/// Which layer `t` makes on a page with no layers: None for the tools that only pick, select, move or rub out.
+pub fn first_layer_kind(t: Tool) -> Option<FirstLayer> {
+    use tile::TileTool;
+    match t {
+        Tool::Brush | Tool::Pencil | Tool::Shape(_) | Tool::Text | Tool::Fill | Tool::Gesture(gestures::Kind::Pen) => Some(FirstLayer::Vector),
+        Tool::Dab | Tool::Shade | Tool::Dither | Tool::Spray | Tool::Gradient | Tool::LassoFill | Tool::Media(_) => Some(FirstLayer::Pixel),
+        Tool::Tile(TileTool::Brush | TileTool::Rect | TileTool::Fill) => Some(FirstLayer::Tiles),
+        _ => None,
+    }
 }
 
 impl Tool {
@@ -166,6 +200,7 @@ impl Tool {
             "spray" => Some(Tool::Spray),
             "jumble" => Some(Tool::Jumble),
             "gradient" => Some(Tool::Gradient),
+            pixel::lasso_fill::TOOL => Some(Tool::LassoFill),
             id if pixel::select::Pick::of(id).is_some() => pixel::select::Pick::of(id).map(Tool::PixelSelect),
             id if media::MediaTool::of(id).is_some() => media::MediaTool::of(id).map(Tool::Media),
             id if tile::TileTool::of(id).is_some() => tile::TileTool::of(id).map(Tool::Tile),
@@ -190,6 +225,7 @@ impl Tool {
             Tool::Spray => "The spray",
             Tool::Jumble => "Jumble",
             Tool::Gradient => "The gradient tool",
+            Tool::LassoFill => "Lasso fill",
             Tool::PixelSelect(_) => "Select",
             Tool::Media(t) => t.what(),
             Tool::Tile(_) => "The tile tools",
@@ -222,8 +258,13 @@ pub struct End {
 
 /// What is being made right now, for the canvas to show on top of the picture.
 pub enum Live {
+    /// Kept pixel text being typed into: the page is drawn without it, as the Text tool draws it while it is typed.
+    TextOut { drawing_id: String, text_id: String },
     /// The line (or shape) so far, as the shape it would be committed as, and its reflections when mirror drawing is on.
     Stroke(Vec<Value>),
+    /// A plain brush line as its outline, for a long line that grows by a point at a time: the canvas lays it down as it is, with no
+    /// shape made of it (`LiveLine::shapes` makes the shape when something wants one).
+    Line(Rc<live::LiveLine>),
     /// The drawing the eraser or a move is working on, with its shapes as they will be after it.
     Erased { drawing_id: String, shapes: Vec<Value> },
     /// A move, resize or turn: the page without the shapes being moved (`hide`: the same for the whole move, so the page is drawn once) and those
@@ -236,6 +277,17 @@ pub enum Live {
     /// A tile map as a tile tool has it so far: the drawing's cells in place of its own (`tile/`). `drawing_id` is None when the layer has no
     /// drawing here yet (the first stroke makes one).
     Cells { layer_id: String, drawing_id: Option<String>, frame: f64, columns: i64, rows: i64, cells: Rc<Vec<u32>> },
+}
+
+impl Live {
+    /// The shapes a line or shape being drawn stands for, as the document would have them (for sharing the ink, and tests).
+    pub fn stroke_shapes(&self) -> Option<Vec<Value>> {
+        match self {
+            Live::Stroke(shapes) => Some(shapes.clone()),
+            Live::Line(line) => Some(line.shapes()),
+            _ => None,
+        }
+    }
 }
 
 /// A shape being dragged out.
@@ -309,6 +361,8 @@ pub struct Draw {
     pub gest: gestures::Gestures,
     /// The Transform tool's box and what it has done so far (`transform/`).
     pub xf: transform::Xform,
+    /// Several picked layers being moved together (`many.rs`).
+    pub many: many::Many,
     /// The page on screen is the camera's picture, as the last frame had it (for the pictures of half-made things).
     camera_now: bool,
     /// A button a message offers (its words and the command it runs), for the host to put on the toast.
@@ -337,6 +391,12 @@ pub struct Draw {
     editor: Editor,
     pub sel: SelectState,
     clip: Clipboard,
+    /// A picture of what was just copied, for the host to put on the computer's clipboard.
+    pub copied: Option<egui::ColorImage>,
+    /// A picture from another app, held while the big picture question is answered.
+    outside: Option<std::sync::Arc<egui::ColorImage>>,
+    /// What Frameling copied last, so Paste takes the newer of shapes and pixels.
+    last_copied: Option<paste_in::Copied>,
     kinds: ShapeKinds,
     /// Commands for the tools to run on the next frame (the shell's table puts them here).
     pub cmds: Rc<RefCell<Vec<ToolCmd>>>,
@@ -344,6 +404,8 @@ pub struct Draw {
     /// What the commands need to know about the clipboard and the selection (`commands::HAS_*`).
     pub clip_has: Rc<std::cell::Cell<u8>>,
     pub pop: Option<Pop>,
+    /// The pixel bucket's run of fills on the same colour, for the one-time tip about Only touching.
+    pub fill_streak: pixel::fill::Streak,
     /// Where the pointer is over the canvas with nothing pressed, for the brush ring and where a stroke would start.
     pub hover: Option<(f64, f64)>,
     hover_spot: Option<(f64, f64)>,
@@ -359,6 +421,16 @@ pub struct Draw {
     picking: bool,
     /// Shift, Alt and Ctrl as the last press or move of the gesture had them.
     held_mods: Option<(bool, bool, bool)>,
+    /// A press is in hand (a stroke, a drag, a marquee): Undo and Escape call it off before anything else.
+    pub pressing: std::rc::Rc<std::cell::Cell<bool>>,
+    /// The press was called off: the rest of it (its moves and its lift) is let go by, up to the next press.
+    dropped: bool,
+    /// A right press with the pencil or the brush, not yet moved far enough to be a drag: a drag rubs out, a click opens the menu.
+    right_wait: Option<RightWait>,
+    /// A right-click with the pencil or the brush ended without a drag: the host opens the right-click menu (taken when read).
+    pub right_menu: bool,
+    /// The other boards a pixel stroke has reached, while the press lasts (`across.rs`).
+    pub(crate) across: across::Across,
     /// The colour the eyedropper ended on, for the host to put in the recent colours.
     pub picked: Option<String>,
 }
@@ -396,6 +468,7 @@ impl Default for Draw {
             slice: Default::default(),
             gest: Default::default(),
             xf: Default::default(),
+            many: Default::default(),
             camera_now: false,
             offers: Vec::new(),
             view_acts: Vec::new(),
@@ -412,10 +485,14 @@ impl Default for Draw {
             editor: Editor::default(),
             sel: SelectState::default(),
             clip: Clipboard::default(),
+            copied: None,
+            outside: None,
+            last_copied: None,
             kinds: kinds::kinds(),
             cmds: Rc::default(),
             clip_has: Rc::default(),
             pop: None,
+            fill_streak: Default::default(),
             hover: None,
             hover_spot: None,
             cursor: Cursor::Default,
@@ -425,6 +502,11 @@ impl Default for Draw {
             enter_down: false,
             picking: false,
             held_mods: None,
+            pressing: std::rc::Rc::default(),
+            dropped: false,
+            right_wait: None,
+            right_menu: false,
+            across: Default::default(),
             picked: None,
         }
     }
@@ -434,14 +516,27 @@ fn key(store: &Store) -> (String, String) {
     (store.doc().get("id").and_then(Value::as_str).unwrap_or("").to_string(), store.ui().active_layer_id.clone().unwrap_or_default())
 }
 
-/// What the colour boxes say shapes are drawn with.
+/// For the recorded sessions in the tests: they were made when a shape was filled with the fill box and outlined with the stroke box, and the
+/// bucket poured the fill box. A and B now stand the other way round for those tools, so a test swaps them round the tool's press, which gives
+/// the same pictures.
+#[cfg(test)]
+pub(crate) fn old_order_for(store: &mut Store, tool: &str, paint_wells: bool) -> bool {
+    let swaps = !paint_wells && matches!(tool, "rect" | "ellipse" | "polygon" | "star" | "fill");
+    if swaps {
+        store.set_ui_with(fl_doc::colour::swap_colours);
+    }
+    swaps
+}
+
+/// What the colour boxes say shapes are drawn with: a shape is filled with colour A and outlined with colour B, and a line is drawn in A.
 fn colours_of(store: &Store) -> Colours {
     let ui = store.ui();
-    Colours { fill: ui.fill_color.clone().filter(|c| !c.is_empty()), stroke: ui.stroke_on.then(|| ui.color.clone()), line: ui.color.clone() }
+    let (fill, stroke) = fl_doc::colour::shape_colours(ui);
+    Colours { fill, stroke, line: ui.color.clone() }
 }
 
 /// `shapes.ts` and `polystar.ts` refuse a shape that would be invisible.
-const INVISIBLE: &str = "Fill and stroke are both set to none, so the shape would be invisible. Pick a colour for one of them.";
+const INVISIBLE: &str = "Colour A and colour B are both set to none, so the shape would be invisible. Pick a colour for one of them.";
 
 impl Draw {
     pub fn new() -> Draw {
@@ -450,7 +545,7 @@ impl Draw {
 
     /// True while a gesture is open.
     pub fn busy(&self) -> bool {
-        self.stroke.is_some() || self.erase.is_some() || self.drag.is_some() || self.sel.busy() || self.dab.gesture.is_some() || self.media.gesture.is_some() || self.px.busy() || self.tile.busy() || self.slice.drag.is_some() || self.gest_pressed() || self.xf_pressed()
+        self.stroke.is_some() || self.erase.is_some() || self.drag.is_some() || self.sel.busy() || self.dab.gesture.is_some() || self.media.gesture.is_some() || self.px.busy() || self.tile.busy() || self.slice.drag.is_some() || self.gest_pressed() || self.xf_pressed() || self.many.busy()
     }
 
     fn snap_cx<'a>(&'a self, store: &'a Store) -> SnapCx<'a> {
@@ -465,11 +560,24 @@ impl Draw {
     }
 
     fn apply_one(&mut self, o: &Out, cx: &mut Cx) {
+        if self.dropped {
+            if !matches!(o, Out::Down { .. }) {
+                return;
+            }
+            self.dropped = false;
+        }
         match o {
             Out::Down { ptr, tool, right_click, .. } => {
                 self.held_mods = Some((ptr.shift, ptr.alt, ptr.modifier));
-                // A right-click in the Pixel workspace paints with Back for that one stroke (Back stands in for Paint, and goes back after).
+                // The pencil and the brush: a right press waits to see whether it is a drag (rub out) or a click (the menu).
+                if *right_click && right_erases(tool) {
+                    self.right_wait = Some(RightWait { at: *ptr, tool: tool.clone() });
+                    return;
+                }
+                // A right-click in the Pixel workspace paints with colour B for that one stroke (B stands in for A, and goes back after).
                 self.px.swapped = *right_click && self.px.opts.paint_wells && self.pixel_swap(tool, cx);
+                // Colour B is none and a right-click erases: the eraser takes this one stroke.
+                let tool = if std::mem::take(&mut self.px.erase_right) { "eraser" } else { tool.as_str() };
                 if let Some(t) = Tool::of(tool) {
                     // A stroke goes on the layer of the kind it writes: the other half of the pair, made when it is not there.
                     if self.begin_stroke(tool, cx) {
@@ -479,11 +587,24 @@ impl Draw {
             }
             Out::Move { ptr, .. } => {
                 self.held_mods = Some((ptr.shift, ptr.alt, ptr.modifier));
+                if let Some(w) = &self.right_wait {
+                    if !is_drag(w.at, *ptr, cx.zoom) {
+                        return;
+                    }
+                    let w = self.right_wait.take().expect("checked");
+                    self.right_erase_down(&w, cx);
+                }
                 self.move_to(ptr, cx)
             }
             // The keys are read once a frame, not with each sample, so a Shift or Alt let go in the same instant as the button (a quick
             // hand, or a test driver) would already be up when the last sample is handled. The press ends as the keys were held in it.
             Out::Up { ptr, .. } => {
+                if self.right_wait.take().is_some() {
+                    self.held_mods = None;
+                    self.right_menu = true;
+                    return;
+                }
+                self.px.erase_as = None;
                 let mut p = *ptr;
                 if let Some((shift, alt, modifier)) = self.held_mods.take() {
                     (p.shift, p.alt, p.modifier) = (shift, alt, modifier);
@@ -492,11 +613,27 @@ impl Draw {
                 self.pixel_unswap(cx);
             }
             Out::Cancel { .. } => {
+                self.right_wait = None;
+                self.px.erase_as = None;
                 self.cancel(cx);
                 self.pixel_unswap(cx);
             }
             Out::Hover { ptr, .. } => self.hover_to(ptr, cx),
             _ => {}
+        }
+    }
+
+    /// A right drag with the pencil or the brush: the same tool rubs out, as wide as it paints. On a pixel layer the pixel eraser takes the
+    /// stroke at the tool's own size; on a vector layer the eraser does. Whatever colour B is.
+    fn right_erase_down(&mut self, w: &RightWait, cx: &mut Cx) {
+        if on_pixel_layer(cx.store) {
+            self.px.erase_as = Some(match w.tool.as_str() {
+                "pencil" => self.px.opts.brush_size,
+                _ => self.dab.brush.size.max(1.0),
+            });
+        }
+        if self.begin_stroke("eraser", cx) {
+            self.down(Tool::Eraser, &w.at, cx);
         }
     }
 
@@ -522,24 +659,29 @@ impl Draw {
         self.pen_wants_enter(&store.ui().tool)
     }
 
-    /// Is something open that Enter is there to finish (a lasso, polygon or magnetic lasso between clicks, a pen path, a tile shape)? Then
+    /// Is something open that Enter is there to finish (a lasso, polygon or magnetic lasso between clicks, a pen path, a tile shape, a Transform change)? Then
     /// Enter is that tool's, and it does not also play the animation.
     pub fn holds_enter(&self) -> bool {
-        self.lasso_open() || self.psel_open() || self.gest.pen.path.is_some() || self.tile.shape.draft.len() >= 3
+        self.lasso_open() || self.psel_open() || self.gest.pen.path.is_some() || self.tile.shape.draft.len() >= 3 || self.xf_dirty()
     }
 
     /// Once a frame: the commands the shell queued, the answers that came, and a tool's pointer.
     pub fn frame(&mut self, cx: &mut Cx) {
         self.camera_now = cx.camera;
+        self.sync_select_prefs(cx.choices);
         self.gest_left(cx);
         let done = self.editor.pump(cx.store, cx.choices, &mut self.tracing);
         for d in done {
             self.live_changed = true;
             self.finish(d, cx.store);
         }
+        self.many_pump(cx);
         self.pump_select(cx);
+        self.text_look_take();
         self.text_frame(cx);
+        self.text_look_tell();
         self.psel_watch(cx);
+        self.tsel_watch(cx);
         self.psel_follow(cx);
         self.xf_watch(cx);
         self.sync_clip_flags();
@@ -550,6 +692,8 @@ impl Draw {
             self.live_changed = true;
         }
         self.run_cmds(cx);
+        self.px.float_open.set(self.px.float_changed());
+        self.pressing.set(self.busy());
         // What a command changed behind an open transform's back puts it back now, not a frame later.
         self.xf_watch(cx);
         self.record_tick(cx);
@@ -609,6 +753,28 @@ impl Draw {
         }
     }
 
+    /// Drawing on a page with no layers makes the layer the tool draws on first, rather than asking you to.
+    fn make_first_layer(&mut self, t: Tool, cx: &mut Cx) {
+        if !list(cx.store.doc(), "layers").is_empty() {
+            return;
+        }
+        match first_layer_kind(t) {
+            Some(FirstLayer::Vector) => {
+                fl_doc::tl::ops::Ops::new(cx.store, fl_doc::tl::ops::Behave::from_choices(cx.choices)).add_vector_layer(Some(None));
+            }
+            Some(FirstLayer::Pixel) => {
+                fl_doc::tl::ops::Ops::new(cx.store, fl_doc::tl::ops::Behave::from_choices(cx.choices)).add_raster_layer(Some(None));
+            }
+            Some(FirstLayer::Tiles) => {
+                // Adding a tilemap picks the tile brush; keep the tile tool in hand.
+                let tool = cx.store.ui().tool.clone();
+                self.tile.tiles.borrow_mut().add_tilemap_layer(cx.store, Some(None));
+                cx.store.set_ui(UiPatch { tool: Some(tool), ..Default::default() });
+            }
+            None => {}
+        }
+    }
+
     /// `canEdit`: the layer can take this kind of edit, or the reason why not is said.
     fn can_edit(&mut self, store: &Store, t: Tool) -> bool {
         let (li, problem) = active_layer(store.doc(), store.ui().active_layer_id.as_deref());
@@ -628,6 +794,7 @@ impl Draw {
     }
 
     pub fn down(&mut self, t: Tool, e: &ToolPointer, cx: &mut Cx) {
+        self.make_first_layer(t, cx);
         // The pencil on the pointer's marks follows it through a stroke too, not only while nothing is pressed.
         self.hover = Some((e.x, e.y));
         self.sync_view_factor(cx);
@@ -635,7 +802,18 @@ impl Draw {
             // Select says its own reason for a layer it cannot work on.
             Tool::PixelSelect(mode) => return self.psel_down(mode, e, cx),
             Tool::Select(way) => {
+                self.sync_select_prefs(cx.choices);
+                // A double click on text types into it, before the handles the first click put round it can take the press: on small
+                // words they cover most of it.
                 if way == select::Way::Box && self.select_double_text(e, cx) {
+                    return;
+                }
+                // With several layers picked, a press on the art of any of them picks them all up.
+                if self.many_down(t, e, cx) {
+                    return;
+                }
+                // A press on a Transform handle is the Transform code's (the options of the selection tool).
+                if self.select_xf_down(e, cx) {
                     return;
                 }
                 self.select_down(way, e, cx);
@@ -643,6 +821,8 @@ impl Draw {
             }
             // The bucket says its own reasons too.
             Tool::Fill => return self.bucket_down(e, cx),
+            // Lasso fill says its own reasons too.
+            Tool::LassoFill => return self.lasso_fill_down(e, cx),
             // So does the eyedropper: it reads the page, so any layer will do.
             Tool::Eyedropper => return self.pick_down(e, cx),
             // The text tool opens or moves the caret, on vector layers (it says its own reason for others).
@@ -658,7 +838,12 @@ impl Draw {
             // The pen and the other point tools say their own reasons too.
             Tool::Gesture(k) => return self.gest_down(k, e, cx),
             // Transform says its own reasons too.
-            Tool::Transform => return self.xf_down(e, cx),
+            Tool::Transform => {
+                if !self.many_down(t, e, cx) {
+                    self.xf_down(e, cx);
+                }
+                return;
+            }
             Tool::Soften(k) => return self.soften_down(k, e, cx),
             _ => {}
         }
@@ -687,7 +872,7 @@ impl Draw {
         };
         let mut brush = match t {
             Tool::Brush => ui.brush.clone(),
-            _ => pencil_brush(size),
+            _ => pencil_brush_tipped(size, self.settings.pencil_tip),
         };
         brush.size = size;
         let tp = cx.pen.tool(tool_id).copied().unwrap_or_else(fl_pen::settings::ToolPen::plain);
@@ -701,11 +886,13 @@ impl Draw {
         let sc = SnapCx::new(cx.store.doc(), cx.store.ui().frame, &cx.store.ui().selection, cx.store.ui().active_layer_id.as_deref(), &self.snap).with_kinds(&self.kinds);
         let mut stroke = VectorStroke::new(brush, &color, dynamics, &sc);
         stroke.sheet_paper = self.media.dry.paper;
+        stroke.even = !self.settings.mouse_thins;
         // Hold to tidy: watched only where it can work (not on a merge layer, not with mirror drawing).
         let possible = !is_merge(cx.store) && self.mirror.active(cx.store).is_none();
-        if t == Tool::Pencil && self.settings.pencil_clean {
-            // Clean line: the hand's path is fitted with a few curves when the pen lifts.
+        if t == Tool::Pencil && self.settings.pencil_clean && self.settings.pencil_tip != fl_doc::tool_options::PencilTip::Chisel {
+            // Clean line: the hand's path is fitted with a few curves when the pen lifts. A square tip gives it square ends and sharp corners.
             stroke.clean = Some(size);
+            stroke.clean_square = self.settings.pencil_tip == fl_doc::tool_options::PencilTip::Square;
         } else if let Some(mode) = quick::mode_for(possible, cx.choices.remembered_choice(quick::TIDY_CHOICE).as_deref()) {
             stroke.hold = Some(quick::QuickHold::new(mode, cx.zoom, self.settings.hold_ms));
         }
@@ -717,7 +904,9 @@ impl Draw {
 
     pub fn move_to(&mut self, e: &ToolPointer, cx: &mut Cx) {
         self.hover = Some((e.x, e.y));
-        if self.xf_pressed() {
+        if self.many.busy() {
+            self.many_move(e, cx);
+        } else if self.xf_pressed() {
             self.xf_move(e, cx);
         } else if self.gest_pressed() {
             self.gest_move(e, cx);
@@ -755,7 +944,9 @@ impl Draw {
     pub fn up(&mut self, e: &ToolPointer, cx: &mut Cx) {
         self.hover = Some((e.x, e.y));
         self.live_changed = true;
-        if self.xf_pressed() {
+        if self.many.busy() {
+            self.many_up(e, cx);
+        } else if self.xf_pressed() {
             self.xf_up(e, cx);
         } else if self.gest_pressed() {
             self.gest_up(e, cx);
@@ -789,11 +980,26 @@ impl Draw {
         }
     }
 
+    /// Undo or Escape in the middle of a press: what the press was doing is called off, as if it never started, and the rest of it is
+    /// let go by. False when no press is in hand.
+    pub fn cancel_press(&mut self, cx: &mut Cx) -> bool {
+        if !self.busy() {
+            return false;
+        }
+        self.cancel(cx);
+        self.pixel_unswap(cx);
+        self.dropped = true;
+        self.live_changed = true;
+        self.pressing.set(false);
+        true
+    }
+
     pub fn cancel(&mut self, cx: &mut Cx) {
         if self.busy() {
             self.live_changed = true;
         }
         self.gest_cancel();
+        self.many_cancel(cx);
         if self.xf_pressed() {
             self.xf_cancel_drag();
         }
@@ -802,6 +1008,7 @@ impl Draw {
         self.drag = None;
         self.picking = false;
         self.dab.gesture = None;
+        self.across = Default::default();
         self.slice.drag = None;
         self.pixel_cancel();
         self.psel_cancel();
@@ -839,9 +1046,15 @@ impl Draw {
                 self.cursor = Cursor::Crosshair;
                 self.gest_hover(k, e, cx);
             }
-            Some(Tool::Transform) => self.cursor = self.xf_hover(e, cx),
+            Some(t @ Tool::Transform) => self.cursor = self.many_hover(t, e, cx).unwrap_or_else(|| self.xf_hover(e, cx)),
             Some(Tool::Eraser | Tool::Dab | Tool::Clone | Tool::Soften(_)) => self.cursor = Cursor::Crosshair,
-            Some(Tool::Select(_)) => self.cursor = self.select_hover(e, cx),
+            Some(t @ Tool::Select(_)) => {
+                self.sync_select_prefs(cx.choices);
+                self.cursor = match self.many_hover(t, e, cx).or_else(|| self.select_xf_hover(e, cx)) {
+                    Some(c) => c,
+                    None => self.select_hover(e, cx),
+                };
+            }
             Some(_) => self.cursor = Cursor::Crosshair,
             None => {}
         }
@@ -895,6 +1108,8 @@ impl Draw {
             None => Then::Nothing,
         };
         let shapes = self.with_mirrors(cx.store, vec![shape]);
+        let mirror = self.mirror.active(cx.store);
+        st.seed_renderer(&shapes, mirror.as_ref().map(|m| (m, cx.store.doc(), &self.kinds)));
         self.add_drawn_then(cx, if st.clean.is_some() { "Draw clean line" } else { "Draw stroke" }, shapes, then);
         let Some(id) = stroke_value.get("id").and_then(Value::as_str).map(String::from) else { return };
         if let Some(q) = hold_shape {
@@ -1014,7 +1229,7 @@ impl Draw {
 
     fn shape_down(&mut self, kind: ShapeKind, e: &ToolPointer, cx: &mut Cx) {
         let ui = cx.store.ui();
-        if kind != ShapeKind::Line && ui.fill_color.as_deref().is_none_or(str::is_empty) && !ui.stroke_on {
+        if kind != ShapeKind::Line && fl_doc::colour::shape_colours(ui) == (None, None) {
             self.hints.push(INVISIBLE.into());
             return;
         }
@@ -1081,8 +1296,10 @@ impl Draw {
         let Some(w) = &self.grad_wells else { return };
         let ui = store.ui();
         let w = w.borrow();
-        let fill = w.fill.as_ref().filter(|_| ui.fill_color.as_deref().is_some_and(|c| !c.is_empty()));
-        let stroke = w.stroke.as_ref().filter(|_| ui.stroke_on);
+        // The inside takes box A's gradient and the outline box B's.
+        let (a, b) = fl_doc::colour::shape_colours(ui);
+        let fill = w.stroke.as_ref().filter(|_| a.is_some());
+        let stroke = w.fill.as_ref().filter(|_| b.is_some());
         if fill.is_some() || stroke.is_some() {
             crate::app::colours::gradients::with_well_gradients(shape, fill, stroke);
         }
@@ -1191,6 +1408,12 @@ impl Draw {
         if let Some(l) = self.tile_live(store) {
             return Some(l);
         }
+        if let Some(l) = self.text_try_live(store) {
+            return Some(l);
+        }
+        if let Some(l) = self.pixel_text_live() {
+            return Some(l);
+        }
         if let Some(l) = self.gest_live(store, self.camera_now) {
             return Some(l);
         }
@@ -1198,6 +1421,11 @@ impl Draw {
             return Some(Live::Erased { drawing_id, shapes });
         }
         if let Some((_, st)) = &self.stroke {
+            // A plain line is drawn from its outline, and so is each of its reflections when mirror drawing is on.
+            let mirror = self.mirror.active(store);
+            if let Some(line) = st.live_lines(mirror.as_ref().map(|m| (m, store.doc(), &self.kinds))) {
+                return Some(Live::Line(line));
+            }
             return st.live_shape().map(|sh| Live::Stroke(self.live_with_mirrors(store, sh)));
         }
         if let Some(d) = &self.drag {
@@ -1233,9 +1461,43 @@ pub fn pencil_brush(size: f64) -> fl_format::types::BrushSettings {
     serde_json::from_value(serde_json::json!({"size": size, "thinning": 0.1, "smoothing": 0.4, "streamline": 0.4, "taperStart": 0, "taperEnd": 0, "capStart": true, "capEnd": true})).expect("the pencil's brush reads")
 }
 
+/// How thin the chisel is next to its length, and the angle it is held at (degrees, counting up from flat).
+const CHISEL_THIN: f64 = 0.25;
+const CHISEL_ANGLE: f64 = 45.0;
+
+/// The pencil's brush with the tip the user picked: round is the plain line, the others are a flat pen nib (`tip.flat`) swept along the
+/// line, upright on the page: a square one, or a thin chisel at 45 degrees.
+pub fn pencil_brush_tipped(size: f64, tip: fl_doc::tool_options::PencilTip) -> fl_format::types::BrushSettings {
+    use fl_doc::tool_options::PencilTip;
+    let mut b = pencil_brush(size);
+    let nib = match tip {
+        PencilTip::Round => return b,
+        PencilTip::Square => serde_json::json!({"kind": "nib", "flat": true, "roundness": 1, "nibAngle": 0, "angle": "upright"}),
+        PencilTip::Chisel => serde_json::json!({"kind": "nib", "flat": true, "roundness": CHISEL_THIN, "nibAngle": CHISEL_ANGLE, "angle": "upright"}),
+    };
+    b.tip = Some(serde_json::from_value(nib).expect("the pencil's tip reads"));
+    b
+}
+
+/// The corners of the pencil's tip around a point, `r` out from the middle, for the ring that shows where the line would land. None for
+/// the round tip (a circle is drawn for that).
+pub fn pencil_tip_corners(tip: fl_doc::tool_options::PencilTip, x: f64, y: f64, r: f64) -> Option<Vec<[f64; 2]>> {
+    use fl_doc::tool_options::PencilTip;
+    match tip {
+        PencilTip::Round => None,
+        PencilTip::Square => Some(fl_geom::tip_ribbon::flat_rect(x, y, r, r, 0.0)),
+        PencilTip::Chisel => Some(fl_geom::tip_ribbon::flat_rect(x, y, r, r * CHISEL_THIN, -CHISEL_ANGLE.to_radians())),
+    }
+}
+
 /// The active layer is a pixel layer, so the Brush paints dabs on it.
-pub(super) fn on_pixel_layer(store: &Store) -> bool {
+pub(crate) fn on_pixel_layer(store: &Store) -> bool {
     active_layer(store.doc(), store.ui().active_layer_id.as_deref()).0.is_some_and(|i| s(&list(store.doc(), "layers")[i], "kind") == Some("pixel"))
+}
+
+/// The active layer is a tilemap layer, so the Select tool picks cells.
+pub(super) fn on_tile_layer(store: &Store) -> bool {
+    active_layer(store.doc(), store.ui().active_layer_id.as_deref()).0.is_some_and(|i| s(&list(store.doc(), "layers")[i], "kind") == Some("tilemap"))
 }
 
 pub(super) fn is_merge(store: &Store) -> bool {
@@ -1256,4 +1518,21 @@ pub(super) fn merge_values(have: &Shapes, incoming: &Shapes, merged: &[fl_geom::
     // `settle` writes anything it does not know out afresh; the incoming stroke is known to `incoming`.
     let first = have.settle(merged, cache);
     merged.iter().zip(first).map(|(it, v)| if incoming.items.iter().any(|x| Rc::ptr_eq(x, it)) { incoming.values(std::slice::from_ref(it)).remove(0) } else { v }).collect()
+}
+
+/// A right press with the pencil or the brush, held until it moves.
+struct RightWait {
+    at: ToolPointer,
+    tool: String,
+}
+
+/// The tools whose right drag rubs out (and whose right-click opens the menu).
+pub fn right_erases(tool: &str) -> bool {
+    matches!(tool, "pencil" | "brush" | "pixel-brush")
+}
+
+/// Has the press moved far enough to be a drag? About 4 screen pixels, whatever the zoom.
+fn is_drag(from: ToolPointer, to: ToolPointer, zoom: f64) -> bool {
+    let (dx, dy) = (to.x - from.x, to.y - from.y);
+    (dx * dx + dy * dy).sqrt() * zoom.max(1e-6) >= 4.0
 }

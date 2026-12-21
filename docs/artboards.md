@@ -84,8 +84,8 @@ layers holding the board's cels, so layer identity and every layer setting stay 
   together. There is one source of truth: the open artboard is the one with no `content` (`doc.activeArtboard` only
   says which when that is ambiguous), and everything else, the timeline included, reads the document's own fields.
 - **View**: Zoom to artboard, Fit all artboards (Ctrl+Alt+0), next and previous (Alt+PageDown, Alt+PageUp).
-- **Export** (a "Which artboards" row in the Export dialog, shown when there's more than one):
-  - This artboard: the usual export.
+- **Export** ("Artboards" under "What to export" in the Export window, greyed while there's only one; "Frames" is the
+  open artboard, the usual export):
   - Each as its own file: every ticked artboard through the chosen format and settings, named by its export name,
     into a folder or one zip (asked the first time, then remembered: choice `artboards.exportAs`).
   - Packed onto one sheet (Sprite sheet format): every frame of every ticked artboard trimmed and packed on one
@@ -145,7 +145,7 @@ Checked by `fl-doc/tests/artboards.rs` and the picture goldens (the pixel colour
 ### Not done yet / later
 
 - When exporting several, the Export dialog's own summary line and "A clip" still describe the open artboard (the
-  Which artboards row gives the joined total).
+  Artboards row gives the joined total).
 - A picture size other than the first shot's (the code takes one; there is no control for it yet).
 - Transitions between shots, and a storyboard view of all shots as a strip.
 

@@ -54,6 +54,10 @@ word_enum!(
     OffLayer { Hide = "hide", Grey = "grey" }
 );
 word_enum!(
+    /// The pair of colours A and B a fresh start and Shift+D give: black and white, or the older dark ink with the theme's highlight.
+    StartColours { BlackWhite = "blackWhite", Classic = "classic" }
+);
+word_enum!(
     /// Theme picking: Basic keeps each mode to its own themes, Advanced lets any theme be either.
     ThemePicking { Basic = "basic", Advanced = "advanced" }
 );
@@ -77,10 +81,6 @@ pub const HISTORY_DEFAULT: f64 = 300.0;
 pub const OUTLINE_MIN: f64 = 1.0;
 pub const OUTLINE_MAX: f64 = 16.0;
 pub const OUTLINE_DEFAULT: f64 = 2.0;
-/// The size of a new pixel layer's squares.
-pub const NEW_PIXEL_MIN: f64 = 1.0;
-pub const NEW_PIXEL_MAX: f64 = 64.0;
-pub const NEW_PIXEL_DEFAULT: f64 = 8.0;
 
 /// `Math.round`: halves go up, even for negatives.
 pub fn js_round(x: f64) -> f64 {

@@ -211,7 +211,7 @@ impl More {
                     let (tx, rx) = std::sync::mpsc::channel();
                     let (file, ctx2, shown) = (workspace_file_name(&name), ctx.clone(), name.clone());
                     std::thread::spawn(move || {
-                        let msg = match rfd::FileDialog::new().set_title("Save the workspace to share").set_file_name(&file).save_file() {
+                        let msg = match crate::app::files::picker::Picker::new().set_title("Save the workspace to share").set_file_name(&file).save_file() {
                             Some(p) => match std::fs::write(&p, text) {
                                 Ok(()) => format!("Saved {shown} as a file you can share."),
                                 Err(_) => "Frameling couldn't save that file.".to_string(),
@@ -227,7 +227,7 @@ impl More {
                     let (tx, rx) = std::sync::mpsc::channel();
                     let ctx2 = ctx.clone();
                     std::thread::spawn(move || {
-                        let got = match rfd::FileDialog::new().set_title("Add a workspace from a file").add_filter("Workspace files", &["json"]).pick_file() {
+                        let got = match crate::app::files::picker::Picker::new().set_title("Add a workspace from a file").add_filter("Workspace files", &["json"]).pick_file() {
                             Some(p) => {
                                 if std::fs::metadata(&p).map(|m| m.len() as usize > MAX_WORKSPACE_BYTES).unwrap_or(false) {
                                     Err("That file is too big to be a workspace.".to_string())
@@ -280,6 +280,9 @@ pub fn watch_restart(quit_waiting: bool) {
     }
 }
 
+/// More than one drawing was open when the restart was asked for.
+pub static MANY_TABS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 static REOPEN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 /// The drawing to open again after a restart (the saved file the person was in).
@@ -292,7 +295,8 @@ pub fn set_reopen(path: Option<String>) {
 /// The arguments the restarted program gets: the ones this one had, and the open drawing when none was given.
 pub fn restart_args(mut args: Vec<std::ffi::OsString>) -> Vec<std::ffi::OsString> {
     let named = args.iter().any(|a| !a.to_string_lossy().starts_with('-'));
-    if !named {
+    // With several drawings open they all come back (the new run reads the note of what was open), so no one file is named.
+    if !named && !MANY_TABS.load(std::sync::atomic::Ordering::SeqCst) {
         if let Some(p) = REOPEN.lock().ok().and_then(|r| r.clone()) {
             args.push(p.into());
         }

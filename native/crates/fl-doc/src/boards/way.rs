@@ -239,7 +239,7 @@ pub fn boards_to_frames(d: &mut Value) -> Change {
     let boards = list(d, "artboards").to_vec();
     let from_sheet = way_of(d) == Way::Sheet;
     if boards.len() < 2 {
-        for k in ["artboards", "activeArtboard", "sharedLayers"] {
+        for k in ["artboards", "activeArtboard", "boardFolders", "sharedLayers"] {
             del_key(d, k);
         }
         set_way(d, Way::Animation);
@@ -337,7 +337,7 @@ pub fn boards_to_frames(d: &mut Value) -> Change {
             None => del_key(d, k),
         }
     }
-    for k in ["artboards", "activeArtboard", "sharedLayers"] {
+    for k in ["artboards", "activeArtboard", "boardFolders", "sharedLayers"] {
         del_key(d, k);
     }
     set_way(d, Way::Animation);

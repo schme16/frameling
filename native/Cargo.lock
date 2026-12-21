@@ -769,13 +769,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "calloop"
+version = "0.14.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "43b32313e937c8721c9d17ee9bf60699a6402b4b7c2cb6ac1bee0ffcaa4b4e5e"
+dependencies = [
+ "bitflags 2.13.2",
+ "polling",
+ "rustix 1.1.6",
+ "tracing",
+]
+
+[[package]]
 name = "calloop-wayland-source"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "95a66a987056935f7efce4ab5668920b5d0dac4a7c99991a67395f13702ddd20"
 dependencies = [
- "calloop",
+ "calloop 0.13.0",
  "rustix 0.38.44",
+ "wayland-backend",
+ "wayland-client",
+]
+
+[[package]]
+name = "calloop-wayland-source"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7a880c6498e560cfad23e5a13ef48fcbc3a30839df17a421c5d265c4d9458e26"
+dependencies = [
+ "calloop 0.14.5",
+ "rustix 1.1.6",
  "wayland-backend",
  "wayland-client",
 ]
@@ -1558,7 +1582,9 @@ dependencies = [
  "objc2-ui-kit 0.3.2",
  "profiling",
  "raw-window-handle",
+ "smithay-clipboard",
  "web-time",
+ "webbrowser",
  "windows-sys 0.61.2",
  "winit",
 ]
@@ -1901,7 +1927,7 @@ checksum = "5905ec755cc8386d7928353e4d356d2be3e89e81e5ca01fe630a1ca4d08dc175"
 
 [[package]]
 name = "fl-app"
-version = "0.1.0"
+version = "0.5.16"
 dependencies = [
  "anyhow",
  "arboard",
@@ -1914,6 +1940,7 @@ dependencies = [
  "fl-dab",
  "fl-doc",
  "fl-export",
+ "fl-font",
  "fl-format",
  "fl-geom",
  "fl-import",
@@ -1963,7 +1990,7 @@ dependencies = [
 
 [[package]]
 name = "fl-audio"
-version = "0.1.0"
+version = "0.5.16"
 dependencies = [
  "cpal",
  "fl-doc",
@@ -1979,7 +2006,7 @@ dependencies = [
 
 [[package]]
 name = "fl-dab"
-version = "0.1.0"
+version = "0.5.16"
 dependencies = [
  "fl-pen",
  "flate2",
@@ -1989,18 +2016,19 @@ dependencies = [
 
 [[package]]
 name = "fl-doc"
-version = "0.1.0"
+version = "0.5.16"
 dependencies = [
  "fl-format",
  "fl-geom",
  "flate2",
+ "rayon",
  "regex",
  "serde_json",
 ]
 
 [[package]]
 name = "fl-export"
-version = "0.1.0"
+version = "0.5.16"
 dependencies = [
  "ab_glyph",
  "anyhow",
@@ -2025,8 +2053,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "fl-font"
+version = "0.5.16"
+dependencies = [
+ "fl-doc",
+ "fl-export",
+ "fl-format",
+ "fl-render",
+ "fl-text",
+ "kurbo",
+ "serde_json",
+ "skrifa 0.49.0",
+ "write-fonts",
+]
+
+[[package]]
 name = "fl-format"
-version = "0.1.0"
+version = "0.5.16"
 dependencies = [
  "anyhow",
  "flate2",
@@ -2042,18 +2085,19 @@ dependencies = [
 
 [[package]]
 name = "fl-geom"
-version = "0.1.0"
+version = "0.5.16"
 dependencies = [
  "fl-format",
  "flate2",
  "libm",
+ "rayon",
  "ryu-js",
  "serde_json",
 ]
 
 [[package]]
 name = "fl-import"
-version = "0.1.0"
+version = "0.5.16"
 dependencies = [
  "base64 0.22.1",
  "fl-dab",
@@ -2077,7 +2121,7 @@ dependencies = [
 
 [[package]]
 name = "fl-lipsync"
-version = "0.1.0"
+version = "0.5.16"
 dependencies = [
  "fl-doc",
  "fl-format",
@@ -2088,7 +2132,7 @@ dependencies = [
 
 [[package]]
 name = "fl-mascot"
-version = "0.1.0"
+version = "0.5.16"
 dependencies = [
  "fl-dab",
  "fl-doc",
@@ -2100,7 +2144,7 @@ dependencies = [
 
 [[package]]
 name = "fl-media"
-version = "0.1.0"
+version = "0.5.16"
 dependencies = [
  "fl-dab",
  "fl-format",
@@ -2111,7 +2155,7 @@ dependencies = [
 
 [[package]]
 name = "fl-particles"
-version = "0.1.0"
+version = "0.5.16"
 dependencies = [
  "fl-doc",
  "fl-format",
@@ -2124,7 +2168,7 @@ dependencies = [
 
 [[package]]
 name = "fl-pen"
-version = "0.1.0"
+version = "0.5.16"
 dependencies = [
  "flate2",
  "libm",
@@ -2133,7 +2177,7 @@ dependencies = [
 
 [[package]]
 name = "fl-pixel"
-version = "0.1.0"
+version = "0.5.16"
 dependencies = [
  "base64 0.22.1",
  "fl-dab",
@@ -2147,7 +2191,7 @@ dependencies = [
 
 [[package]]
 name = "fl-plugins"
-version = "0.1.0"
+version = "0.5.16"
 dependencies = [
  "base64 0.22.1",
  "fl-doc",
@@ -2168,7 +2212,7 @@ dependencies = [
 
 [[package]]
 name = "fl-render"
-version = "0.1.0"
+version = "0.5.16"
 dependencies = [
  "anyhow",
  "fl-dab",
@@ -2195,7 +2239,7 @@ dependencies = [
 
 [[package]]
 name = "fl-share"
-version = "0.1.0"
+version = "0.5.16"
 dependencies = [
  "anyhow",
  "fl-doc",
@@ -2220,7 +2264,7 @@ dependencies = [
 
 [[package]]
 name = "fl-stream"
-version = "0.1.0"
+version = "0.5.16"
 dependencies = [
  "fancy-regex",
  "fl-doc",
@@ -2238,7 +2282,7 @@ dependencies = [
 
 [[package]]
 name = "fl-text"
-version = "0.1.0"
+version = "0.5.16"
 dependencies = [
  "fl-doc",
  "fl-format",
@@ -6299,8 +6343,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3457dea1f0eb631b4034d61d4d8c32074caa6cd1ab2d59f2327bd8461e2c0016"
 dependencies = [
  "bitflags 2.13.2",
- "calloop",
- "calloop-wayland-source",
+ "calloop 0.13.0",
+ "calloop-wayland-source 0.3.0",
  "cursor-icon",
  "libc",
  "log",
@@ -6315,6 +6359,44 @@ dependencies = [
  "wayland-protocols-wlr",
  "wayland-scanner",
  "xkeysym",
+]
+
+[[package]]
+name = "smithay-client-toolkit"
+version = "0.20.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0512da38f5e2b31201a93524adb8d3136276fa4fe4aafab4e1f727a82b534cc0"
+dependencies = [
+ "bitflags 2.13.2",
+ "calloop 0.14.5",
+ "calloop-wayland-source 0.4.2",
+ "cursor-icon",
+ "libc",
+ "log",
+ "memmap2",
+ "rustix 1.1.6",
+ "thiserror 2.0.21",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-csd-frame",
+ "wayland-cursor",
+ "wayland-protocols 0.32.13",
+ "wayland-protocols-experimental",
+ "wayland-protocols-misc",
+ "wayland-protocols-wlr",
+ "wayland-scanner",
+ "xkeysym",
+]
+
+[[package]]
+name = "smithay-clipboard"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "71704c03f739f7745053bde45fa203a46c58d25bc5c4efba1d9a60e9dba81226"
+dependencies = [
+ "libc",
+ "smithay-client-toolkit 0.20.0",
+ "wayland-backend",
 ]
 
 [[package]]
@@ -7728,6 +7810,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "wayland-protocols-experimental"
+version = "20250721.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "40a1f863128dcaaec790d7b4b396cc9b9a7a079e878e18c47e6c2d2c5a8dcbb1"
+dependencies = [
+ "bitflags 2.13.2",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols 0.32.13",
+ "wayland-scanner",
+]
+
+[[package]]
+name = "wayland-protocols-misc"
+version = "0.3.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e9567599ef23e09b8dad6e429e5738d4509dfc46b3b21f32841a304d16b29c8"
+dependencies = [
+ "bitflags 2.13.2",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols 0.32.13",
+ "wayland-scanner",
+]
+
+[[package]]
 name = "wayland-protocols-plasma"
 version = "0.3.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7794,6 +7902,22 @@ checksum = "5a6580f308b1fad9207618087a65c04e7a10bc77e02c8e84e9b00dd4b12fa0bb"
 dependencies = [
  "js-sys",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "webbrowser"
+version = "1.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fe8d20d0214027baf11b8b0cc307c1da7657d8f4db9aa956f7de27a6fb1acbd5"
+dependencies = [
+ "jni 0.22.4",
+ "log",
+ "ndk-context",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "url",
+ "web-sys",
 ]
 
 [[package]]
@@ -8407,7 +8531,7 @@ dependencies = [
  "bitflags 2.13.2",
  "block2 0.5.1",
  "bytemuck",
- "calloop",
+ "calloop 0.13.0",
  "cfg_aliases",
  "concurrent-queue",
  "core-foundation 0.9.4",
@@ -8428,7 +8552,7 @@ dependencies = [
  "raw-window-handle",
  "redox_syscall 0.4.1",
  "rustix 0.38.44",
- "smithay-client-toolkit",
+ "smithay-client-toolkit 0.19.2",
  "smol_str 0.2.2",
  "tracing",
  "unicode-segmentation",
@@ -8502,6 +8626,19 @@ dependencies = [
  "thiserror 2.0.21",
  "windows",
  "windows-core 0.62.2",
+]
+
+[[package]]
+name = "write-fonts"
+version = "0.55.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3e91ad74b39f48f456560ed1ccc75959efa19bf6f0817d1560751bb49db84f6c"
+dependencies = [
+ "font-types",
+ "indexmap",
+ "kurbo",
+ "log",
+ "read-fonts 0.46.0",
 ]
 
 [[package]]

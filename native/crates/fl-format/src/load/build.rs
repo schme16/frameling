@@ -57,6 +57,25 @@ impl<'a> Ctx<'a> {
         self.warnings.push(s.to_string());
     }
 
+    /// A pixel drawing's text kept as words (`texts`): each needs an id of its own, its words, a colour and a place; its look is kept
+    /// as plain settings, each checked again where it is used. Ones that are not well formed are left out, with a warning.
+    pub fn read_pixel_texts(&mut self, raw: Option<&Value>) -> Option<Value> {
+        let list = arr(raw)?;
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
+        let mut lost = false;
+        for t in list.iter().take(MAX_PIXEL_TEXTS) {
+            match read_pixel_text(t) {
+                Some(v) if seen.insert(v["id"].as_str().unwrap_or("").to_string()) => out.push(v),
+                _ => lost = true,
+            }
+        }
+        if lost || list.len() > MAX_PIXEL_TEXTS {
+            self.warn("Some pixel text could not be read and was left out.");
+        }
+        (!out.is_empty()).then_some(Value::Array(out))
+    }
+
     // ------------------------------------------------------------ audio and pictures
 
     pub fn unpack_audio(&mut self, raw: Option<&Value>) -> Option<Vec<Value>> {
@@ -223,6 +242,9 @@ impl<'a> Ctx<'a> {
                 if let Some(o) = clean_offset(c.get("offset")) {
                     cel.insert("offset".into(), o);
                 }
+                if let Some(r) = c.get("runFrom").and_then(Value::as_f64).filter(|r| r.is_finite() && *r > 0.0) {
+                    cel.insert("runFrom".into(), n(r.min(1.0e6)));
+                }
                 cels.push(cel);
             }
             cels.sort_by(|a, b| num(a.get("start"), 0.0).partial_cmp(&num(b.get("start"), 0.0)).unwrap_or(std::cmp::Ordering::Equal));
@@ -345,6 +367,7 @@ impl<'a> Ctx<'a> {
                                     clean_gradients(&mut c);
                                     clean_origin(&mut c);
                                     clean_line_style(&mut c);
+                                    clean_axes(&mut c);
                                     Some(c)
                                 }
                             };
@@ -388,6 +411,9 @@ impl<'a> Ctx<'a> {
                     // A drawing with nothing painted has no picture.
                     self.blobs.insert(key.clone(), Vec::new());
                     let mut out = make(vec![("id", Value::String(did)), ("kind", "pixel".into()), ("width", n(0.0)), ("height", n(0.0)), ("pixels", blob(&key))]);
+                    if let Some(t) = self.read_pixel_texts(d.get("texts")) {
+                        out.insert("texts".into(), t);
+                    }
                     if let Some(e) = read_ext(d.get("ext"), &mut self.warnings) {
                         out.insert("ext".into(), e);
                     }
@@ -415,6 +441,9 @@ impl<'a> Ctx<'a> {
                 out.insert("height".into(), n(img.height as f64));
                 out.insert("pixels".into(), blob(&key));
                 self.blobs.insert(key, img.pixels);
+                if let Some(t) = self.read_pixel_texts(d.get("texts")) {
+                    out.insert("texts".into(), t);
+                }
                 if let Some(e) = read_ext(d.get("ext"), &mut self.warnings) {
                     out.insert("ext".into(), e);
                 }
@@ -575,7 +604,9 @@ impl<'a> Ctx<'a> {
         Some(Value::Object(out))
     }
 
-    fn read_artboards(&mut self, raw: &Obj, shared: bool, top: &[Value]) -> R<Option<(Vec<Value>, String)>> {
+    /// The artboards, the open one's id, and the folders they are in.
+    #[allow(clippy::type_complexity)]
+    fn read_artboards(&mut self, raw: &Obj, shared: bool, top: &[Value]) -> R<Option<(Vec<Value>, String, Option<Value>)>> {
         let Some(list) = arr(raw.get("artboards")).filter(|a| !a.is_empty()) else { return Ok(None) };
         let mut out: Vec<Obj> = Vec::new();
         let mut ids: HashSet<String> = HashSet::new();
@@ -597,6 +628,9 @@ impl<'a> Ctx<'a> {
             let mut base = make(vec![("id", aid.into()), ("name", Value::String(if nm.is_empty() { "Artboard".to_string() } else { nm })), ("x", n(round(num(a.get("x"), 0.0)))), ("y", n(round(num(a.get("y"), 0.0))))]);
             if let Some(en) = string(a.get("exportName")).map(trim).filter(|e| !e.is_empty()) {
                 base.insert("exportName".into(), Value::String(slice(en, 120)));
+            }
+            if let Some(f) = string(a.get("folder")).filter(|f| !f.is_empty()) {
+                base.insert("folder".into(), f.into());
             }
             if let Some(of) = string(a.get("variationOf")).filter(|v| !v.is_empty() && *v != aid) {
                 // A variation: only its changes are stored. They are read once every original has been.
@@ -657,7 +691,8 @@ impl<'a> Ctx<'a> {
             }
         }
         self.diffs = diffs;
-        Ok(Some((out.into_iter().map(Value::Object).collect(), active)))
+        let folders = read_board_folders(raw.get("boardFolders"), &mut out);
+        Ok(Some((out.into_iter().map(Value::Object).collect(), active, folders)))
     }
 
     // ------------------------------------------------------------ the document
@@ -809,13 +844,22 @@ impl<'a> Ctx<'a> {
                 doc.insert("sprite".into(), Value::Object(make(vec![("way", w.into())])));
             }
         }
+        if let Some(w @ ("replace" | "keep" | "ask")) = string(raw.get("tileOverwrite")) {
+            doc.insert("tileOverwrite".into(), w.into());
+        }
+        if let Some(x) = read_tile_slots(raw.get("tileSlots")) {
+            doc.insert("tileSlots".into(), x);
+        }
         // One layer stack for every artboard (frames on boards), never together with variations.
         let boards = arr(raw.get("artboards"));
         let shared = is_true(raw.get("sharedLayers")) && boards.map(|b| !b.is_empty() && !b.iter().any(|a| obj(Some(a)).and_then(|a| string(a.get("variationOf"))).map(|v| !v.is_empty()).unwrap_or(false))).unwrap_or(false);
         let layer_values: Vec<Value> = layers.iter().cloned().map(Value::Object).collect();
-        if let Some((boards, active)) = self.read_artboards(&raw, shared, &layer_values)? {
+        if let Some((boards, active, board_folders)) = self.read_artboards(&raw, shared, &layer_values)? {
             doc.insert("artboards".into(), Value::Array(boards));
             doc.insert("activeArtboard".into(), Value::String(active));
+            if let Some(f) = board_folders {
+                doc.insert("boardFolders".into(), f);
+            }
         }
         if shared {
             doc.insert("sharedLayers".into(), Value::Bool(true));
@@ -834,6 +878,47 @@ impl<'a> Ctx<'a> {
         }
         Ok(doc)
     }
+}
+
+/// The most texts one pixel drawing keeps as words.
+const MAX_PIXEL_TEXTS: usize = 2_000;
+
+fn hex_colour_ok(c: &str) -> bool {
+    let t = c.strip_prefix('#').unwrap_or(c);
+    matches!(t.len(), 3 | 4 | 6 | 8) && t.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// One kept pixel text: `{ id, text, x, y, color, style }`.
+fn read_pixel_text(v: &Value) -> Option<Value> {
+    let o = obj(Some(v))?;
+    let id = string(o.get("id")).filter(|s| !s.is_empty() && s.len() <= 200)?;
+    let text: String = string(o.get("text"))?.chars().take(10_000).collect();
+    let color = string(o.get("color")).filter(|c| hex_colour_ok(c))?;
+    let place = |k: &str| 1_048_576f64.min((-1_048_576f64).max(round(num(o.get(k), 0.0))));
+    let mut style = Obj::new();
+    if let Some(st) = obj(o.get("style")) {
+        if let Some(f) = string(st.get("font")) {
+            style.insert("font".into(), Value::String(f.chars().take(200).collect()));
+        }
+        for k in ["scale", "size", "spacing", "lineGap"] {
+            if let Some(x) = st.get(k).and_then(Value::as_f64).filter(|x| x.is_finite()) {
+                style.insert(k.into(), n(round(x)));
+            }
+        }
+        for k in ["bold", "italic"] {
+            if let Some(b) = st.get(k).and_then(Value::as_bool) {
+                style.insert(k.into(), Value::Bool(b));
+            }
+        }
+        if let Some(a) = string(st.get("align")).filter(|a| matches!(*a, "left" | "center" | "right")) {
+            style.insert("align".into(), Value::String(a.into()));
+        }
+    }
+    let mut out = make(vec![("id", Value::String(id.into())), ("text", Value::String(text)), ("x", n(place("x"))), ("y", n(place("y"))), ("color", Value::String(color.into())), ("style", Value::Object(style))]);
+    if let Some(p) = super::shapes::read_text_parts(o.get("parts")) {
+        out.insert("parts".into(), p);
+    }
+    Some(Value::Object(out))
 }
 
 fn num_is(v: Option<&Value>, want: f64) -> bool {
@@ -1034,4 +1119,42 @@ fn upgrade_lineage(doc: &mut Obj) {
         }
     }
     doc.insert("lineage".into(), Value::Bool(true));
+}
+
+/// `tileSlots`: per artboard, which tile shows in each neighbour slot of tile mode. Only slots 1 to 9 except 5 are kept, a slot keeps a
+/// board id that is a non-empty string and the flips that are true, and anything that says nothing is dropped, so an odd or empty answer
+/// reads as no field at all. (Whether a named board still exists is for the app to check; a board that is gone just shows the open one.)
+fn read_tile_slots(v: Option<&Value>) -> Option<Value> {
+    let mut all = Obj::new();
+    for (board, layout) in obj(v)? {
+        if let Some(slots) = read_slot_layout(Some(layout)) {
+            all.insert(board.clone(), slots);
+        }
+    }
+    (!all.is_empty()).then_some(Value::Object(all))
+}
+
+/// One layout of neighbour slots (`{"2": {"board": "b", "flipX": true}}`), cleaned the same way as `tileSlots`. Also a tileset tile's
+/// optional `slots`, where `board` names another tile as `tile:<key>`.
+pub(crate) fn read_slot_layout(layout: Option<&Value>) -> Option<Value> {
+    let mut slots = Obj::new();
+    for (n, slot) in obj(layout)? {
+        if !matches!(n.as_str(), "1" | "2" | "3" | "4" | "6" | "7" | "8" | "9") {
+            continue;
+        }
+        let Some(slot) = obj(Some(slot)) else { continue };
+        let mut one = Obj::new();
+        if let Some(b) = string(slot.get("board")).filter(|b| !b.is_empty()) {
+            one.insert("board".into(), b.into());
+        }
+        for k in ["flipX", "flipY"] {
+            if is_true(slot.get(k)) {
+                one.insert(k.into(), Value::Bool(true));
+            }
+        }
+        if !one.is_empty() {
+            slots.insert(n.clone(), Value::Object(one));
+        }
+    }
+    (!slots.is_empty()).then_some(Value::Object(slots))
 }

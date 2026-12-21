@@ -64,11 +64,13 @@ pub struct ChoiceDef {
     pub silent: Option<bool>,
     /// Always a sheet that stops and asks, never a toast, and left alone by "answer all the usual way".
     pub must_ask: Option<bool>,
+    /// The sheet starts with "Remember my choice" unticked, for an answer that is better made on purpose (it changes or covers work).
+    pub remember_off: Option<bool>,
 }
 
 impl ChoiceDef {
     pub fn new(id: &str, title: &str, question: &str, options: Vec<ChoiceOption>, default: &str, category: &str) -> ChoiceDef {
-        ChoiceDef { id: id.into(), title: title.into(), question: question.into(), options, default: default.into(), dismiss: None, highlight: None, category: category.into(), help: None, quill: None, silent: None, must_ask: None }
+        ChoiceDef { id: id.into(), title: title.into(), question: question.into(), options, default: default.into(), dismiss: None, highlight: None, category: category.into(), help: None, quill: None, silent: None, must_ask: None, remember_off: None }
     }
 
     pub fn to_json(&self) -> Value {
@@ -94,6 +96,7 @@ impl ChoiceDef {
         if let Some(d) = self.quill { m.insert("quill".into(), d.into()); }
         if let Some(d) = self.silent { m.insert("silent".into(), d.into()); }
         if let Some(d) = self.must_ask { m.insert("mustAsk".into(), d.into()); }
+        if let Some(d) = self.remember_off { m.insert("rememberOff".into(), d.into()); }
         Value::Object(m)
     }
 
@@ -106,7 +109,7 @@ impl ChoiceDef {
             let st = |k: &str| p.get(k).and_then(Value::as_str).map(str::to_string);
             Some(ChoiceOption { value: st("value")?, label: st("label")?, detail: st("detail"), once: p.get("once").and_then(Value::as_bool), did: st("did") })
         }).collect::<Option<Vec<_>>>()?;
-        Some(ChoiceDef { id: st("id")?, title: st("title")?, question: st("question")?, options, default: st("default")?, dismiss: st("dismiss"), highlight: st("highlight"), category: st("category")?, help: st("help"), quill: bo("quill"), silent: bo("silent"), must_ask: bo("mustAsk") })
+        Some(ChoiceDef { id: st("id")?, title: st("title")?, question: st("question")?, options, default: st("default")?, dismiss: st("dismiss"), highlight: st("highlight"), category: st("category")?, help: st("help"), quill: bo("quill"), silent: bo("silent"), must_ask: bo("mustAsk"), remember_off: bo("rememberOff") })
     }
 
     fn silent(&self) -> bool {
@@ -482,6 +485,16 @@ impl Choices {
             }
             done(r);
         }));
+    }
+
+    /// Puts a question that is not one of the registered choices to the person with its sheet, every time, and remembers nothing.
+    /// `done` gets what they picked, or None when the sheet is closed (and when nothing can be asked).
+    pub fn ask_now(&self, def: &ChoiceDef, done: impl FnOnce(Option<Answer>) + 'static) {
+        let asker = self.inner.borrow().asker.clone();
+        match asker {
+            Some(asker) => asker(def, Box::new(done)),
+            None => done(None),
+        }
     }
 
     /// The choices "Answer them all the usual way" would set: not the ones that must always ask, nor the already answered.

@@ -452,15 +452,22 @@ fn paint_detail_row(env: &mut Env, p: &Painter, c: &GridCtx, layer: &Value, fx_t
             (mix(lc, pal.panel_2, 0.26), soft(lc, 0.4))
         };
         if auto {
-            // Carried on by itself until the next drawing: stripes, so a hold you chose still stands out.
+            // Carried on by itself until the next drawing: a paler block with stripes, so a hold you chose still stands out, and a line
+            // running from the drawing to the end of the hold, so you can see it carries on.
             if tweened {
                 boxed(p, body, 3.0, fade(fill), Some(fade(edge)));
+            } else {
+                boxed(p, body, 3.0, fade(mix(lc, pal.panel_2, 0.12)), Some(fade(soft(lc, 0.3))));
             }
             let q = p.with_clip_rect(body.intersect(p.clip_rect()));
             let mut x = body.left() - body.height();
             while x < body.right() {
                 q.line_segment([pos2(x, body.bottom()), pos2(x + body.height(), body.top())], Stroke::new(2.0, fade(soft(lc, 0.22))));
                 x += 8.0;
+            }
+            if !tweened && w - cw > 16.0 {
+                let cy = y + h / 2.0;
+                p.line_segment([pos2(left + cw + 2.0, cy), pos2(right - 2.0 - cw.min(7.0), cy)], Stroke::new(2.0, fade(mix(lc, pal.text, 0.55))));
             }
         } else {
             boxed(p, body, 3.0, fade(fill), Some(fade(edge)));
@@ -471,6 +478,10 @@ fn paint_detail_row(env: &mut Env, p: &Painter, c: &GridCtx, layer: &Value, fx_t
         let key_ref = cel_ref(lid, s_or_empty(cel, "id"));
         let on = c.picked.contains(&key_ref);
         p.rect_filled(kr, 3.0, fade(mix(lc, pal.panel_2, 0.78)));
+        if on && w > kw + 1.0 {
+            // The whole of a picked drawing is ringed, not just its key, so a pick of several reads at a glance.
+            p.rect_stroke(body, 3.0, Stroke::new(1.5, soft(pal.chosen_bg, 0.8)), StrokeKind::Inside);
+        }
         if on {
             p.rect_stroke(kr, 3.0, Stroke::new(2.0, pal.chosen_bg), StrokeKind::Inside);
         }

@@ -19,3 +19,6 @@ The first question you meet has a button, **Answer all 25 questions the usual wa
 ## Dialogs
 
 The first time you press the dim area beside a dialog, Frameling asks whether that should close it, and remembers your answer. Change your mind in **Preferences > Behaviour**. A press that only just misses a dialog's edge never counts either way: every dialog has 24 pixels of dead space all round it, so a near miss does nothing at all. The save question ignores the dim area completely. **Esc** and the close button always work.
+## Typing
+
+In a box where you type a name or a number, **Enter** keeps what you typed and **Esc** puts it back. The first time you click away instead, Frameling keeps it and asks what clicking away should do from then on. Change it in **Preferences > Behaviour**.

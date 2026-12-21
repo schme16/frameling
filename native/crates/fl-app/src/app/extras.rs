@@ -20,13 +20,15 @@ pub fn icons() -> Vec<(&'static str, String)> {
         ("engine-pixi", wrap(r#"<path d="M12 3.5l4.2 7H7.8z"></path><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"></rect><circle cx="17" cy="17" r="3.5"></circle>"#)),
         ("engine-css", wrap(r#"<rect x="3" y="4" width="18" height="16" rx="2.5"></rect><path d="M3 8.5h18M6 6.3h.01M8.5 6.3h.01"></path>"#)),
         ("engine-json", wrap(r#"<path d="M8 4c-2 0-2.5 1-2.5 3v2c0 1.5-.8 2.5-2 3 1.2.5 2 1.5 2 3v2c0 2 .5 3 2.5 3M16 4c2 0 2.5 1 2.5 3v2c0 1.5.8 2.5 2 3-1.2.5-2 1.5-2 3v2c0 2-.5 3-2.5 3"></path>"#)),
+        // Two colour boxes, one behind the other, trading places: the wheel's Swap colours.
+        ("swap", wrap(r#"<rect x="3.5" y="3.5" width="10" height="10" rx="3"></rect><rect x="10.5" y="10.5" width="10" height="10" rx="3" fill="currentColor" opacity="0.35"></rect><path d="M16 3.5h3.5a1 1 0 0 1 1 1V8M8 20.5H4.5a1 1 0 0 1-1-1V16"></path>"#)),
         ("jumble", wrap(r#"<rect x="4" y="4" width="16" height="16" rx="3"></rect><path d="M8 9h2.5c2.5 0 3 6 5.5 6M8 15h2.5c2.5 0 3-6 5.5-6"></path><path d="M14.5 7.5L16.5 9l-2 1.5M14.5 13.5L16.5 15l-2 1.5"></path>"#)),
     ]
 }
 
 /// The remembered answers only the native app asks.
 pub fn choices() -> Vec<ChoiceDef> {
-    vec![crate::app::timers::next_choice(), backdrop_choice(), artboards_export_as_choice(), cowork_choice(), sounds_choice(), weather_choice(), personality_choice()]
+    vec![crate::app::timers::next_choice(), backdrop_choice(), crate::app::controls::away_choice(), artboards_export_as_choice(), cowork_choice(), sounds_choice(), weather_choice(), personality_choice()]
 }
 
 /// What a press on the dim area beside a dialog does (`ui.backdropClick`, `src/ui/backdropClick.ts`). Closing the question leaves things open.
@@ -89,14 +91,14 @@ fn personality_choice() -> ChoiceDef {
     d
 }
 
-/// Where several artboards go when each is its own file (`artboards.exportAs`, `src/artboards/export.ts`).
+/// Where several layers or artboards go when each is its own file (`artboards.exportAs`, `src/artboards/export.ts`).
 fn artboards_export_as_choice() -> ChoiceDef {
     let mut folder = ChoiceOption::new("folder", "Into a folder");
-    folder.detail = Some("Pick a folder and every artboard lands in it, ready to use.".into());
+    folder.detail = Some("Pick a folder and every file lands in it, ready to use.".into());
     let mut zip = ChoiceOption::new("zip", "One zip file");
     zip.detail = Some("Everything in one .zip, handy for sending or uploading.".into());
-    let mut d = ChoiceDef::new("artboards.exportAs", "Exporting several artboards", "Where should the artboards go, one file each?", vec![folder, zip], "folder", "Export");
-    d.help = Some("Each artboard is saved as its own file, named after the artboard.".into());
+    let mut d = ChoiceDef::new("artboards.exportAs", "Exporting several layers or artboards", "Where should the files go, one for each?", vec![folder, zip], "folder", "Export");
+    d.help = Some("Each layer or artboard is saved as its own file, named after it.".into());
     d
 }
 
@@ -277,9 +279,9 @@ pub fn add(reg: &Registry) {
         &["theme", "colours", "colors", "customise", "customize", "palette", "design", "create", "new theme", "edit theme"],
         &[],
     ));
-    reg.register_command(command("view.panel.timers", "Timers", "View", "Show or hide the Timers panel.", "timers", &["panel", "window", "show", "hide", "timer", "pomodoro", "stopwatch"], &[]));
+    reg.register_command(command("view.panel.timers", "Timers", "View", "Show or hide the Timers panel.", "timers", &["panel", "window", "show", "hide", "timer", "pomodoro", "stopwatch", "splits", "speedrun", "stream timer", "countdown"], &[]));
     reg.register_panel(PanelDef::from_json(&json!({"id": "timers", "title": "Timers", "icon": "timer", "zone": "right", "order": 92, "startsAway": true, "help": "timers"})).expect("a panel"));
-    reg.register_command(command("tools.jumble", "Jumble", "Tools", "Switch to the jumble tool.", "tool-jumble", &["tool", "shuffle", "scramble", "mix", "stir", "swap pixels", "aseprite", "grit", "noise"], &["Alt+Shift+J"]));
+    reg.register_command(command("tools.jumble", "Jumble", "Tools", "Switch to the jumble tool.", "tool-jumble", &["tool", "shuffle", "scramble", "mix", "stir", "swap pixels", "aseprite", "grit", "noise", "jumble brush", "scatter pixels", "texture", "dither by hand"], &["Alt+Shift+J"]));
     reg.register_tool(
         Tool::from_json(&json!({"id": "jumble", "label": "Jumble", "icon": "jumble", "key": "Alt+Shift+J", "layers": ["pixel"], "order": 27, "group": "extras", "groupAt": 6, "help": "tool-jumble", "cursor": "crosshair",
             "hasOptions": true, "hasDown": true, "hasMove": true, "hasUp": true, "hasHover": false, "hasCancel": true, "hasOverlay": true, "hasOnKey": false, "hasLeave": false}))
@@ -317,7 +319,7 @@ pub fn add(reg: &Registry) {
         "keywords": ["paper", "keep", "pin", "brush", "sheet", "own paper", "stick", "grain", "tooth"], "hasEnabled": true, "hasReason": false, "hasChecked": true, "keys": []});
     reg.register_command(Command::from_json(&keep).expect("a command"));
     for (id, label, desc, kw) in [
-        ("fill.onlyTouching", "Paint bucket: only touching pixels", "Switch whether the paint bucket fills only the pixels joined to the one you click, or every pixel of that colour (contiguous).", &["fill", "bucket", "contiguous", "touching", "joined", "every", "all of this colour"][..]),
+        ("fill.onlyTouching", "Paint bucket: only touching pixels", "Switch whether the paint bucket fills only the pixels joined to the one you click, or every pixel of that colour (contiguous).", &["fill", "bucket", "contiguous", "touching", "joined", "every", "all of this colour", "fill all of a colour", "every pixel of a colour", "replace colour", "global fill", "non-contiguous"][..]),
         ("fill.smoothEdge", "Paint bucket: smooth edge", "Switch whether the paint bucket softens the edge of what it fills with half painted pixels (anti-alias). Off keeps it crisp.", &["fill", "bucket", "anti-alias", "antialias", "smooth", "soft", "edge", "crisp"][..]),
     ] {
         let mut v = json!({"id": id, "label": label, "category": "Tools", "description": desc, "help": "fill-options", "keywords": kw, "hasEnabled": false, "hasReason": false, "hasChecked": true});
@@ -337,7 +339,7 @@ pub fn help_topics() -> Vec<HelpTopic> {
             "Timers",
             "A pomodoro, a stopwatch with splits and a countdown, with a soft chime and a cheer from Quill.",
             "Getting around",
-            &["timer", "pomodoro", "stopwatch", "splits", "speedrun", "countdown", "break", "focus", "alarm", "chime", "tomato", "stream"],
+            &["timer", "pomodoro", "stopwatch", "splits", "speedrun", "countdown", "break", "focus", "alarm", "chime", "tomato", "stream", "stream timer", "timer on stream", "lap"],
             Some("timers.png"),
             TIMERS_HELP,
         ),
@@ -377,7 +379,7 @@ pub fn help_topics() -> Vec<HelpTopic> {
             Some("fill-options.png"),
             FILL_HELP,
         ),
-        topic("tool-jumble", "Jumble", "Brush over pixels and they swap places inside the brush, for grit and broken-up edges.", "Pixel art", &["shuffle", "scramble", "mix", "stir", "swap pixels", "aseprite", "grit", "noise", "texture"], Some("pixel-jumble.png"), JUMBLE_HELP),
+        topic("tool-jumble", "Jumble", "Brush over pixels and they swap places inside the brush, for grit and broken-up edges.", "Pixel art", &["shuffle", "scramble", "mix", "stir", "swap pixels", "aseprite", "grit", "noise", "texture", "jumble brush", "scatter pixels"], Some("pixel-jumble.png"), JUMBLE_HELP),
         topic("recolour-palette", "Pick the new colour from your palette", "The Recolour window shows your swatches and palette beside the picker, so the new colour is one click.", "Drawing", &["recolour", "palette swap", "swatches", "palette", "new colour", "picker"], Some("recolour-palette.png"), RECOLOUR_PALETTE_HELP),
         topic(
             "quill-house-window",
@@ -834,7 +836,7 @@ The brushes that come with Frameling are not touched by this setting.
 const FILL_HELP: &str = "With the paint bucket in your hand on a pixel layer, the tool bar along the top of the canvas has three settings. The command palette (Ctrl+K) has the two switches too.
 
 - **How alike** (tolerance): how close a colour has to be to the one you click to get filled as well. **Exact** fills only the very same colour. Slide it up to fill shades that are nearly the same, like a gradient or a soft edge.
-- **Only touching** (contiguous): on, the fill spreads only through pixels joined to the one you clicked. Off, every pixel of that colour on the layer is filled, even the ones that are not joined up.
+- **Only touching** (contiguous): on, the fill spreads only through pixels joined to the one you clicked. Off, every pixel of that colour on the layer is filled, even the ones that are not joined up. **Tool options** shows the same switch the other way round, as **Fill all of this colour**.
 - **Smooth edge** (anti-alias): off, the edge of the fill is crisp, the pixel art way. On, the pixels round the rim are half painted, so the edge is softer. A layer locked to its palette always stays crisp.
 
 On a vector layer the bucket has its own settings in the bar: how big a gap in the lines still counts as closed, whether the colour goes on top, and whether lines on every layer count.

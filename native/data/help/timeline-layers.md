@@ -3,7 +3,7 @@ Layers are like sheets of tracing paper stacked on top of each other. Put the ba
 ## Two kinds
 
 - **Vector layer** (the *V* badge): smooth, sharp lines that stay crisp at any size. Best for hand-drawn or cartoon art.
-- **Pixel layer** (the *P* badge): pixel art, one square at a time. Each pixel starts 8 wide on the page, so a 1280 x 720 page gives a 160 x 90 pixel layer. The first one you add tells you its size, with a **Change size** button that opens the page size. New pixel layers copy the size of the ones you already have.
+- **Pixel layer** (the *P* badge): pixel art, one square at a time. Its pixels are the page's own, so a 64 x 64 page gives 64 x 64 pixels to paint, and a tool set to 4 draws 4 of them.
 
 You can mix both in one animation.
 
@@ -20,6 +20,7 @@ doing. Anything you change in one shows in the other at once. The Animate worksp
 - **Double-click** its name to rename it.
 - The **eye** hides it so you can see the layers below. Nothing is deleted.
 - The **padlock** locks it, so you can't draw on it or change its frames by accident.
+- **Press and drag** down the eyes, padlocks or onion skin buttons to change many layers in one go ([swipe](help:layer-swipe)).
 - The **...** button (or right-click) has the opacity slider, to make a whole layer see-through, plus move up and move down.
 - **Drag** a layer up or down to change what's in front.
 

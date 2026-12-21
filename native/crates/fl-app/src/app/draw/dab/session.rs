@@ -90,6 +90,8 @@ pub struct Session {
     /// Set for an edit that replaces pixels (the pixel pencil, the eraser, shapes): the tiles hold the whole picture, not only what the
     /// edit laid, and the canvas leaves this drawing (its id) off the page while it shows them.
     pub hide: Option<String>,
+    /// Words kept on that drawing (their ids) that the tiles show themselves, as they are being moved: the page leaves them out too.
+    pub words_out: Vec<String>,
     /// The pixel selection the stroke keeps to: it paints only inside it, and part way where the edge is soft (`PixelSession.clip`).
     clip: Option<fl_pixel::mask::Mask>,
 }
@@ -103,7 +105,7 @@ impl Session {
             let from = src.pixels.clone();
             std::thread::spawn(move || (*from).clone())
         });
-        Session { width, height, pixel_size, src, across, result: vec![None; n], overlay: vec![None; n], dirty: BTreeMap::new(), share_dirty: BTreeMap::new(), share_on: false, changed_in: vec![None; n], work, touched: None, painted: None, changed: false, version: 0, hide: None, clip: None }
+        Session { width, height, pixel_size, src, across, result: vec![None; n], overlay: vec![None; n], dirty: BTreeMap::new(), share_dirty: BTreeMap::new(), share_on: false, changed_in: vec![None; n], work, touched: None, painted: None, changed: false, version: 0, hide: None, words_out: Vec::new(), clip: None }
     }
 
     /// Keeps the stroke inside a selection of the same size as the grid (anything else is left alone).

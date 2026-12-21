@@ -297,10 +297,10 @@ pub fn select(ui: &mut egui::Ui, look: Look, pal: &Palette, s: &Select, rect: Re
     }
     let shown = s.labels.get(s.selected).copied().unwrap_or("");
     // Cut with an ellipsis before the chevron, never run into it.
-    let g = layout_fit(&p, shown, font(look, 400, m.fs), with_alpha(pal.text, fade), (rect.width() - 14.0 - 26.0).max(10.0), false);
+    let g = layout_fit(&p, shown, font(look, 400, m.fs), with_alpha(pal.text, fade), (rect.width() - 14.0 - 30.0).max(10.0), false);
     p.galley(pos2(rect.left() + 14.0, rect.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
-    // The chevron: two strokes meeting in a point, nine across, its centre nine from the right edge.
-    let c = pos2(rect.right() - 9.0, rect.center().y + 0.5);
+    // The chevron: two strokes meeting in a point, about seven across, its centre fourteen from the right edge (the words' gap on the left).
+    let c = pos2(rect.right() - 14.0, rect.center().y + 0.5);
     let ink = Stroke::new(2.0, with_alpha(pal.text, fade));
     p.line_segment([pos2(c.x - 3.6, c.y - 2.2), pos2(c.x, c.y + 2.2)], ink);
     p.line_segment([pos2(c.x, c.y + 2.2), pos2(c.x + 3.6, c.y - 2.2)], ink);

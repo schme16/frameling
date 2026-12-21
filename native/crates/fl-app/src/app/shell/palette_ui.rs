@@ -2,7 +2,7 @@
 //! each with its name, a plain-words line, the part of the app it is in and its shortcut. What it finds and in what order is
 //! `palette.rs`; this only draws the rows it is given and says what the person did.
 
-use egui::{Area, Color32, Context, CornerRadius, Frame, Id, Key, Modifiers, Order, Rect, Sense, TextEdit, UiBuilder, pos2, vec2};
+use egui::{Area, Color32, Context, CornerRadius, Id, Key, Modifiers, Order, Rect, Sense, TextEdit, UiBuilder, pos2, vec2};
 use crate::app::shell::pointer::PointerExt;
 
 use super::icons::Icons;
@@ -130,14 +130,12 @@ pub fn show(ctx: &Context, st: &mut State, rows: &[Row], pal: &Palette, look: Lo
         let input_r = Rect::from_min_max(pos2(search.left() + 16.0 + 18.0 + 10.0, search.top() + 12.0), pos2(esc_r.left() - 10.0, search.bottom() - 12.0));
         let te = TextEdit::singleline(&mut st.query)
             .id(Id::unique("palette-input"))
-            .frame(Frame::NONE)
-            .margin(0.0)
             .font(font(look, 400, 16.0))
             .text_color(pal.text)
-            .hint_text(egui::RichText::new("What would you like to do?").color(pal.faint))
-            .desired_width(input_r.width())
-            .align(egui::Align2::LEFT_CENTER);
-        let resp = ui.put(input_r, te);
+            .hint_text(egui::RichText::new("What would you like to do?").color(pal.faint));
+        // The whole row up to the Esc cap takes the press, not only where the words are.
+        let row = Rect::from_min_max(search.min, pos2(esc_r.left() - 2.0, search.bottom()));
+        let resp = crate::app::controls::edit_in(ui, row, input_r, te);
         if st.focus {
             resp.request_focus();
             st.focus = false;

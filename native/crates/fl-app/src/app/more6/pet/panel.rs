@@ -64,6 +64,8 @@ pub struct QuillPetPanel {
     acc: f64,
     /// Where his room was drawn last frame, so where your pointer is in it can be read before it is drawn again.
     room_rect: Option<Rect>,
+    /// How the room is drawn on screen: smaller when the dock is too short for all of it.
+    room_map: room::RoomMap,
     /// The hour of the day, looked up every so often.
     hour: (Instant, f32),
     last_ui: Option<Instant>,
@@ -119,7 +121,7 @@ impl QuillPetPanel {
     pub fn new(shared: Rc<Shared>, store: Rc<RefCell<Store>>) -> QuillPetPanel {
         let hour = hour_now(&shared);
         let (calendar, visitors) = (calendar_now(&shared), new_visitors(&shared));
-        QuillPetPanel { shared, store, quill: Quill::new(), thumbs: HashMap::new(), active: Instant::now(), brain: BrainState::new(hour), acc: 0.0, room_rect: None, hour: (Instant::now(), hour), last_ui: None, sim: RoomSim::new(320.0), zzz_in: 1.0, treat_drag: false, traced: None, last_said: String::new(), treat_rect: None, lately: None, windowed: false, presence: Presence::default(), trick: None, last_trick: None, door_from: None, calendar, sky_t: 0.0, visitors, tap: None, room_since: None, hop_was: false, hop_quiet_s: 9.0, chirp_in_s: -1.0, toy_live_s: 0.0, items_open: false, was_working: false, stretch_s: 0.0 }
+        QuillPetPanel { shared, store, quill: Quill::new(), thumbs: HashMap::new(), active: Instant::now(), brain: BrainState::new(hour), acc: 0.0, room_rect: None, room_map: room::RoomMap::default(), hour: (Instant::now(), hour), last_ui: None, sim: RoomSim::new(320.0), zzz_in: 1.0, treat_drag: false, traced: None, last_said: String::new(), treat_rect: None, lately: None, windowed: false, presence: Presence::default(), trick: None, last_trick: None, door_from: None, calendar, sky_t: 0.0, visitors, tap: None, room_since: None, hop_was: false, hop_quiet_s: 9.0, chirp_in_s: -1.0, toy_live_s: 0.0, items_open: false, was_working: false, stretch_s: 0.0 }
     }
 
     /// The copy that lives in his house window.
@@ -166,7 +168,7 @@ impl QuillPetPanel {
         // Opening a drawing isn't you drawing, so it doesn't bring him to his desk.
         let since_edit = if self.shared.edited_by_you() { self.shared.since_edit() } else { f64::INFINITY };
         let cursor_x = self.room_rect.and_then(|r| {
-            let p = ctx.input(|i| i.pointer.hover_pos())?;
+            let p = self.room_map.unproject(ctx.input(|i| i.pointer.hover_pos())?);
             let span = (r.width() - 2.0 * room::HALF).max(1.0);
             r.contains(p).then(|| ((p.x - r.left() - room::HALF) / span).clamp(0.0, 1.0))
         });
@@ -348,16 +350,17 @@ impl QuillPetPanel {
     fn treat_chip_logic(&mut self, ui: &mut Ui, treat: &egui::Response, colour: &str, reduced: bool) {
         let now_s = ui.input(|i| i.time);
         let pointer = ui.ctx().input(|i| i.pointer.latest_pos());
-        let room_rect = self.room_rect;
-        let inside = |p: Option<egui::Pos2>| p.zip(room_rect).is_some_and(|(p, r)| r.contains(p));
+        let (room_rect, map) = (self.room_rect, self.room_map);
+        // The room's own measure may be scaled on screen: the pointer is read in it, the ghost colour is drawn where the pointer is.
+        let inside = |p: Option<egui::Pos2>| p.zip(room_rect).is_some_and(|(p, r)| r.contains(map.unproject(p)));
         if treat.drag_started() {
             self.treat_drag = true;
         }
         if self.treat_drag && treat.dragged() {
             if let (Some(p), Some(r)) = (pointer, room_rect) {
-                let (lx, ly) = room::local_of(r, p);
+                let (lx, ly) = room::local_of(r, map.unproject(p));
                 if !reduced {
-                    if r.contains(p) && !self.sim.treat_active() {
+                    if r.contains(map.unproject(p)) && !self.sim.treat_active() {
                         self.sim.hold_treat(colour, lx, ly, now_s);
                     }
                     if self.sim.holding() == Some(TREAT_ID) {
@@ -396,7 +399,7 @@ impl QuillPetPanel {
             } else if let Some(r) = room_rect {
                 let sh = self.shared.clone();
                 // Up from the floor under the button, as if it were thrown from there.
-                self.sim.toss_treat(colour, treat.rect.center().x - r.left(), &mut || sh.random());
+                self.sim.toss_treat(colour, map.unproject(treat.rect.center()).x - r.left(), &mut || sh.random());
                 self.shared.wake_nap();
                 self.acc = 1e6;
             }
@@ -762,7 +765,11 @@ impl Panel for QuillPetPanel {
         let now_ms = crate::app::files::disk::now_ms();
         themed_scroll(ui, &pal, "quill-pet-scroll", |ui| {
             egui::Frame::NONE.inner_margin(egui::Margin::same(12)).show(ui, |ui| {
-                controls::head(ui, sk, "Quill", None);
+                let top_y = ui.cursor().top();
+                // A short dock has the tab to say whose it is: the name over the tabs would only take the room from his room.
+                if ui.clip_rect().height() >= room::ROOM_H + 100.0 {
+                    controls::head(ui, sk, "Quill", None);
+                }
                 // The three tabs as one segmented control (`.qp-tabs`), the one in hand in gold.
                 let labels: Vec<String> = TABS.iter().map(|(t, label)| if *t == Tab::Presents && unopened_count(&pet) > 0 { format!("{label} ({})", unopened_count(&pet)) } else { label.to_string() }).collect();
                 let names: Vec<&str> = labels.iter().map(String::as_str).collect();
@@ -786,7 +793,16 @@ impl Panel for QuillPetPanel {
                         }
                         let lately = self.lately.clone().flatten();
                         if show_quill {
-                            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROOM_H), Sense::hover());
+                            // When the dock is too short for the whole room it is drawn smaller, in a layer of its own scaled to fit (`room::RoomMap`).
+                            let avail = ui.clip_rect().height() - (ui.cursor().top() - top_y) - 12.0;
+                            let k = room::fit_scale(avail);
+                            let (outer, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROOM_H * k), Sense::hover());
+                            self.room_map = room::RoomMap { origin: outer.min, k };
+                            let r = Rect::from_min_size(outer.min, vec2(outer.width() / k, ROOM_H));
+                            let mut scaled = (k < 1.0).then(|| self.room_map.layer_ui(ui, r, outer));
+                            let words: String;
+                            {
+                            let ui: &mut Ui = match scaled.as_mut() { Some(u) => u, None => ui };
                             self.room_rect = Some(r);
                             // The room can be any width (the window is resized): everything keeps its place along it.
                             self.sim.resize(r.width());
@@ -842,7 +858,7 @@ impl Panel for QuillPetPanel {
                             }
                             if glass.clicked() {
                                 let g = window::glass_rect(r);
-                                let at = ui.ctx().input(|i| i.pointer.interact_pos()).map_or((0.5, 0.5), |p| (((p.x - g.left()) / g.width()).clamp(0.0, 1.0), ((p.y - g.top()) / g.height()).clamp(0.0, 1.0)));
+                                let at = ui.ctx().input(|i| i.pointer.interact_pos()).map(|p| self.room_map.unproject(p)).map_or((0.5, 0.5), |p| (((p.x - g.left()) / g.width()).clamp(0.0, 1.0), ((p.y - g.top()) / g.height()).clamp(0.0, 1.0)));
                                 if !reduced {
                                     self.tap = Some((at, 0.0));
                                 }
@@ -936,11 +952,10 @@ impl Panel for QuillPetPanel {
                             room::paint_door(&clip, &pal, r, if door.is_some() || out.is_some() { 1.0 } else { 0.0 });
                             let size = 112.0;
                             let side = self.quill.drawn(size);
-                            let words: String;
                             let now_s = ui.input(|i| i.time);
                             let pointer_dt = ui.input(|i| i.stable_dt);
                             // Where your pointer is in his room, in the room's own measure.
-                            let hover = ui.ctx().input(|i| i.pointer.hover_pos()).filter(|p| r.contains(*p)).map(|p| room::local_of(r, p));
+                            let hover = ui.ctx().input(|i| i.pointer.hover_pos()).map(|p| self.room_map.unproject(p)).filter(|p| r.contains(*p)).map(|p| room::local_of(r, p));
 
                             // What has him: a trick, a nap he was found in, the animation playing (then he cheers it on where he stands), or
                             // his own mind. Out helping he isn't in the room at all.
@@ -1066,7 +1081,7 @@ impl Panel for QuillPetPanel {
                                         self.shared.wake_nap();
                                     }
                                     if resp.dragged() {
-                                        if let Some(p) = ui.ctx().input(|i| i.pointer.latest_pos()) {
+                                        if let Some(p) = ui.ctx().input(|i| i.pointer.latest_pos()).map(|p| self.room_map.unproject(p)) {
                                             let (lx, ly) = room::local_of(r, p);
                                             self.sim.drag(lx, ly, now_s, pointer_dt);
                                         }
@@ -1172,7 +1187,7 @@ impl Panel for QuillPetPanel {
                                         self.sim.rub.begin();
                                     }
                                     if resp.dragged() {
-                                        if let Some(p) = ui.ctx().input(|i| i.pointer.latest_pos()) {
+                                        if let Some(p) = ui.ctx().input(|i| i.pointer.latest_pos()).map(|p| self.room_map.unproject(p)) {
                                             let (u, v) = ((p.x - qr.left()) / qr.width().max(1.0), (p.y - qr.top()) / qr.height().max(1.0));
                                             let zone = play::rub_zone(if left { 1.0 - u } else { u }, v);
                                             let got = self.sim.rub.drag(zone, resp.drag_delta().length());
@@ -1235,6 +1250,7 @@ impl Panel for QuillPetPanel {
                                     room::paint_rally(&clip, r, room::screen_of(r, t.x, t.y + t.radius + 8.0), n);
                                 }
                             }
+                            }
                             ui.add_space(4.0);
                             controls::tip(ui, sk, &words);
                             ui.add_space(6.0);
@@ -1254,7 +1270,7 @@ impl Panel for QuillPetPanel {
                             ui.horizontal_wrapped(|ui| {
                                 ui.spacing_mut().item_spacing.x = 6.0;
                                 if doodle_now.is_some() {
-                                    if chip(ui, sk, Id::unique("quill-doodle"), "Done!", true, !away).on_hover_text("Finish the doodle now").clicked() {
+                                    if chip(ui, sk, Id::unique("quill-doodle-done"), "Done!", true, !away).on_hover_text("Finish the doodle now").clicked() {
                                         acts.push(Act::Doodle);
                                     }
                                 } else if chip(ui, sk, Id::unique("quill-doodle"), "Doodle together", false, !away && sprint.is_none()).on_hover_text("He draws something from two words while you draw whatever you like. About a minute, and you can stop any time.").clicked() {

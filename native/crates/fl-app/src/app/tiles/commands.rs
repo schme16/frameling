@@ -9,8 +9,11 @@ use fl_doc::doc::find_layer;
 use fl_doc::jv::{f, list, s};
 use fl_doc::store::Store;
 use fl_doc::tiles::cells::{mirror_flags, rotate_flags};
+use fl_doc::tiles::cover::{drawing_cover, Cover};
 use fl_doc::tiles::model::{find_tile, tiles_of};
 use fl_doc::tiles::ops::Tiles;
+use fl_doc::tiles::slots;
+use fl_doc::boards::artboards_of;
 use fl_doc::tiles::terrain::has_terrain_tiles;
 use fl_doc::tiles::ui::ShapeMode;
 use serde_json::Value;
@@ -18,11 +21,27 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 /// Every tile command the native app answers (the tile mode toggle is the view's, `tiles.export` the export dialog's).
-pub const IDS: [&str; 24] = [
+pub const IDS: [&str; 33] = [
     "tiles.addLayer", "tiles.gridStart", "tiles.new", "tiles.newAndDraw", "tiles.edit", "tiles.done", "tiles.duplicate", "tiles.delete", "tiles.flipX", "tiles.flipY", "tiles.rotate", "tiles.nextTile",
     "tiles.prevTile", "tiles.solid", "tiles.drawBox", "tiles.drawShape", "tiles.clearShapes", "tiles.oneWay", "tiles.showShapes", "tiles.addValue", "tiles.addTerrain", "tiles.makeEdgeTiles",
-    "tiles.guessEdges", "tiles.autoEdges",
+    "tiles.guessEdges", "tiles.autoEdges", "tiles.coverReplace", "tiles.coverKeep", "tiles.coverAsk", "tiles.coverMine",
+    "tiles.slotsPick", "tiles.slotsReset", "tiles.slotsShare", "tiles.selectAll", "tiles.selectNone",
 ];
+
+/// The four ways a drawing can answer "tiles in the way": its own three, or none (use the person's preference).
+pub fn cover_of(id: &str) -> Option<Option<Cover>> {
+    match id {
+        "tiles.coverReplace" => Some(Some(Cover::Replace)),
+        "tiles.coverKeep" => Some(Some(Cover::Keep)),
+        "tiles.coverAsk" => Some(Some(Cover::Ask)),
+        "tiles.coverMine" => Some(None),
+        _ => None,
+    }
+}
+
+fn has_tile_layer(st: &Store) -> bool {
+    list(&st.root_doc(), "layers").iter().any(|l| s(l, "kind") == Some("tilemap"))
+}
 
 fn root_has_tiles(t: &Tiles, st: &Store) -> bool {
     t.with_root(st, |r| !tiles_of(r).is_empty())
@@ -71,7 +90,10 @@ fn step_brush(t: &mut Tiles, st: &mut Store, dir: i64) {
 /// Is the command on right now?
 pub fn enabled(id: &str, t: &Tiles, st: &Store) -> bool {
     match id {
-        "tiles.edit" | "tiles.duplicate" | "tiles.delete" => t.with_root(st, |r| find_tile(r, t.ui.brush).is_some()),
+        "tiles.edit" => t.with_root(st, |r| find_tile(r, t.ui.brush).is_some()),
+        "tiles.duplicate" | "tiles.delete" => !t.targets(st).is_empty(),
+        "tiles.selectAll" => t.order(st).len() >= 2,
+        "tiles.selectNone" => t.ui.sel.is_group(&t.order(st)),
         "tiles.done" => t.editing_key(st) != 0,
         "tiles.flipX" | "tiles.flipY" => on_map(t, st),
         "tiles.rotate" => on_map(t, st) && square(t, st),
@@ -81,6 +103,9 @@ pub fn enabled(id: &str, t: &Tiles, st: &Store) -> bool {
         "tiles.makeEdgeTiles" => t.with_root(st, |r| r.get("tileset").is_some_and(|x| !list(x, "terrains").is_empty())),
         "tiles.guessEdges" => has_target(t, st) && t.tile_props(st, target(t, st)).contains_key("terrain"),
         "tiles.autoEdges" => t.with_root(st, |r| has_terrain_tiles(r.get("tileset"))),
+        "tiles.coverReplace" | "tiles.coverKeep" | "tiles.coverAsk" | "tiles.coverMine" => has_tile_layer(st),
+        "tiles.slotsReset" => slots::has_layout(st.doc()),
+        "tiles.slotsShare" => !slots::is_tile_doc(st.doc()) && slots::has_layout(st.doc()) && artboards_of(st.doc()).len() > 1,
         _ => true,
     }
 }
@@ -92,7 +117,7 @@ pub fn checked(id: &str, t: &Tiles, st: &Store, choices: &Choices) -> Option<boo
         "tiles.oneWay" => Some(t.tile_props(st, target(t, st)).get("collision").is_some_and(|c| c.get("oneWay") == Some(&Value::Bool(true)))),
         "tiles.showShapes" => Some(t.ui.show_shapes),
         "tiles.autoEdges" => Some(choices.current_choice(AUTO_EDGES).as_deref() == Some("on")),
-        _ => None,
+        _ => cover_of(id).map(|c| drawing_cover(&st.root_doc()) == c),
     }
 }
 
@@ -122,14 +147,21 @@ pub fn run(id: &str, t: &mut Tiles, st: &mut Store, choices: &Choices) {
             t.edit_tile(st, b);
         }
         "tiles.done" => t.finish_edit(st),
+        // With several tiles chosen these do all of them, as one undo step.
         "tiles.duplicate" => {
-            let b = t.ui.brush;
-            t.duplicate_tile(st, b);
+            let keys = t.targets(st);
+            t.duplicate_tiles(st, &keys, None);
         }
         "tiles.delete" => {
-            let b = t.ui.brush;
-            t.delete_tile(st, b);
+            let keys = t.targets(st);
+            t.delete_tiles(st, &keys);
         }
+        "tiles.selectAll" => {
+            let order = t.order(st);
+            t.ui.brush = t.ui.sel.select_all(&order, t.ui.brush);
+            show(t);
+        }
+        "tiles.selectNone" => t.ui.sel.clear(),
         "tiles.flipX" => t.ui.flags = mirror_flags(t.ui.flags, true),
         "tiles.flipY" => t.ui.flags = mirror_flags(t.ui.flags, false),
         "tiles.rotate" => t.ui.flags = rotate_flags(t.ui.flags, 1),
@@ -177,12 +209,28 @@ pub fn run(id: &str, t: &mut Tiles, st: &mut Store, choices: &Choices) {
             let on = choices.current_choice(AUTO_EDGES).as_deref() == Some("on");
             choices.set_choice(AUTO_EDGES, Some(if on { "off" } else { "on" }));
         }
-        _ => {}
+        "tiles.slotsPick" => {
+            t.ui.tile_mode = true;
+            t.says.push("Right-click a copy round your drawing to choose what shows there.".into());
+        }
+        "tiles.slotsReset" => {
+            let to = slots::after_reset(st.doc());
+            slots::put(st, "Tile mode: same tile in every slot", to);
+        }
+        "tiles.slotsShare" => {
+            let to = slots::after_share(st.doc());
+            slots::put(st, "Tile mode: same layout for every artboard", to);
+        }
+        _ => {
+            if let Some(c) = cover_of(id) {
+                t.set_cover(st, c);
+            }
+        }
     }
 }
 
 /// The tile tools a person picks with a key or the palette (the Collision tool has no place on the rail: Box and Shape in the panel bring it up).
-pub const TOOLS: [&str; 5] = ["tile-brush", "tile-rect", "tile-fill", "tile-eraser", "tile-picker"];
+pub const TOOLS: [&str; 6] = ["tile-brush", "tile-rect", "tile-fill", "tile-eraser", "tile-picker", "tile-select"];
 
 /// `toolEnabled(['tilemap'])`: the picked layer (else the top one) is a tilemap, or there is no layer at all.
 fn works_here(store: &Store) -> bool {
@@ -200,6 +248,7 @@ fn tool_words(id: &str) -> &'static str {
         "tile-rect" => "tile rectangle",
         "tile-fill" => "tile fill",
         "tile-eraser" => "tile eraser",
+        "tile-select" => "tile select",
         _ => "tile picker",
     }
 }
@@ -232,7 +281,7 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, hub: &Tile
             (Ok(s), Ok(t)) => enabled(id, &t, &s),
             _ => true,
         });
-        if matches!(id, "tiles.oneWay" | "tiles.showShapes" | "tiles.autoEdges") {
+        if matches!(id, "tiles.oneWay" | "tiles.showShapes" | "tiles.autoEdges") || cover_of(id).is_some() {
             let (st3, tl3, ch3) = (store.clone(), hub.tiles.clone(), choices.clone());
             h = h.checked(move || match (st3.try_borrow(), tl3.try_borrow()) {
                 (Ok(s), Ok(t)) => checked(id, &t, &s, &ch3).unwrap_or(false),
@@ -240,5 +289,91 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, hub: &Tile
             });
         }
         table.register(id, h);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn store() -> Store {
+        Store::new(json!({"width": 8, "height": 8, "layers": [], "drawings": {}, "artboards": [{"id": "a", "name": "Upper"}, {"id": "b", "name": "Lower", "content": {"width": 8, "height": 8, "layers": []}}], "activeArtboard": "a"}))
+    }
+
+    fn go(id: &str, t: &mut Tiles, st: &mut Store) {
+        run(id, t, st, &Choices::new(fl_doc::owners::Owners::new(), None));
+    }
+
+    #[test]
+    fn picking_turns_tile_mode_on_and_says_how_to_choose() {
+        let (mut t, mut st) = (Tiles::default(), store());
+        assert!(enabled("tiles.slotsPick", &t, &st));
+        go("tiles.slotsPick", &mut t, &mut st);
+        assert!(t.ui.tile_mode);
+        assert!(t.says.iter().any(|s| s.contains("Right-click")));
+    }
+
+    #[test]
+    fn reset_and_share_wait_for_a_pick_and_undo_cleanly() {
+        let (mut t, mut st) = (Tiles::default(), store());
+        assert!(!enabled("tiles.slotsReset", &t, &st) && !enabled("tiles.slotsShare", &t, &st));
+        let to = slots::after_pick(&st.root_doc(), 2, Some("b"));
+        assert!(slots::put(&mut st, "pick", to));
+        assert!(enabled("tiles.slotsReset", &t, &st) && enabled("tiles.slotsShare", &t, &st));
+        go("tiles.slotsShare", &mut t, &mut st);
+        // Board "b" would show itself in that slot, so only "a" says anything.
+        assert_eq!(st.root_doc()["tileSlots"], json!({"a": {"2": {"board": "b"}}}));
+        go("tiles.slotsReset", &mut t, &mut st);
+        assert!(st.root_doc().get("tileSlots").is_none());
+        st.undo();
+        assert!(slots::has_layout(&st.root_doc()));
+    }
+
+    fn with_tiles(n: usize) -> (Tiles, Store, Vec<u32>) {
+        let (mut t, mut st) = (Tiles::default(), store());
+        for _ in 0..n {
+            t.new_tile(&mut st, false);
+        }
+        let keys = t.order(&st);
+        (t, st, keys)
+    }
+
+    #[test]
+    fn duplicate_and_delete_work_on_every_chosen_tile_in_one_step() {
+        let (mut t, mut st, keys) = with_tiles(4);
+        t.ui.sel.set(&keys, &keys[1..3], keys[2]);
+        t.ui.brush = keys[2];
+        go("tiles.duplicate", &mut t, &mut st);
+        assert_eq!(st.undo_label(), Some("Duplicate 2 tiles"));
+        assert_eq!(t.order(&st).len(), 6);
+        let group = t.targets(&st);
+        go("tiles.delete", &mut t, &mut st);
+        assert_eq!(st.undo_label(), Some("Delete 2 tiles"));
+        assert_eq!(t.order(&st).len(), 4);
+        assert!(group.iter().all(|k| !t.order(&st).contains(k)));
+        st.undo();
+        assert_eq!(t.order(&st).len(), 6);
+    }
+
+    #[test]
+    fn select_all_and_none_are_commands() {
+        let (mut t, mut st, keys) = with_tiles(3);
+        assert!(enabled("tiles.selectAll", &t, &st) && !enabled("tiles.selectNone", &t, &st));
+        go("tiles.selectAll", &mut t, &mut st);
+        assert_eq!(t.ui.sel.group(&keys), keys);
+        assert!(enabled("tiles.selectNone", &t, &st));
+        go("tiles.selectNone", &mut t, &mut st);
+        assert!(!t.ui.sel.is_group(&keys));
+        let (t1, st1, _) = with_tiles(1);
+        assert!(!enabled("tiles.selectAll", &t1, &st1));
+    }
+
+    #[test]
+    fn a_change_that_changes_nothing_makes_no_undo_step() {
+        let mut st = store();
+        let before = st.undo_label().map(str::to_string);
+        assert!(!slots::put(&mut st, "nothing", None));
+        assert_eq!(st.undo_label().map(str::to_string), before);
     }
 }

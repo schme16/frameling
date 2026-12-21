@@ -22,7 +22,11 @@ pub struct SizeState {
 
 impl SizeState {
     pub fn new() -> SizeState {
-        SizeState { size: (32.0, 32.0), own: false, w_text: "32".into(), h_text: "32".into() }
+        SizeState::of(32.0, 32.0)
+    }
+
+    pub fn of(w: f64, h: f64) -> SizeState {
+        SizeState { size: (w, h), own: false, w_text: w.to_string(), h_text: h.to_string() }
     }
 
     /// The size to make: whole numbers from 1 to 512 (`clamp`).
@@ -178,13 +182,18 @@ pub fn way_cards(ui: &mut Ui, cx: &mut Cx, body_w: f32, chosen: Option<Way>) -> 
 
 /// The size row (`SizeRow`): a label, chips for the usual sizes, and your own.
 pub fn size_row(ui: &mut Ui, cx: &mut Cx, label_text: &str, st: &mut SizeState, body_w: f32) {
+    size_row_of(ui, cx, label_text, &SIZE_CHOICES, st, body_w);
+}
+
+/// The same with sizes of its own.
+pub fn size_row_of(ui: &mut Ui, cx: &mut Cx, label_text: &str, choices: &[(f64, f64)], st: &mut SizeState, body_w: f32) {
     let (pal, look) = (cx.pal.clone(), cx.look);
     let m = look.metrics();
     let (row, _) = ui.allocate_exact_size(vec2(body_w, 32.0), Sense::hover());
     let label = ui.painter().layout_no_wrap(label_text.to_string(), font(look, 700, m.fs), pal.text);
     ui.painter().galley(pos2(row.left(), row.center().y - label.size().y / 2.0), label.clone(), Color32::PLACEHOLDER);
     let mut x = row.left() + label.size().x + 10.0;
-    let mut chips: Vec<(String, bool, Option<(f64, f64)>)> = SIZE_CHOICES.iter().map(|(w, h)| (format!("{w} x {h}"), !st.own && st.size == (*w, *h), Some((*w, *h)))).collect();
+    let mut chips: Vec<(String, bool, Option<(f64, f64)>)> = choices.iter().map(|(w, h)| (format!("{w} x {h}"), !st.own && st.size == (*w, *h), Some((*w, *h)))).collect();
     chips.push(("Your own size".into(), st.own, None));
     for (i, (text, on, size)) in chips.iter().enumerate() {
         let g = ui.painter().layout_no_wrap(text.clone(), font(look, 700, m.fs_small), if *on { pal.chosen_fg } else { pal.text });

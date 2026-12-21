@@ -56,7 +56,7 @@ fn main() -> eframe::Result {
     // Restart now (Preferences > Performance): the same program, with the same arguments, once this one has closed.
     if app::perf::report::RESTART.load(std::sync::atomic::Ordering::SeqCst) {
         if let Ok(exe) = std::env::current_exe() {
-            let _ = std::process::Command::new(exe).args(app::help_cmds::restart_args(std::env::args_os().skip(1).collect())).spawn();
+            let _ = std::process::Command::new(exe).env("FRAMELING_RESTARTED", "1").args(app::help_cmds::restart_args(std::env::args_os().skip(1).collect())).spawn();
         }
     }
     out

@@ -73,6 +73,14 @@ use theme::{Look, Mode, Palette, Themes};
 /// What a greyed command that needs frames says (`ADD_ANIMATION_FIRST`).
 pub const ADD_ANIMATION_FIRST: &str = "This drawing has no animation yet. Add animation first, from the Animate menu or by searching \"animation\".";
 
+/// Does this command change the layers, the frames or the artboards, or make something new of the whole drawing? What is still being moved
+/// or typed has to be down first, or it would be lost with no way to bring it back.
+pub fn needs_landing(id: &str) -> bool {
+    const GROUPS: [&str; 15] = ["layers.", "timeline.", "artboards.", "animation.", "symbols.", "tween.", "motion.", "effects.", "convert.", "camera.", "rig.", "repeat.", "trim.", "document.", "flow."];
+    const ONES: [&str; 12] = ["pixel.changeWay", "pixel.makeItMove", "pixel.framesToBoards", "pixel.boardsToFrames", "pixel.shareLayers", "pixel.unshareLayers", "pixel.rotate", "colors.recolourAll", "colors.recolourLayer", "colors.recolourFrame", "text.toShapes", "file.save"];
+    GROUPS.iter().any(|g| id.starts_with(g)) || ONES.contains(&id)
+}
+
 /// What Copy and Cut leave on the computer's clipboard, so that Ctrl+V reaches the app (see `run_now`).
 pub const CLIPBOARD_NOTE: &str = "Frameling shapes";
 
@@ -97,6 +105,9 @@ pub struct Shell {
     /// The menus as the bar shows them, rebuilt when what decides them changes.
     resolved: Vec<(menus::MenuDef, Vec<MenuItem>)>,
     resolved_for: Option<(bool, usize)>,
+    /// The kind of layer you're on (vector, pixel, tilemap), set each frame: where tools share a key (V is Select for every kind of
+    /// layer), the key takes the one for this layer.
+    pub key_layer: Option<String>,
     menu: menu_ui::State,
     bar_rects: Vec<egui::Rect>,
     /// The blur behind the palette and the question sheet.
@@ -138,6 +149,10 @@ pub struct Shell {
     /// The interface size the window was last given.
     zoom: f32,
     queue: Vec<String>,
+    /// Pixels being moved, a transform or words being typed are still in the air: a command that changes layers, frames or artboards waits in
+    /// `held` until they are put down (`land_then_run`).
+    pub loose: bool,
+    held: Vec<String>,
     /// The commands that ran, for the quests to notice (`take_ran`).
     ran: Vec<String>,
     /// Quill, for the toasts he stands in.
@@ -146,6 +161,8 @@ pub struct Shell {
     /// Where Copy, Cut and Paste go when a part of the window has its own meaning for them (the timeline's keys): the command it wants run
     /// in their place, or None. Asked with `edit.copy`, `edit.cut` or `edit.paste`.
     pub clipboard_route: Option<Rc<dyn Fn(&str) -> Option<&'static str>>>,
+    /// The size of the picture Copy last left on the computer's clipboard, to know it again when it is pasted.
+    pub copied_picture: Option<[usize; 2]>,
     notice: Option<(String, Instant)>,
     mac: bool,
     save_prefs: bool,
@@ -176,6 +193,7 @@ impl Shell {
         let dynamic: HashSet<String> = menu_json["situations"][0]["dynamic"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
         let icons = Icons::from_json(&serde_json::from_str(data::ICONS).expect("icons.json"));
         fonts::install(ctx);
+        ctx.add_plugin(crate::app::controls::one_line::OneLine::default());
         let pal = Palette::from_theme(themes.pick(Mode::Dark, &prefs.dark_theme));
         let logo = load_logo(ctx);
         let keymap = Keymap::build(&registry, &prefs.keymap_set, &prefs.keymap);
@@ -203,6 +221,7 @@ impl Shell {
             keymap_for,
             resolved: Vec::new(),
             resolved_for: None,
+            key_layer: None,
             menu: menu_ui::State::default(),
             bar_rects: Vec::new(),
             more_rect: None,
@@ -229,10 +248,13 @@ impl Shell {
             help: crate::app::help::Help::new(),
             zoom: 1.0,
             queue: Vec::new(),
+            loose: false,
+            held: Vec::new(),
             ran: Vec::new(),
             quill: crate::app::files::quill::Quill::new(),
             space_held: false,
             clipboard_route: None,
+            copied_picture: None,
             notice: None,
             mac: cfg!(target_os = "macos"),
             save_prefs: false,
@@ -372,10 +394,28 @@ impl Shell {
         self.notice = Some((msg, Instant::now()));
     }
 
+    /// The commands that waited for what was in the air.
+    pub fn has_held(&self) -> bool {
+        !self.held.is_empty()
+    }
+
+    /// Runs the commands that waited, now that everything is down.
+    pub fn run_held(&mut self, ctx: &Context) {
+        self.loose = false;
+        for id in std::mem::take(&mut self.held) {
+            self.run_now(ctx, &id);
+        }
+    }
+
     fn run_now(&mut self, ctx: &Context, id: &str) {
         let Some(c) = self.registry.get_command(id) else { return };
         if !self.enabled(&c) {
             self.explain(&c);
+            return;
+        }
+        if self.loose && needs_landing(id) {
+            self.held.push(id.to_string());
+            ctx.request_repaint();
             return;
         }
         self.ran.push(id.to_string());
@@ -388,7 +428,7 @@ impl Shell {
             Some(Action::Handler(h)) => (h.run)(),
             None => {}
         }
-        // Copying shapes leaves a note on the computer's clipboard too. Ctrl+V only reaches the app when the clipboard holds some text
+        // Copying leaves a note on the computer's clipboard too (a picture takes its place when there is one: `Draw::copied`). Ctrl+V only reaches the app when the clipboard holds some text
         // (egui turns it into a Paste event and sends nothing at all when it's empty), so without the note a paste from the keys did
         // nothing after a copy on a clean clipboard.
         if matches!(id, "edit.copy" | "edit.cut" | "timeline.copyKeys" | "timeline.cutKeys") {
@@ -594,7 +634,7 @@ impl Shell {
         let id = match e {
             Event::Copy => "edit.copy",
             Event::Cut => "edit.cut",
-            Event::Paste(_) => "edit.paste",
+            Event::Paste(_) | Event::PasteImage(_) => "edit.paste",
             _ => return None,
         };
         self.clipboard_route.as_ref().and_then(|r| r(id))
@@ -607,11 +647,17 @@ impl Shell {
 
     /// egui's key events into commands (`dispatchKey`).
     fn read_keys(&mut self, ctx: &Context) {
+        self.read_keys_with(ctx, text_box_has_keyboard(ctx), ctx.memory(|m| m.focused()).is_some());
+    }
+
+    /// `typing`: a text box has the keyboard, and keeps every key. `focused`: some control has it (a slider, a button, a switch), which
+    /// keeps only the keys it moves or presses with; Ctrl+Z and every other shortcut still work, where egui's own "wants the keyboard"
+    /// is true for any of them and held every shortcut back.
+    fn read_keys_with(&mut self, ctx: &Context, typing: bool, focused: bool) {
         // While a shortcut is being recorded in Preferences every key is the recorder's.
         if self.prefs_win.recording() {
             return;
         }
-        let typing = ctx.egui_wants_keyboard_input();
         let cx = KeyCx {
             typing,
             overlay: self.overlay_up(),
@@ -639,9 +685,11 @@ impl Shell {
                     self.space_held = false;
                     None
                 }
+                Event::Key { key: Key::Escape, pressed: true, .. } if row_menu_up(ctx) => None,
+                Event::Key { key, pressed: true, .. } if focused && !typing && control_key(*key) => None,
                 Event::Key { key, physical_key, pressed: true, modifiers, .. } => Some(keyboard::key_event(*key, *physical_key, *modifiers)),
                 // Ctrl+C, X and V arrive as clipboard events, not as keys: outside a text box they are the Copy, Cut and Paste commands.
-                Event::Copy | Event::Cut | Event::Paste(_) if !typing && self.routed(e).is_some() => {
+                Event::Copy | Event::Cut | Event::Paste(_) | Event::PasteImage(_) if !typing && self.routed(e).is_some() => {
                     // The timeline has its own meaning for them while the pointer is over it (copying keys, not shapes).
                     let cmd = self.routed(e).expect("checked");
                     self.queue.push(cmd.to_string());
@@ -650,15 +698,32 @@ impl Shell {
                 }
                 Event::Copy if !typing => Some(clipboard_key("c", "KeyC", self.mac)),
                 Event::Cut if !typing => Some(clipboard_key("x", "KeyX", self.mac)),
-                Event::Paste(_) if !typing => Some(clipboard_key("v", "KeyV", self.mac)),
+                Event::Paste(_) if !typing => {
+                    crate::app::draw::paste_in::offer_outside(None);
+                    Some(clipboard_key("v", "KeyV", self.mac))
+                }
+                // A picture: the one Copy left there stands for Frameling's own copy.
+                Event::PasteImage(img) if !typing && self.copied_picture == Some(img.size) => {
+                    crate::app::draw::paste_in::offer_outside(None);
+                    Some(clipboard_key("v", "KeyV", self.mac))
+                }
+                // One from another app pastes in on a vector or pixel layer: as a picture you can move and resize, or as pixels.
+                Event::PasteImage(img) if !typing && !cx.overlay && matches!(self.key_layer.as_deref(), Some("vector" | "pixel")) => {
+                    crate::app::draw::paste_in::offer_outside(Some(img.clone()));
+                    Some(clipboard_key("v", "KeyV", self.mac))
+                }
+                Event::PasteImage(_) if !typing && !cx.overlay => {
+                    self.asks.toast("That's a picture from another app. \"Paste a picture as a reference\" (press Ctrl+K to find it) puts it behind your drawing.", crate::app::ask::ToastOpts { duration_ms: Some(9000), ..Default::default() });
+                    None
+                }
                 _ => None,
             };
             let Some(ev) = ev else { continue };
             let reg = &self.registry;
-            let found = keyboard::resolve(&self.keymap, &ev, self.mac, cx, &|c| match self.commands.get(&c.id) {
-                None => false,
-                Some(_) => reg.get_command(&c.id).is_some_and(|c| self.enabled(&c)),
-            });
+            let can = |c: &fl_doc::registry::Command| self.commands.get(&c.id).is_some() && reg.get_command(&c.id).is_some_and(|c| self.enabled(&c));
+            // The one for this kind of layer first; any other that works when none is.
+            let found = keyboard::resolve(&self.keymap, &ev, self.mac, cx, &|c| can(c) && fits_layer(self.key_layer.as_deref(), c.layers.as_deref()))
+                .or_else(|| keyboard::resolve(&self.keymap, &ev, self.mac, cx, &|c| can(c)));
             if found.is_none() && matches!(e, Event::Key { .. }) && self.prefs.sounds && !cfg!(test) {
                 // Undo with nothing left to undo: a soft bonk, so you know the key did land.
                 let undo = keyboard::resolve(&self.keymap, &ev, self.mac, cx, &|c| c.id == "edit.undo" && self.commands.has(&c.id));
@@ -843,6 +908,32 @@ impl Shell {
             self.resolved = self.resolve_menus();
             self.resolved_for = key;
         }
+    }
+
+    /// Menu rows for a list of command ids, as the menus would show them (their words, keys and why they are greyed): "-" is a line,
+    /// "heading:Words" a heading, and ids no one has registered are left out.
+    pub fn command_rows(&self, ids: &[&str]) -> Vec<menu_ui::Node> {
+        let mut rows: Vec<menu_ui::Node> = Vec::new();
+        for id in ids {
+            let row = match *id {
+                "-" => menu_ui::Node::Separator,
+                h if h.starts_with("heading:") => menu_ui::Node::Heading(h["heading:".len()..].to_string()),
+                id => {
+                    let Some(c) = self.registry.get_command(id).filter(|_| self.commands.has(id)) else { continue };
+                    let enabled = self.enabled(&c);
+                    menu_ui::Node::Command { id: c.id.clone(), label: self.label_of(&c), caps: self.caps(&c), enabled, checked: self.checked(&c), why: if enabled { None } else { self.why_not(&c) } }
+                }
+            };
+            // No line at the top, and never two in a row.
+            if matches!(row, menu_ui::Node::Separator) && rows.last().is_none_or(|r| matches!(r, menu_ui::Node::Separator)) {
+                continue;
+            }
+            rows.push(row);
+        }
+        if matches!(rows.last(), Some(menu_ui::Node::Separator)) {
+            rows.pop();
+        }
+        rows
     }
 
     fn nodes(&self, items: &[MenuItem]) -> Vec<menu_ui::Node> {
@@ -1241,4 +1332,118 @@ fn load_logo(ctx: &Context) -> Option<TextureHandle> {
 /// The registry's command for an id (for callers outside the shell).
 pub fn command(shell: &Shell, id: &str) -> Option<Rc<Command>> {
     shell.registry.get_command(id)
+}
+
+/// A text box has the keyboard (not just any control): what it types must not also run shortcuts.
+pub fn text_box_has_keyboard(ctx: &Context) -> bool {
+    let area: Option<egui::Id> = ctx.data(|d| d.get_temp(typing_area_key()));
+    // While words on the page are typed, a slider or font button with the keyboard still leaves every key to them (Delete must not delete
+    // the text).
+    crate::app::controls::has_the_keyboard(ctx) || ctx.memory(|m| m.focused()).is_some_and(|id| Some(id) == area || egui::text_edit::TextEditState::load(ctx, id).is_some())
+}
+
+fn row_menu_key() -> egui::Id {
+    egui::Id::NULL.with("frameling row menu")
+}
+
+/// Says that a right-click menu of a panel's row is open, each pass it is: Escape shuts it and does nothing else (Deselect used to take
+/// the key first, and the menu stayed).
+pub fn mark_row_menu(ctx: &Context) {
+    // The pass is read first: egui is locked while its data is open.
+    let now = ctx.cumulative_pass_nr();
+    ctx.data_mut(|d| d.insert_temp(row_menu_key(), now));
+}
+
+fn row_menu_up(ctx: &Context) -> bool {
+    let now = ctx.cumulative_pass_nr();
+    ctx.data(|d| d.get_temp::<u64>(row_menu_key())).is_some_and(|at| at + 1 >= now)
+}
+
+fn typing_area_key() -> egui::Id {
+    egui::Id::NULL.with("frameling typing area")
+}
+
+/// Says that `id` is a place you type into that is not an egui text box (text on the page): while it has the keyboard, it keeps every
+/// key, as a text box does, and the shortcuts leave the letters alone.
+pub fn mark_typing_area(ctx: &Context, id: egui::Id) {
+    ctx.data_mut(|d| d.insert_temp(typing_area_key(), id));
+}
+
+/// The keys a focused control works with itself: a slider's arrows, a button's Space and Enter, Tab to move on.
+pub fn control_key(key: Key) -> bool {
+    matches!(key, Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown | Key::Space | Key::Enter | Key::Tab | Key::Home | Key::End | Key::PageUp | Key::PageDown)
+}
+
+#[cfg(test)]
+mod focus_key_tests {
+    use super::{control_key, text_box_has_keyboard};
+    use egui::{Context, Key, RawInput};
+
+    #[test]
+    fn an_open_row_menu_is_known_for_the_pass_after_it_was_drawn_and_no_longer() {
+        let ctx = Context::default();
+        let pass = |mark: bool| {
+            let mut up = false;
+            ctx.run_ui(RawInput::default(), |ui| {
+                up = super::row_menu_up(ui.ctx());
+                if mark {
+                    super::mark_row_menu(ui.ctx());
+                }
+            })
+            .textures_delta
+            .clear();
+            up
+        };
+        assert!(!pass(true));
+        assert!(pass(false), "it was open when last drawn");
+        assert!(!pass(false), "and is gone now");
+    }
+
+    /// The report: Ctrl+Z did nothing once a slider or button had been clicked. Only a text box takes every key; a focused control
+    /// takes just the keys it works with, and Z is not one of them.
+    #[test]
+    fn only_a_text_box_holds_back_the_shortcuts() {
+        let ctx = Context::default();
+        let mut text = String::from("abc");
+        let mut v = 3.0f32;
+        let mut frame = |focus_text: bool| {
+            let mut got = false;
+            for _ in 0..2 {
+                let mut out = ctx.run_ui(RawInput::default(), |ui| {
+                    let t = ui.text_edit_singleline(&mut text);
+                    let s = ui.add(egui::Slider::new(&mut v, 0.0..=10.0));
+                    if focus_text { t.request_focus() } else { s.request_focus() }
+                });
+                out.textures_delta.clear();
+                got = text_box_has_keyboard(&ctx);
+            }
+            got
+        };
+        assert!(!frame(false), "a slider has the keyboard: shortcuts still work");
+        assert!(frame(true), "a text box has it: they don't");
+        assert!(!control_key(Key::Z) && control_key(Key::ArrowLeft) && control_key(Key::Space));
+    }
+
+    /// The report: typing into text on the page broke whenever a letter was also a shortcut (B took the brush). The page's typing spot
+    /// is not an egui text box, so it says it is one.
+    #[test]
+    fn the_typing_spot_for_text_on_the_page_keeps_every_key() {
+        let ctx = Context::default();
+        let id = egui::Id::new("typing spot");
+        let mut out = ctx.run_ui(RawInput::default(), |ui| {
+            ui.ctx().memory_mut(|m| m.request_focus(id));
+        });
+        out.textures_delta.clear();
+        assert!(!text_box_has_keyboard(&ctx), "a plain focused spot is a control");
+        super::mark_typing_area(&ctx, id);
+        assert!(text_box_has_keyboard(&ctx), "marked as typing, it keeps the letters");
+    }
+}
+
+/// Whether a command is meant for the layer you're on: one with no list of layers is meant for all of them.
+pub fn fits_layer(on: Option<&str>, layers: Option<&[String]>) -> bool {
+    match (on, layers) {
+        (Some(k), Some(ls)) if !ls.is_empty() => ls.iter().any(|l| l == k),
+        _ => true,
+    }
 }

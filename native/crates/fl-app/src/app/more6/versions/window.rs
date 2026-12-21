@@ -115,9 +115,7 @@ fn save_box(v: &mut Versions, ctx: &Context, shell: &mut Shell) {
             ui::words(u, "Name", 700, m.fs_small, pal.muted, look, inner);
             ui::gap(u, 2.0);
             let r = ui::input(u, cx, Id::unique("version-name"), name, inner, "Before the big change");
-            if !r.has_focus() && !r.lost_focus() && name.is_empty() {
-                r.request_focus();
-            }
+            crate::app::controls::focus_when_opened(u, &r);
             if r.lost_focus() && u.input(|i| i.key_pressed(Key::Enter)) {
                 save = true;
             }
@@ -371,9 +369,7 @@ fn list_window(v: &mut Versions, ctx: &Context, shell: &mut Shell) {
                     if let Some(typed) = &mut w.naming {
                         let id = item.id.clone();
                         let r = ui::input(u, cx, Id::unique("version-rename"), typed, 456.0, "Name this version");
-                        if !r.has_focus() && !r.lost_focus() && typed.is_empty() {
-                            r.request_focus();
-                        }
+                        crate::app::controls::focus_when_opened(u, &r);
                         ui::gap(u, 6.0);
                         let _ = id;
                         let enter = r.lost_focus() && u.input(|i| i.key_pressed(Key::Enter));

@@ -23,6 +23,7 @@
 pub mod debug;
 pub mod edges;
 pub mod egui_in;
+pub mod learned;
 pub mod meter;
 pub mod native;
 pub mod pair;
@@ -71,7 +72,7 @@ pub struct ProcessCtx<'a> {
     pub zoom: f64,
     pub effect: Option<&'a PenEffect>,
     pub hover_drag: bool,
-    /// Right-click paints with Back (the Pixel workspace).
+    /// Right-click paints with colour B (the Pixel workspace).
     pub paint_wells: bool,
     /// The Hand tool, or Space held: the tip moves the page.
     pub hand: bool,
@@ -95,6 +96,12 @@ impl Gate {
 pub struct PenInput {
     /// Set each frame by whoever draws: presses outside it are left to the rest of the window (the strokes that began inside carry on).
     pub gate: Option<Gate>,
+    /// When a pen was last in range (frame time, seconds): see `pen_near`.
+    pen_seen_at: Option<f64>,
+    /// The frame time of the last samples taken.
+    pen_now: f64,
+    /// The tool wheel is up (or only just away): presses are not the page's, and the ones that began are dropped to their end.
+    pub suppress: bool,
     press_refused: bool,
     queue: Queue,
     status: SharedStatus,
@@ -106,6 +113,13 @@ pub struct PenInput {
     wayland: Option<wayland::Wayland>,
     window_seen: bool,
     pub settings: PenSettings,
+    /// Buttons that come as a key, a mouse button or a tablet button, and which are held now (`learned.rs`).
+    learned: learned::Learned,
+    learned_from: fl_pen::settings::LearnedButtons,
+    held: learned::Held,
+    held_applied: learned::Held,
+    /// The last sample from a pen in range, as it came, for a button that changes while the pen is still.
+    last_pen: Option<RawPen>,
     stream: PenStream,
     tracker: PenTracker,
     edges: Edges,
@@ -135,6 +149,9 @@ impl PenInput {
         win.set_ppp(ctx.pixels_per_point());
         PenInput {
             gate: None,
+            pen_seen_at: None,
+            pen_now: 0.0,
+            suppress: false,
             press_refused: false,
             queue,
             status,
@@ -146,6 +163,11 @@ impl PenInput {
             wayland: None,
             window_seen: false,
             settings: prefs::load(),
+            learned: Default::default(),
+            learned_from: Default::default(),
+            held: Default::default(),
+            held_applied: Default::default(),
+            last_pen: None,
             stream: PenStream::new(false),
             tracker: PenTracker::default(),
             edges: Edges::default(),
@@ -196,6 +218,55 @@ impl PenInput {
     pub fn raw_input_hook(&mut self, raw: &egui::RawInput) {
         self.egui_time = raw.time.unwrap_or(self.egui_time);
         self.egui_events.extend(raw.events.iter().filter(|e| matches!(e, egui::Event::PointerMoved(_) | egui::Event::PointerButton { .. } | egui::Event::PointerGone | egui::Event::WindowFocused(false) | egui::Event::Touch { .. })).cloned());
+    }
+
+    /// The mouse is in hand: it moved since the pen last pressed, and the pen isn't pressing now. A pen set down on or beside the tablet
+    /// can go on sending hovers for as long as it lies there, so how lately the pen was seen says nothing about whose click this is.
+    fn mouse_in_hand(&self) -> bool {
+        !self.edges.pen_pressed() && self.status.get().mouse_last()
+    }
+
+    /// Under X11 the window can hear of the pen's press a moment before the listener does. With a pen right there, give the listener a few
+    /// milliseconds to say so before the press is taken for the mouse's.
+    fn settle_press(&self, raw: &egui::RawInput) {
+        let pressed = raw.events.iter().any(|e| matches!(e, egui::Event::PointerButton { pressed: true, .. }));
+        let from = clock();
+        if !pressed || self.status.get().via != Some("X11 raw events") || !pen_near_at(self.pen_seen_at, from) {
+            return;
+        }
+        while self.mouse_in_hand() && clock() - from < 0.004 {
+            std::thread::sleep(std::time::Duration::from_micros(250));
+        }
+    }
+
+    /// A pen is at the tablet, so a key or click that stands for its button is its button: in range now, or seen within the last few seconds
+    /// and not gone; and nobody has picked up the mouse (it is moving, or the pen has gone quiet and it has moved since).
+    pub fn pen_present(&self) -> bool {
+        let now = clock();
+        let moving = self.status.get().mouse_at.is_some_and(|t| now - t < 1.0);
+        self.pen_present_lately() && !(self.mouse_in_hand() && (moving || !pen_near_at(self.pen_seen_at, now)))
+    }
+
+    fn pen_present_lately(&self) -> bool {
+        self.pen_seen_at.is_some_and(|t| self.pen_now - t <= learned::PRESENT_FOR)
+    }
+
+    /// Called from `raw_input_hook` before anything else reads the events: the keys, mouse buttons and tablet buttons that are really a
+    /// pen's buttons (Pen and tablet, or Check my pen, found them) are taken out of the frame's input and kept as held buttons, which
+    /// ride on the pen's samples as its own button bits. `off` leaves everything alone (Check my pen is open and needs to see it all).
+    pub fn take_learned(&mut self, raw: &mut egui::RawInput, pad_down: &[u8], off: bool) {
+        if self.learned_from != self.settings.learned {
+            self.learned_from = self.settings.learned.clone();
+            self.learned.set(&self.learned_from);
+        }
+        self.settle_press(raw);
+        let present = self.pen_present();
+        self.held = self.learned.filter(&mut raw.events, pad_down, present, !off);
+    }
+
+    /// A learned tablet button that is held: the tablet page's own bindings must not also run it.
+    pub fn learned_pad_taken(&self, n: u8) -> bool {
+        self.learned.pad_taken(n)
     }
 
     /// Once the window exists, start the listeners that need it. Only the first call does anything.
@@ -285,6 +356,12 @@ impl PenInput {
         }
     }
 
+    /// A pen is at the tablet (in range, or seen a moment ago): its buttons are the pen's (Preferences, Pen), and the mouse button
+    /// the system also reports for them (a pen's lower button often comes as the middle button) is only a copy, not a second press.
+    pub fn pen_near(&self) -> bool {
+        pen_near_at(self.pen_seen_at, self.pen_now) && !self.mouse_in_hand()
+    }
+
     /// End of the frame: how long its work took counts against the 20 ms a frame is allowed under a pen.
     pub fn end_frame(&mut self) {
         let secs = clock() - self.frame_began;
@@ -296,7 +373,26 @@ impl PenInput {
         let mut pen = self.queue.take();
         let path = egui_in::pointer_path(events);
         let status = self.status.get();
-        let pen_in_play = status.active || pen.iter().any(|s| s.source.is_pen() && s.in_range);
+        // A pen in range now, or one seen a moment ago (its hover samples come in bursts). The listener's own "active" is only a hint:
+        // it is cleared by a mouse moving, so a mouse that clicks without moving found every click thrown away as the pen's copy.
+        let here = pen.iter().any(|s| s.source.is_pen() && s.in_range);
+        self.pen_now = now;
+        if here || (status.active && self.pen_seen_at.is_none() && !pen.is_empty()) {
+            self.pen_seen_at = Some(now);
+        } else if pen.iter().any(|s| s.source.is_pen() && !s.in_range) {
+            self.pen_seen_at = None;
+        }
+        // The pen's own samples, as they came, so a learned button that changes while the pen is still has one to ride on.
+        if let Some(l) = pen.iter().rev().find(|s| s.source.is_pen()) {
+            self.last_pen = l.in_range.then_some(*l);
+        }
+        let held_bits = learned::bits_for(self.held, self.settings.pen.swap_buttons);
+        learned::inject(&mut pen, self.last_pen.as_ref(), held_bits, self.held != self.held_applied, now);
+        self.held_applied = self.held;
+        // Unless the mouse is what the hand is on: then its samples are its own, and a pen lying there hovering doesn't end its drags.
+        let pressing = self.edges.pen_pressed() || pen.iter().any(|s| s.source.is_pen() && s.in_range && (s.touching || s.buttons & !sample::bits::ERASER != 0));
+        let mouse = !pressing && status.mouse_last();
+        let pen_in_play = !mouse && (here || pen_near_at(self.pen_seen_at, now));
         for s in &pen {
             let ms = s.arrived * 1000.0;
             if s.in_range {
@@ -323,6 +419,9 @@ impl PenInput {
             }
         }
         self.last_pointer = pair::fill_positions(&mut pen, &path, self.last_pointer);
+        if mouse && (self.edges.mouse_pressed() || status.mouse_at.is_some_and(|t| now - t < 1.0)) {
+            pen.retain(|s| !s.source.is_pen());
+        }
         let mut all = pen;
         all.extend(other);
         // Stable: samples that arrived together keep the order they came in.
@@ -352,7 +451,11 @@ impl PenInput {
             let Some(pos) = e.raw.pos else { continue };
             // A press the gate refuses, and the moves and the lift that go with it, never reach the strokes.
             if e.kind == fl_pen::stream::Kind::Down {
-                self.press_refused = self.gate.as_ref().is_some_and(|g| !g.accepts(egui::pos2(pos[0], pos[1])));
+                self.press_refused = self.suppress || self.gate.as_ref().is_some_and(|g| !g.accepts(egui::pos2(pos[0], pos[1])));
+            }
+            // With the wheel up, hovering moves and the like are not the page's either.
+            if self.suppress && !self.press_refused {
+                continue;
             }
             if self.press_refused {
                 if matches!(e.kind, fl_pen::stream::Kind::Up | fl_pen::stream::Kind::Cancel | fl_pen::stream::Kind::Lost) {
@@ -413,3 +516,8 @@ pub fn pointer_event(e: &ScreenEvent, x: f64, y: f64, m: egui::Modifiers) -> Poi
 
 #[cfg(test)]
 mod tests;
+
+/// A pen seen at `seen` is still near at `now`: within half a second, so the hover samples between frames keep it so.
+pub fn pen_near_at(seen: Option<f64>, now: f64) -> bool {
+    seen.is_some_and(|t| now - t <= 0.5)
+}

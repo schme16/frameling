@@ -3,7 +3,7 @@
 
 use super::maths::*;
 use fl_doc::edit_ops::Rect;
-use fl_geom::matrix::Matrix;
+use fl_geom::matrix::{apply, Matrix, IDENTITY};
 use serde_json::{json, Value};
 use std::io::Read;
 
@@ -33,7 +33,7 @@ fn pt(v: &Value) -> Pt {
 }
 
 fn frames(g: &Value) -> Vec<Frame> {
-    g["frames"].as_array().unwrap().iter().map(|f| Frame { r0: rect(&f["r0"]), m: matrix(&f["m"]), pivot: pt(&f["pivot"]) }).collect()
+    g["frames"].as_array().unwrap().iter().map(|f| Frame { r0: rect(&f["r0"]), m: matrix(&f["m"]), pivot: pt(&f["pivot"]), base: IDENTITY }).collect()
 }
 
 /// Equal to within a hair, scaled by the numbers' size.
@@ -98,7 +98,9 @@ fn every_stretch_and_slant_makes_todays_matrix() {
     for c in g["skew"].as_array().unwrap() {
         let f = &fs[c["f"].as_u64().unwrap() as usize];
         let h = Handle::of(c["handle"].as_str().unwrap()).unwrap();
-        let got = skew_box(f, h, pt(&c["p"]), c["alt"].as_bool().unwrap(), c["snap"].as_bool().unwrap());
+        // The old answers came from a press exactly on the handle, so start there.
+        let start = place(f, local_points(&f.r0).of(h));
+        let got = skew_box(f, h, start, pt(&c["p"]), c["alt"].as_bool().unwrap(), c["snap"].as_bool().unwrap());
         near_m(&got, &c["m"], &format!("skew frame {} {} alt {} snap {}", c["f"], c["handle"], c["alt"], c["snap"]));
     }
 }
@@ -249,6 +251,9 @@ mod scenes {
         for d in defs {
             c.register_choice(d);
         }
+        // The recorded scenes predate the selection tool's Transform handles and picking from any layer, which are on to begin with.
+        c.set_choice(crate::app::draw::sel_xf::HANDLES_CHOICE, Some("off"));
+        c.set_choice(crate::app::draw::sel_xf::AUTO_LAYER_CHOICE, Some("off"));
         c
     }
 
@@ -304,6 +309,7 @@ mod scenes {
                 ui.tool = tool.to_string();
                 ui.zoom = zoom;
             });
+            let swapped = crate::app::draw::old_order_for(cx.store, tool, false);
             draw.down(t, &ptrs[0], &mut cx);
             for p in &ptrs[1..ptrs.len() - 1] {
                 draw.move_to(p, &mut cx);
@@ -312,6 +318,9 @@ mod scenes {
                 draw.cancel(&mut cx);
             } else {
                 draw.up(ptrs.last().unwrap(), &mut cx);
+            }
+            if swapped {
+                cx.store.set_ui_with(fl_doc::colour::swap_colours);
             }
             self.hints.append(&mut self.draw.hints);
             self.settle();
@@ -388,6 +397,8 @@ mod scenes {
 
     #[test]
     fn whole_sessions_end_in_todays_documents_and_pixels() {
+        // The recorded answers predate `axes`: turned shapes stay upright here, as they were when these were recorded.
+        fl_doc::shape_geom::remember_axes(false);
         let scenes = scenes();
         assert!(scenes.len() > 15, "{} scenes", scenes.len());
         for sc in &scenes {
@@ -512,4 +523,166 @@ mod scenes {
             set_uid_source(None);
         }
     }
+}
+
+fn skew_frame() -> Frame {
+    frame_of(Rect { x: 100.0, y: 200.0, w: 80.0, h: 40.0 })
+}
+
+#[test]
+fn a_skew_that_has_not_moved_changes_nothing_wherever_the_edge_was_pressed() {
+    let f = skew_frame();
+    // The top edge is grabbable along its length: far left, the middle, far right.
+    for x in [105.0, 140.0, 175.0] {
+        for h in Handle::EDGES {
+            let start = match h {
+                Handle::N => (x, 200.0),
+                Handle::S => (x, 240.0),
+                Handle::W => (100.0, 200.0 + (x - 100.0) / 2.0),
+                _ => (180.0, 200.0 + (x - 100.0) / 2.0),
+            };
+            assert_eq!(skew_box(&f, h, start, start, false, false), f.m, "{h:?} pressed at {start:?}");
+        }
+    }
+}
+
+#[test]
+fn a_skew_follows_how_far_the_pointer_moved_not_where_it_is() {
+    let f = skew_frame();
+    // Press the top edge well off its middle (x 110, middle is 140), drag 20 to the right.
+    let m = skew_box(&f, Handle::N, (110.0, 201.0), (130.0, 201.0), false, false);
+    // Bottom edge is the anchor and stays put; the top edge shifts by exactly the 20 moved.
+    let bottom = apply(&m, 140.0, 240.0);
+    let top = apply(&m, 140.0, 200.0);
+    near(bottom.0, 140.0, "bottom x");
+    near(bottom.1, 240.0, "bottom y");
+    near(top.0, 160.0, "top x");
+    near(top.1, 200.0, "top y");
+    // The same move pressed on the middle gives the same skew.
+    let m2 = skew_box(&f, Handle::N, (140.0, 200.0), (160.0, 200.0), false, false);
+    for i in 0..6 {
+        near(m[i], m2[i], "same skew");
+    }
+}
+
+#[test]
+fn skewing_a_side_edge_slides_it_up_and_down_and_the_pivot_stays_with_the_box() {
+    let f = skew_frame();
+    let m = skew_box(&f, Handle::E, (178.0, 210.0), (178.0, 230.0), false, false);
+    let west = apply(&m, 100.0, 220.0);
+    let east = apply(&m, 180.0, 220.0);
+    near(west.1, 220.0, "west edge stays");
+    near(east.1, 240.0, "east edge slid by 20");
+    // The rotation point is kept in the box's own coordinates and the frame's pivot is not touched by a skew.
+    assert_eq!(f.pivot, (140.0, 220.0));
+}
+
+#[test]
+fn skewing_about_the_pivot_with_alt_keeps_the_pivot_still() {
+    let mut f = skew_frame();
+    f.pivot = (120.0, 210.0);
+    let m = skew_box(&f, Handle::N, (140.0, 200.0), (170.0, 200.0), true, false);
+    let p = apply(&m, 120.0, 210.0);
+    near(p.0, 120.0, "pivot x");
+    near(p.1, 210.0, "pivot y");
+}
+
+// ---------------------------------------------------------------- a box that lies along a turned item
+
+/// A box 120 by 40 that sits turned 30 degrees about its top left, at (300, 200): what the frame of one turned item looks like.
+fn turned_frame() -> (Frame, f64, f64) {
+    let (c, s) = (30f64.to_radians().cos(), 30f64.to_radians().sin());
+    let base: Matrix = [c, s, -s, c, 300.0, 200.0];
+    (frame_turned(Rect { x: 0.0, y: 0.0, w: 120.0, h: 40.0 }, base), c, s)
+}
+
+#[test]
+fn a_turned_frames_corners_and_knob_lie_along_its_own_sides() {
+    let (f, c, s) = turned_frame();
+    let q = corners(&f);
+    near(q[0].0, 300.0, "nw x");
+    near(q[0].1, 200.0, "nw y");
+    near(q[1].0, 300.0 + 120.0 * c, "ne x");
+    near(q[1].1, 200.0 + 120.0 * s, "ne y");
+    // The knob is out past the middle of the top side, along the way that side faces (up and to the right of a clockwise turn).
+    let (stem, knob) = rotate_knob(&f, 1.0);
+    near(stem.0, 300.0 + 60.0 * c, "stem x");
+    near(knob.0 - stem.0, s * 28.0, "knob out along the box's up, x");
+    near(knob.1 - stem.1, -c * 28.0, "knob out along the box's up, y");
+    let r = readout(&f);
+    near(r.turn, 30.0, "turn");
+    near(r.w, 120.0, "width");
+    near(r.h, 40.0, "height");
+}
+
+#[test]
+fn stretching_from_a_turned_edge_resizes_along_the_items_own_axis() {
+    let (f, c, s) = turned_frame();
+    let east = place(&f, (120.0, 20.0));
+    // Drag the east handle 30 further along the box's own x: the width grows to 150, the height stays, the west side stays put.
+    let to = (east.0 + 30.0 * c, east.1 + 30.0 * s);
+    let m = stretch_box(&f, Handle::E, to, false, false);
+    let moved = Frame { m, ..f };
+    let q = corners(&moved);
+    near(q[0].0, 300.0, "west stays x");
+    near(q[0].1, 200.0, "west stays y");
+    let side = |a: Pt, b: Pt| (b.0 - a.0).hypot(b.1 - a.1);
+    near(side(q[0], q[1]), 150.0, "width");
+    near(side(q[1], q[2]), 40.0, "height");
+    near(readout(&moved).turn, 30.0, "still at 30");
+    // The change itself is only the stretch, carried to the page: it is what lands on the item (not the whole placement).
+    let on_item = apply(&m, q[0].0, q[0].1);
+    near(on_item.0, q[0].0, "the fixed side is fixed in the change too");
+    // Dragging across the box's own y does nothing to an east handle.
+    let same = stretch_box(&f, Handle::E, (east.0 - 20.0 * s, east.1 + 20.0 * c), false, false);
+    near(side(corners(&Frame { m: same, ..f })[0], corners(&Frame { m: same, ..f })[1]), 120.0, "width unchanged by a sideways pull");
+}
+
+#[test]
+fn a_corner_stretch_of_a_turned_box_keeps_its_angle_and_shift_keeps_the_proportions() {
+    let (f, c, s) = turned_frame();
+    let se = place(&f, (120.0, 40.0));
+    let to = (se.0 + 120.0 * c, se.1 + 120.0 * s);
+    let m = stretch_box(&f, Handle::Se, to, true, false);
+    let r = readout(&Frame { m, ..f });
+    near(r.w, 240.0, "twice as wide");
+    near(r.h, 80.0, "twice as tall");
+    near(r.turn, 30.0, "same angle");
+    near(r.slant, 0.0, "no slant added");
+}
+
+#[test]
+fn skewing_a_turned_box_slides_along_its_own_side_and_keeps_its_angle() {
+    let (f, c, s) = turned_frame();
+    let top = place(&f, (60.0, 0.0));
+    // Slide the top side 20 along its own direction.
+    let m = skew_box(&f, Handle::N, top, (top.0 + 20.0 * c, top.1 + 20.0 * s), false, false);
+    let moved = Frame { m, ..f };
+    let r = readout(&moved);
+    near(r.turn, 30.0, "angle kept");
+    assert!(r.slant.abs() > 1.0, "a slant was made: {r:?}");
+    // The bottom side did not move.
+    let (sw, se) = (place(&moved, (0.0, 40.0)), place(&moved, (120.0, 40.0)));
+    let (osw, ose) = (place(&f, (0.0, 40.0)), place(&f, (120.0, 40.0)));
+    near(sw.0, osw.0, "sw x");
+    near(se.1, ose.1, "se y");
+}
+
+#[test]
+fn turning_a_turned_box_snaps_its_own_angle_and_a_move_keeps_its_shape() {
+    let (f, c, s) = turned_frame();
+    let centre = pivot_point(&f);
+    let start = angle_from_pivot(&f, (centre.0 + 100.0, centre.1));
+    // A pointer turn of 5 degrees with snapping lands the box back on 30, not 35.
+    let to = (centre.0 + 100.0 * 5f64.to_radians().cos(), centre.1 + 100.0 * 5f64.to_radians().sin());
+    let m = turn_box(&f, start, to, true);
+    near(readout(&Frame { m, ..f }).turn, 30.0, "5 degrees snaps back to 30");
+    let to = (centre.0 + 100.0 * 20f64.to_radians().cos(), centre.1 + 100.0 * 20f64.to_radians().sin());
+    let m = turn_box(&f, start, to, true);
+    near(readout(&Frame { m, ..f }).turn, 45.0, "a 20 degree pull lands on 45");
+    // Moving carries the box without touching its angle.
+    let moved = Frame { m: move_box(&f, 40.0, -10.0), ..f };
+    near(readout(&moved).turn, 30.0, "angle");
+    near(corners(&moved)[0].0, 340.0, "x");
+    let _ = (c, s);
 }

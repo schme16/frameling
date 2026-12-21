@@ -93,6 +93,10 @@ pub struct PixelDrawing {
     pub height: f64,
     /// The PNG entry name.
     pub pixels: String,
+    /// Pixel text kept as words, drawn over the pixels (later ones on top): `{ id, text, x, y, color, style }`, where `x` and `y` are
+    /// the layer's art pixels and `style` is the pixel text look (font, scale, size, bold, italic, spacing, lineGap, align).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub texts: Option<Vec<serde_json::Value>>,
     #[serde(flatten)]
     pub rest: Rest,
 }

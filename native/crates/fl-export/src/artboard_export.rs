@@ -2,17 +2,17 @@
 //! zip), every one in order as one film, or every frame packed onto one sheet (`artboard_atlas`). This file decides which of those the
 //! format allows, plans them for the line at the foot of the window, and makes the first two; the window and the questions are the app's.
 
-use crate::plan::{file_safe, plan_export};
+use crate::plan::{file_safe, out_name, plan_export, sheet_name, typed_name};
 use crate::run::{run_export, Made, Output, Progress, RunCtx, Stop};
-use crate::settings::{format_info, ExportSettings, RangeKind};
+use crate::settings::{format_info, ExportSettings, Items, RangeKind};
 use fl_doc::boards::join::{join_shots, JoinOptions};
 use fl_doc::boards::{artboard_doc, export_name_of};
-use fl_doc::jv::f_or;
+use fl_doc::jv::{f_or, list, s_or_empty};
 use fl_format::load::Blobs;
 use serde_json::Value;
 use std::sync::atomic::AtomicBool;
 
-/// What the window's "Which artboards" row is set to.
+/// How several artboards (or layers) go out. The window has "Frames", "Layers" and "Artboards"; this is the way picked under those.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
     /// Just the artboard that is open.
@@ -24,6 +24,55 @@ pub enum Mode {
     Joined,
     /// Every frame of every one packed on one sprite sheet, with a JSON atlas.
     Atlas,
+    /// Layers only: the ones picked, stacked as they are in the drawing, as one picture or animation.
+    Merged,
+}
+
+impl Mode {
+    /// The word the settings keep.
+    pub fn word(self) -> Option<&'static str> {
+        match self {
+            Mode::One => None,
+            Mode::Each => Some("each"),
+            Mode::Joined => Some("joined"),
+            Mode::Atlas => Some("atlas"),
+            Mode::Merged => Some("merged"),
+        }
+    }
+
+    pub fn from_word(w: Option<&str>) -> Option<Mode> {
+        match w? {
+            "each" => Some(Mode::Each),
+            "joined" => Some(Mode::Joined),
+            "atlas" => Some(Mode::Atlas),
+            "merged" => Some(Mode::Merged),
+            _ => None,
+        }
+    }
+}
+
+/// How these settings send artboards out: the way picked, or one file each when that doesn't go with the format. One when the
+/// settings are for frames or layers.
+pub fn artboards_mode(st: &ExportSettings) -> Mode {
+    if st.items != Items::Artboards {
+        return Mode::One;
+    }
+    Mode::from_word(st.items_as.as_deref()).filter(|m| mode_off(*m, st).is_none()).unwrap_or(Mode::Each)
+}
+
+/// The settings one artboard of several goes out with: the export's name goes in front of the artboard's own. An artboard with an "Export as"
+/// name has been told what its file is called, so it keeps that until a name is typed for the export.
+pub fn settings_of_one(root: &Value, id: &str, st: &ExportSettings) -> ExportSettings {
+    let own = file_safe(&export_name_of(root, id), "Untitled");
+    let told = list(root, "artboards").iter().any(|a| s_or_empty(a, "id") == id && !s_or_empty(a, "exportName").trim().is_empty());
+    let name = match typed_name(st) {
+        Some(t) => Some(format!("{t}-{own}")),
+        None if told => None,
+        // Sprite sheets go into game projects, where names are lower case with dashes until somebody types one.
+        None if st.format == "sheet" => Some(sheet_name(&format!("{}-{own}", out_name(root, st)), "sprites")),
+        None => Some(format!("{}-{own}", out_name(root, st))),
+    };
+    ExportSettings { name, ..st.clone() }
 }
 
 /// Why a way of exporting doesn't go with this format, or None when it does.
@@ -31,6 +80,7 @@ pub fn mode_off(mode: Mode, st: &ExportSettings) -> Option<&'static str> {
     match mode {
         Mode::Joined if !format_info(&st.format).animated => Some("Pick a video, an animation or a sprite sheet for this"),
         Mode::Atlas if st.format != "sheet" => Some("Pick Sprite sheet for this"),
+        Mode::Merged => Some("Pick Layers for this"),
         _ => None,
     }
 }
@@ -134,7 +184,7 @@ pub fn plan_artboards(root: &Value, mode: Mode, ids: &[String], st: &ExportSetti
                 }
             }
             if problem.is_none() && st.format == "prores" {
-                problem = Some("ProRes goes one artboard at a time. Pick \"This artboard\", or another format.".into());
+                problem = Some("ProRes makes one film at a time. Pick \"Frames\" or \"All in order, as one\", or another format.".into());
             }
             let (frame_size, sizes_vary) = common_size(&sizes);
             Some(ArtboardPlan { mode, files: ids.len(), frames, size: None, frame_size, sizes_vary, problem })
@@ -193,8 +243,8 @@ pub fn speed_note(mode: Mode, boards: &[(String, f64)]) -> Option<String> {
     let words = fl_doc::boards::rates::rate_words(&boards.iter().map(|b| b.1).collect::<Vec<_>>());
     match mode {
         Mode::Each => return Some(format!("The artboards play at different speeds ({words}); each file keeps its own.")),
-        Mode::Atlas => return Some(format!("The artboards play at different speeds ({words}); each animation in the JSON has its own.")),
-        Mode::One => return None,
+        Mode::Atlas => return Some(format!("The artboards play at different speeds ({words}); each animation keeps its own.")),
+        Mode::One | Mode::Merged => return None,
         Mode::Joined => {}
     }
     let slower: Vec<&str> = boards.iter().filter(|b| b.1 < first.1).map(|b| b.0.as_str()).collect();
@@ -233,13 +283,25 @@ fn free_name(taken: &[(String, Vec<u8>)], name: &str) -> String {
     (2..).map(|n| format!("{stem}-{n}{ext}")).find(|c| !taken.iter().any(|f| &f.0 == c)).unwrap_or_else(|| name.to_string())
 }
 
+/// Adds what one of the exports made to the set, under names that are free.
+pub(crate) fn take_files(files: &mut Vec<(String, Vec<u8>)>, output: Output) {
+    let set = match output {
+        Output::File { name, bytes } => vec![(name, bytes)],
+        Output::Files { files, .. } => files,
+    };
+    for (file, bytes) in set {
+        let file = free_name(files, &file);
+        files.push((file, bytes));
+    }
+}
+
 /// Each artboard exported on its own, the way the window is set: every file they make, and what some file could not keep.
 pub fn each_files(job: &EachJob) -> Result<(Vec<(String, Vec<u8>)>, Vec<String>), Stop> {
     if job.ids.is_empty() {
         return Err(Stop::Problem("Pick at least one artboard to export.".into()));
     }
     if job.settings.format == "prores" {
-        return Err(Stop::Problem("ProRes goes one artboard at a time. Pick \"This artboard\", or another format.".into()));
+        return Err(Stop::Problem("ProRes makes one film at a time. Pick \"Frames\" or \"All in order, as one\", or another format.".into()));
     }
     let n = job.ids.len();
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
@@ -248,24 +310,14 @@ pub fn each_files(job: &EachJob) -> Result<(Vec<(String, Vec<u8>)>, Vec<String>)
         let doc = artboard_doc(job.root, id);
         let name = export_name_of(job.root, id);
         let frame = (job.frame_of)(id, length_of(&doc));
-        let p = plan_export(&doc, job.settings, frame);
+        let st = settings_of_one(job.root, id, job.settings);
+        let p = plan_export(&doc, &st, frame);
         if let Some(why) = p.problem {
             return Err(Stop::Problem(format!("{name}: {why}")));
         }
         let step = |q: Progress| (job.progress)(Progress { done: k * 100 + q.done * 100 / q.total.max(1), total: n * 100, label: format!("{name}: {}", q.label) });
-        let made = run_export(&RunCtx { doc: &doc, blobs: job.blobs, settings: job.settings, current_frame: frame, cancel: job.cancel, progress: &step, threads: job.threads })?;
-        match made.output {
-            Output::File { name: file, bytes } => {
-                let file = free_name(&files, &file);
-                files.push((file, bytes));
-            }
-            Output::Files { files: set, .. } => {
-                for (file, bytes) in set {
-                    let file = free_name(&files, &file);
-                    files.push((file, bytes));
-                }
-            }
-        }
+        let made = run_export(&RunCtx { doc: &doc, blobs: job.blobs, settings: &st, current_frame: frame, cancel: job.cancel, progress: &step, threads: job.threads })?;
+        take_files(&mut files, made.output);
         for note in made.notes {
             notes.push(format!("{name}: {note}"));
         }
@@ -294,11 +346,6 @@ pub fn made_of(files: Vec<(String, Vec<u8>)>, notes: Vec<String>, zip_as: Option
         }
     };
     Ok(Made { output, notes })
-}
-
-/// The name a set of artboards goes under: the drawing's, safe for a file.
-pub fn set_name(root: &Value) -> String {
-    file_safe(fl_doc::jv::s_or_empty(root, "name"), "Untitled")
 }
 
 #[cfg(test)]
@@ -383,6 +430,19 @@ mod tests {
     }
 
     #[test]
+    fn an_artboards_file_has_the_exports_name_in_front() {
+        let mut root = two_boards();
+        root["artboards"][1]["exportName"] = json!("Hero jump");
+        let name = |id: &str, st: &ExportSettings| settings_of_one(&root, id, st).name;
+        let (gif, sheet) = (st("gif"), st("sheet"));
+        assert_eq!(name("a1", &gif).as_deref(), Some("Film-One"), "the drawing's name to start with");
+        assert_eq!(name("a1", &sheet).as_deref(), Some("film-one"), "a game file keeps to lower case");
+        assert_eq!(name("a2", &gif), None, "its own Export as name is used as it is");
+        let typed = ExportSettings { name: Some("Reel".into()), ..st("gif") };
+        assert_eq!((name("a1", &typed).as_deref(), name("a2", &typed).as_deref()), (Some("Reel-One"), Some("Reel-Hero jump")));
+    }
+
+    #[test]
     fn each_board_comes_out_as_its_own_file_and_all_in_order_is_one_film() {
         let root = two_boards();
         let ids: Vec<String> = vec!["a1".into(), "a2".into()];
@@ -393,7 +453,7 @@ mod tests {
         let frame_of = |_: &str, _: usize| 0usize;
         let (files, notes) = each_files(&EachJob { root: &root, ids: &ids, blobs: &blobs, settings: &png, frame_of: &frame_of, cancel: &cancel, progress: &progress, threads: 0 }).unwrap();
         assert!(notes.is_empty());
-        assert_eq!(files.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["One-frame-1.png", "Two-frame-1.png"]);
+        assert_eq!(files.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["Film-One.png", "Film-Two.png"]);
         let made = made_of(files, vec![], Some("Film-artboards.zip")).unwrap();
         assert!(matches!(made.output, Output::File { ref name, .. } if name == "Film-artboards.zip"));
 

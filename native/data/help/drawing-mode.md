@@ -1,27 +1,25 @@
-At the top of the tool strip is a switch: **Pixels** on the left, **Vectors** on the right. It lights the kind of layer you're drawing on, so you can always see whether your tools paint pixels or make shapes.
+Pick a layer, pick a tool, draw. On a pixel layer the **Brush** paints pixels. On a vector layer the same Brush makes shapes you can move and reshape later. The Pencil, Eraser, Paint bucket, Pen, Text and shape tools all do the same, so there is nothing to switch first.
 
-## Why it's there
+## Which kind am I on?
 
-The layer decides what your tools can do, not the workspace. The **Pixel** workspace is only a layout: a big palette and a real-size Preview. Pick a vector layer in it and Shade, Dither and Spray have nothing to work on. The switch shows you that, without opening the Layers panel.
+The **Layers** panel shows the kind beside each layer's name. The layer decides, not the workspace: **Pixel** is only a layout, with a big palette and a real-size Preview.
 
-## Change side
+## Go to the other kind
 
-Press the other side. Nothing moves: the switch just says what your next stroke is. Draw, and the stroke lands on a layer of that kind right next to the one you are on, made for you if it is not there. That is [Draw pixels or vectors anywhere](help:draw-anywhere). If the layer already has its other half, pressing the side goes to it.
+- Click a layer of that kind in the **Layers** panel.
+- Or press **Ctrl+Alt+X**. You go to this layer's other half if it has one, else to your top layer of the other kind. Press it again to come back.
+- **Go to a pixel layer** and **Go to a vector layer** are in the command palette too.
 
-A tile or camera layer has no other half, so pressing a side goes to your top layer of that kind, or offers to make one (asked once, then remembered). A new pixel layer copies the square size of your other pixel or tile layer, else **New pixel layer size** in **Preferences, General**, and it tells you which.
+With no layer of that kind yet, Frameling offers to make one (asked once, then remembered). A pixel layer is always as fine as the page. For chunky pixel art, start on a small page, like 32 x 32.
 
-## Pick a tool and it follows
+## Tools that only work on one kind
 
-Shade, Dither, Spray, the Magic wand and Slices only work on pixels, so picking one flips the switch to **Pixels** and your next stroke goes on a pixel layer beside the one you are on. Edit points and Shape hints flip it to **Vectors**. The Lasso becomes the Pixel lasso instead. Tools that work on both leave the switch alone.
+Shade, Dither, Spray, the Magic wand and Slices only work on pixels. Edit points, Shape builder and Shape hints only work on shapes. The strip leaves out the ones that can't help on this layer, and a group that is missing some says so beside its name (**3 off**). Rest on the name to read which.
 
-## When tools are off
+**Hide them** keeps the strip short. **Grey them out** keeps every tool in its place, dimmed. Choose in **Preferences, General**. Picking a greyed tool takes you to a layer it works on.
 
-The switch has a gold outline in the Pixel workspace on a vector layer, which is when missing tools come as a surprise. A group that lost some says so beside its name (**3 off**). Rest on the lit side to read which tools they are.
+Shade a vector layer anyway, by picking **Shade** from the command palette, and the stroke goes on a pixel layer right next to it, made for you. See [Pixels and vectors in one drawing](help:draw-anywhere).
 
-**Hide them** leaves the tools off the strip, so it's shorter. **Grey them out** keeps every tool where it is, dimmed. Right-click the switch for that, or use **Preferences, General**.
-
-**From the keyboard:** search for **Draw pixels** or **Draw vectors** in the command palette. **Go to a pixel layer** and **Go to a vector layer** really go there.
-
-**Good to know:** on a strip that is one button wide, or lying along the top, the switch shrinks to two icons, with a gold number on the side that has the missing tools. On a tile or camera layer neither side is lit.
+**Good to know:** the Lasso, Polygon select and Magnetic lasso have a twin for each kind and swap on their own, so you never lose them.
 
 See also [The tool strip](help:tool-strip), [The Pixel workspace](help:pixel-workspace) and [Workspaces](help:workspaces).

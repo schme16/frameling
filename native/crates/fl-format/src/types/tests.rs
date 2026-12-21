@@ -170,13 +170,17 @@ fn symbols_tiles_flow_and_the_rest_of_the_document() {
              "audio":{{"items":{{"a":{{"patch":{{"set":{{"volume":0}}}}}}}},"removed":[],"added":[{{"id":"a2","name":"n","start":0,"data":"audio/a2.wav","mime":"audio/wav"}}]}},
              "palette":{{"changes":[{{"from":"#000000","to":"#111111"}}]}}}}}},
           {{"id":"b4","name":"Old var","x":0,"y":200,"variationOf":"b1","overrides":{{"palette":{{"name":"Whole","colors":["#000000"]}}}}}}],
-        "activeArtboard":"b1","sharedLayers":true,"sprite":{{"way":"hologram"}},"ext":{{"lipsync":{{"used":true}}}},
+        "activeArtboard":"b1","sharedLayers":true,"sprite":{{"way":"hologram"}},"tileOverwrite":"keep","tileSlots":{{"b1":{{"2":{{"board":"b2","flipX":true}},"7":{{"flipY":true,"future":1}}}}}},"ext":{{"lipsync":{{"used":true}}}},
         "exports":{{"last":{{"settings":{{"format":"gif","loop":true,"scale":2,"nested":{{"a":null}}}},"way":"w"}},"ways":[{{"id":"w","name":"Web","settings":{{"format":"webm"}}}}]}},
         "history":{{"v":1,"undo":10,"redo":0,"dropped":3}},"variationOpen":"b3","editing":[{{"symbolId":"sym","instanceId":"i","layers":[],"length":4,"frame":0,"activeLayerId":null,"matrix":[1,0,0,1,0,0]}}],
         "selections":[],"newerThing":{{"deep":{{"er":[1,2,3]}}}}}}"##
     );
     let d: Doc = round_trip(&text);
     assert_eq!(d.sprite.as_ref().unwrap().way, SpriteWay::Other("hologram".into()));
+    assert_eq!(d.tile_overwrite, Some(TileOverwrite::Keep));
+    let slot = &d.tile_slots.as_ref().unwrap()["b1"]["2"];
+    assert_eq!((slot.board.as_deref(), slot.flip_x, slot.flip_y), (Some("b2"), Some(true), None));
+    assert!(d.tile_slots.as_ref().unwrap()["b1"]["7"].rest.contains_key("future"));
     assert_eq!(d.clips[0].direction, Some(ClipDirection::PingpongReverse));
     assert!(d.rest.contains_key("newerThing"));
     let pal = d.artboards.as_ref().unwrap()[3].overrides.as_ref().unwrap().palette.as_ref().unwrap();
@@ -192,6 +196,14 @@ fn minimal_document_and_manifest() {
     round_trip::<Doc>(&minimal_doc(r##""background":"#fff""##));
     round_trip::<Doc>(&minimal_doc(r#""background":null"#));
     round_trip::<Manifest>(r#"{"format":"frameling","version":5,"app":"0.1.0","created":"2026-11-29T00:00:00.000Z","name":"n"}"#);
+}
+
+#[test]
+fn the_trim_choice_in_saved_export_settings_is_kept_and_older_settings_read_without_it() {
+    let v: serde_json::Value = serde_json::from_str(r#"{"last":{"settings":{"format":"gif","trim":true}},"ways":[{"id":"w","name":"Old","settings":{"format":"png","scale":2}}]}"#).unwrap();
+    let got = crate::load::read::read_exports(Some(&v)).unwrap();
+    assert_eq!(got["last"]["settings"]["trim"], true);
+    assert!(got["ways"][0]["settings"].get("trim").is_none(), "an older way has no trim, which means off");
 }
 
 #[test]

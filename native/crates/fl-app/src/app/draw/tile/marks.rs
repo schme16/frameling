@@ -48,6 +48,9 @@ impl Draw {
         if tool == "tile-shape" {
             return self.coll_marks(painter, to_win, zoom, store);
         }
+        if tool == super::select::TOOL {
+            return self.tsel_marks(painter, to_win, store);
+        }
         if !matches!(tool, "tile-brush" | "tile-rect" | "tile-fill" | "tile-eraser" | "tile-picker") {
             return;
         }

@@ -469,3 +469,9 @@ pub fn hex_rgb(hex: &str) -> [u8; 3] {
     let p = |i: usize| hex.get(i..i + 2).and_then(|x| u8::from_str_radix(x, 16).ok()).unwrap_or(0);
     [p(1), p(3), p(5)]
 }
+
+/// A terrain edge's name once the tile is flipped: across swaps left and right, up and down swaps top and bottom.
+pub fn flipped_bit(name: &str, across: bool) -> String {
+    let (a, b) = if across { ("left", "right") } else { ("top", "bottom") };
+    name.split('-').map(|p| if p == a { b } else if p == b { a } else { p }).collect::<Vec<_>>().join("-")
+}

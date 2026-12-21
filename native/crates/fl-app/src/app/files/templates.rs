@@ -17,9 +17,11 @@ pub enum Kind {
     Pixel,
 }
 
+/// The card that starts a font. It is made here, not read from the list: its artboards are the characters `fl_font` knows.
+pub const FONT: &str = "pixel-font";
+
 /// One card.
 pub struct Template {
-    #[cfg_attr(not(test), allow(dead_code))]
     pub id: String,
     pub name: String,
     pub blurb: String,
@@ -40,11 +42,19 @@ pub struct Template {
 impl Template {
     /// A new drawing from this card: the document, and its pixels as blobs.
     pub fn make(&self) -> (Value, Blobs) {
+        if self.id == FONT {
+            return super::new_doc::new_font_doc("My font", 16.0, 16.0);
+        }
         let mut doc = self.doc.clone();
         let mut blobs = Blobs::new();
         take_bytes(&mut doc, None, &mut blobs);
         doc["id"] = Value::String(uid("d"));
         (doc, blobs)
+    }
+
+    /// The drawing its card shows: itself, except for the font, which starts empty.
+    pub fn picture(&self) -> (Value, Blobs) {
+        if self.id == FONT { font_picture() } else { self.make() }
     }
 }
 
@@ -70,6 +80,45 @@ fn take_bytes(v: &mut Value, drawing: Option<&str>, blobs: &mut Blobs) {
     }
 }
 
+/// What the font card shows: "Aa" in Frameling's own pixel letters.
+fn font_picture() -> (Value, Blobs) {
+    let mut blobs = Blobs::new();
+    let (w, h) = (16usize, 12usize);
+    let mut doc = super::new_doc::new_sprite_doc(super::new_doc::Way::Picture, w as f64, h as f64, &mut blobs).expect("a picture is always made");
+    let mut px = vec![0u8; w * h * 4];
+    for (name, left) in [("A", 2), ("a", 9)] {
+        let art = fl_text::pixel_font::CLASSIC.iter().find(|(n, _)| *n == name).and_then(|(_, a)| a.split_once('|'));
+        let Some((down, rows)) = art else { continue };
+        for (y, row) in rows.split('/').enumerate() {
+            for (x, _) in row.bytes().enumerate().filter(|(_, c)| *c == b'#') {
+                let at = ((y + 2 + down.parse::<usize>().unwrap_or(0)) * w + left + x) * 4;
+                px[at..at + 4].copy_from_slice(&[124, 77, 255, 255]);
+            }
+        }
+    }
+    let id = uid("p");
+    blobs.insert(format!("drawing:{id}"), px);
+    doc["layers"][0]["cels"][0]["drawingId"] = Value::String(id.clone());
+    doc["drawings"] = serde_json::json!({id.clone(): {"id": id, "kind": "pixel", "width": w, "height": h, "pixels": {"$blob": format!("drawing:{id}")}}});
+    (doc, blobs)
+}
+
+fn font_card() -> Template {
+    Template {
+        id: FONT.into(),
+        name: "Pixel font".into(),
+        blurb: "An artboard for every letter, number and sign. Draw them and export a font you can type with.".into(),
+        kind: Kind::Pixel,
+        tags: ["font", "letters", "typeface"].map(String::from).to_vec(),
+        thumbnail: 0.0,
+        blank: false,
+        size: "16 x 16 pixels".into(),
+        fps: 0.0,
+        aspect: 4.0 / 3.0,
+        doc: Value::Null,
+    }
+}
+
 fn read() -> Vec<Template> {
     let mut text = String::new();
     if flate2::read::GzDecoder::new(GOLDEN).read_to_string(&mut text).is_err() {
@@ -91,6 +140,7 @@ fn read() -> Vec<Template> {
             aspect: t["aspect"].as_f64().unwrap_or(1.0),
             doc: t["doc"].clone(),
         })
+        .chain([font_card()])
         .collect()
 }
 
@@ -114,7 +164,7 @@ mod tests {
     #[test]
     fn the_examples_are_there_and_make_drawings() {
         let all = all();
-        assert_eq!(all.len(), 21);
+        assert_eq!(all.len(), 22, "the 21 in the list, and the font");
         assert_eq!(all.iter().filter(|t| t.blank).count(), 3);
         let hero = all.iter().find(|t| t.id == "hero-sprites").unwrap();
         assert_eq!((hero.kind, hero.size.as_str()), (Kind::Pixel, "32 x 32 pixels"));

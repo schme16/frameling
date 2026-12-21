@@ -32,6 +32,10 @@ pub fn attach(sink: Sink) -> bool {
         let e = unsafe { event.as_ref() };
         if let Some(m) = read(e) {
             sink.push(&[pen.borrow_mut().frame(m)]);
+        } else if [NSEventType::MouseMoved, NSEventType::LeftMouseDragged, NSEventType::RightMouseDragged, NSEventType::OtherMouseDragged].contains(&e.r#type()) {
+            // A move with nothing of a tablet about it is a mouse's or a trackpad's.
+            let p = e.locationInWindow();
+            sink.mouse_moved((p.x as i32, p.y as i32));
         }
         event.as_ptr()
     });

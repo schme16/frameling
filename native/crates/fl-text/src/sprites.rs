@@ -19,7 +19,7 @@ static CACHE: OnceLock<Mutex<HashMap<String, Arc<Vec<Value>>>>> = OnceLock::new(
 /// One letter's outline with its left edge and baseline at 0,0.
 pub fn glyph_outline(shape: &Value, ch: &str) -> Arc<Vec<Value>> {
     let spec = prepared(shape).style.spec();
-    let key = format!("{}|{}", spec.css(), ch);
+    let key = format!("{}|{}", spec.cache_key(), ch);
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Some(p) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return p.clone();

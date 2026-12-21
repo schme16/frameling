@@ -218,7 +218,7 @@ fn body(ui: &mut Ui, sk: Skin, seen: &Seen, acts: &mut Vec<Act>) {
             note(ui, sk, &text);
             if seen.picked == 0 && seen.selected > 0 {
                 ui.add_space(4.0);
-                if chip(ui, sk, Id::unique("sy-make"), "Make the selection a symbol", false, true).clicked() {
+                if chip(ui, sk, Id::unique("sy-make-symbol"), "Make the selection a symbol", false, true).clicked() {
                     acts.push(Act::MakeSymbol);
                 }
             }
@@ -266,9 +266,9 @@ fn instance_section(ui: &mut Ui, sk: Skin, seen: &Seen, i: &InstSeen, acts: &mut
     controls::head(ui, sk, "Colour wash (tint)", Some(&format!("{}%", (amount * 100.0).round())));
     ui.horizontal(|ui| {
         let hex = i.tint.as_ref().map_or("#ff6f91".to_string(), |t| t.0.clone());
-        let mut rgb = fl_doc::colour::parse_hex(&hex).map(|c| [c[0], c[1], c[2]]).unwrap_or([255, 111, 145]);
-        if ui.color_edit_button_srgb(&mut rgb).changed() {
-            acts.push(Act::TintColour(format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2])));
+        let field = controls::ColourField { id: egui::Id::unique("sy-tint-colour"), label: "Colour wash", value: &hex, alpha: false, why: "", size: 26.0, ring: false, square: false, edge: 1.0, quick: true };
+        if let Some(v) = controls::colour_field(ui, sk, &field).changed {
+            acts.push(Act::TintColour(fl_doc::colour::solid_of(&v)));
         }
     });
     if let Some(v) = slider(ui, sk, "sy-tint", "Amount", (amount * 100.0).round(), &SliderSpec::new(0.0, 100.0), &format!("{}%", (amount * 100.0).round()), true).value {
@@ -301,7 +301,7 @@ pub(crate) fn tween_section(ui: &mut Ui, sk: Skin, t: &TweenSeen, has_selection:
     let Some(tw) = &t.tween else {
         if t.camera {
             controls::head(ui, sk, "Camera in-betweens", None);
-            if chip(ui, sk, Id::unique("sy-make"), "Make in-betweens", false, true).on_hover_text("Make in-betweens (Ctrl+Shift+T)").clicked() {
+            if chip(ui, sk, Id::unique("sy-make-camera"), "Make in-betweens", false, true).on_hover_text("Make in-betweens (Ctrl+Shift+T)").clicked() {
                 acts.push(Act::Make);
             }
         } else {
@@ -611,5 +611,51 @@ mod tests {
         apply(&mut s, &h, None, tw, Act::Curve(json!([0.44, 0, 0.58, 1]), None));
         apply(&mut s, &h, None, tw, Act::Curve(json!([0.46, 0, 0.58, 1]), None));
         assert_eq!(s.history_list().0.len(), before + 1);
+    }
+
+    /// What the panel says with `store` and the id clash warnings egui paints over a doubled widget id (none, when each is its own).
+    fn clashes_in(store: &Store) -> Vec<String> {
+        use crate::app::shell::{prefs::Prefs, Shell};
+        let ctx = egui::Context::default();
+        let shell = Shell::with_prefs(&ctx, Prefs::default(), false);
+        let (pal, look) = (shell.palette().clone(), shell.look());
+        let seen = read(store);
+        let mut found = Vec::new();
+        for _ in 0..3 {
+            let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(400.0, 900.0))), ..Default::default() };
+            let mut out = ctx.run_ui(raw, |ui| {
+                let mut acts = Vec::new();
+                body(ui, Skin::new(&pal, look), &seen, &mut acts);
+            });
+            found = crate::app::dock::idcheck::clashes(&out.shapes);
+            out.textures_delta.clear();
+        }
+        found
+    }
+
+    #[test]
+    fn no_state_of_the_panel_uses_a_widget_id_twice() {
+        // A symbol picked, with and without in-betweens.
+        assert_eq!(clashes_in(&store()), Vec::<String>::new());
+        assert_eq!(clashes_in(&tweened_with_symbol_picked()), Vec::<String>::new());
+        // Something that is not a symbol picked, on a span that could have in-betweens: the panel offers to make the pick a symbol
+        // and to make in-betweens, side by side (this was the red boxed text).
+        let mut plain = store();
+        plain.set_ui(fl_doc::store::UiPatch { selection: Some(vec!["not-a-symbol".into()]), ..Default::default() });
+        assert!(read(&plain).inst.is_none() && read(&plain).tween.is_some());
+        assert_eq!(clashes_in(&plain), Vec::<String>::new());
+        // Nothing picked at all.
+        plain.set_ui(fl_doc::store::UiPatch { selection: Some(vec![]), ..Default::default() });
+        assert_eq!(clashes_in(&plain), Vec::<String>::new());
+        // In-betweens on the span, a non-symbol picked.
+        let mut tw = tweened();
+        tw.set_ui(fl_doc::store::UiPatch { selection: Some(vec!["not-a-symbol".into()]), ..Default::default() });
+        assert_eq!(clashes_in(&tw), Vec::<String>::new());
+    }
+
+    fn tweened_with_symbol_picked() -> Store {
+        let mut s = tweened();
+        s.set_ui(fl_doc::store::UiPatch { selection: Some(vec!["i1".into()]), ..Default::default() });
+        s
     }
 }

@@ -312,9 +312,17 @@ impl Panel for PreviewPanel {
         } else {
             (play_id.clone(), shown.clamp(0.0, (doc_len - 1.0).max(0.0)), None)
         };
+        // In a wide, short dock the picture sits at the left and its controls at the right; in a side dock they stack.
+        let wide_w = ui.available_width();
+        let stage_want = ((ui.max_rect().height() - 16.0).clamp(60.0, 360.0) * (art_w / art_h.max(1.0)) as f32 + 16.0).max(wide_w * 0.3);
+        let mut two = crate::app::dock::flow::Two::new(ui, stage_want, 240.0, 280.0, 640.0);
+        let wide = two.is_split();
+        let full_h = ui.max_rect().height();
+        {
+            let ui = two.left(ui);
         // The stage: the picture, centred, at the size asked for. A click plays or pauses.
         let box_w = ui.available_width() as f64 - 16.0;
-        let box_h = 200.0;
+        let box_h = if wide { (full_h as f64 - 16.0).clamp(60.0, 360.0) } else { 200.0 };
         let scale = preview_scale(settings.zoom, art_w, art_h, box_w, box_h);
         let ppp = ui.ctx().pixels_per_point();
         let stage_h = (art_h * scale / ppp as f64).max(box_h.min(art_h * scale)).max(60.0) as f32 + 16.0;
@@ -375,8 +383,15 @@ impl Panel for PreviewPanel {
                 ui.add_space(6.0);
             }
         }
+        }
+        {
+            let ui = two.right(ui);
+        // A wide room puts play and size in one column and the rest in the next, so a short dock shows all of it.
+        let mut inner = crate::app::dock::flow::Two::new(ui, 300.0, 240.0, 240.0, 340.0);
+        {
+            let ui = inner.left(ui);
         // The bar: play, how big, loop.
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if controls::button(ui, sk, "preview-play", if settings.playing { "Pause" } else { "Play" }, false, true).clicked() {
                 self.shared.borrow_mut().set(|s| s.playing = !s.playing);
             }
@@ -394,6 +409,9 @@ impl Panel for PreviewPanel {
             self.shared.borrow_mut().set(|s| s.zoom = Zoom::ALL[i]);
         }
         ui.add_space(6.0);
+        }
+        {
+            let ui = inner.right(ui);
         if kind != PreviewKind::Boards {
             if let Some(i) = controls::choice(ui, sk, "preview-range", "What it plays", &["All frames", "This clip"], usize::from(settings.range == Range::Clip), true) {
                 if i == 1 && !has_clips {
@@ -416,6 +434,10 @@ impl Panel for PreviewPanel {
         };
         let unit_word = if unit != 1.0 { "art pixels" } else { "pixels" };
         controls::tip(ui, sk, &format!("{board_name}{name}frame {} of {}, {} fps, {} x {} {unit_word}", shown as i64 + 1, doc_len as i64, fps, art_w.round() as i64, art_h.round() as i64));
+        }
+        inner.finish(ui);
+        }
+        two.finish(ui);
     }
 }
 

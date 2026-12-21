@@ -75,14 +75,27 @@ pub fn backdrop_press(ctx: &Context, pal: &Palette, id: &str) -> Option<egui::Po
 fn backdrop_press_fill(ctx: &Context, fill: Color32, id: &str) -> Option<egui::Pos2> {
     let screen = ctx.content_rect();
     let mut hit = None;
-    Area::new(Id::unique(("files-backdrop", id))).order(Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
+    let wash = Id::unique(("files-backdrop", id));
+    Area::new(wash).order(Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
         let r = ui.allocate_rect(screen, Sense::click());
         ui.painter().rect_filled(screen, 0.0, fill);
         if r.clicked() {
             hit = r.interact_pointer_pos().or(Some(pos2(-1.0e6, -1.0e6)));
         }
     });
+    // egui lifts whatever area is pressed to the top, which would put the wash over its own window. A sublayer always sits straight
+    // above its parent, so the window stays on its wash however either is raised.
+    ctx.set_sublayer(egui::LayerId::new(Order::Foreground, wash), egui::LayerId::new(Order::Foreground, window_over(id)));
     hit
+}
+
+/// The area of the window that the wash called `id` sits behind.
+pub fn window_over(id: &str) -> Id {
+    match id {
+        "prefs" => Id::unique("prefs-window"),
+        "help" => Id::unique("help-window"),
+        _ => Id::unique(("files-window", id)),
+    }
 }
 
 /// Where the window called `id` sat last frame, for telling a press beside it from one well away from it.
@@ -205,8 +218,8 @@ pub fn input(ui: &mut Ui, cx: &Cx, id: Id, text: &mut String, width: f32, hint: 
     let (r, _) = ui.allocate_exact_size(vec2(width, h), Sense::hover());
     let pal = cx.pal;
     ui.painter().rect_filled(r, cr(m.radius_small), pal.bg);
-    let te = egui::TextEdit::singleline(text).id(id).frame(egui::Frame::NONE).margin(egui::Margin::ZERO).font(font(cx.look, 400, m.fs)).text_color(pal.text).hint_text(egui::RichText::new(hint).color(pal.faint)).desired_width(width - 20.0).align(egui::Align2::LEFT_CENTER);
-    let resp = ui.put(Rect::from_min_max(pos2(r.left() + 10.0, r.top() + 1.0), pos2(r.right() - 10.0, r.bottom() - 1.0)).translate(vec2(0.0, -crate::app::shell::widgets::text_lift(m.fs))), te);
+    let te = egui::TextEdit::singleline(text).id(id).font(font(cx.look, 400, m.fs)).text_color(pal.text).hint_text(egui::RichText::new(hint).color(pal.faint));
+    let resp = crate::app::controls::edit_in(ui, r, Rect::from_min_max(pos2(r.left() + 10.0, r.top() + 1.0), pos2(r.right() - 10.0, r.bottom() - 1.0)).translate(vec2(0.0, -crate::app::shell::widgets::text_lift(m.fs))), te);
     ui.painter().rect_stroke(r, cr(m.radius_small), Stroke::new(1.0, pal.line), StrokeKind::Inside);
     if resp.has_focus() {
         ui.painter().rect_stroke(r, cr(m.radius_small), Stroke::new(2.0, pal.focus), StrokeKind::Outside);
@@ -298,4 +311,35 @@ pub fn io_btn(ui: &mut Ui, cx: &mut Cx, id: Id, label: &str, primary: bool, ring
     let size = io_btn_size(ui, cx, label);
     let (r, _) = ui.allocate_exact_size(size, Sense::hover());
     io_button(ui, cx, id, r, label, primary, ring)
+}
+
+#[cfg(test)]
+mod wash_tests {
+    use super::*;
+    use egui::{Event, PointerButton, RawInput};
+
+    /// A press on the dim wash used to lift it over its own window (egui raises whatever is pressed). The window must stay on top.
+    #[test]
+    fn a_press_on_the_wash_leaves_its_window_on_top() {
+        let ctx = Context::default();
+        let window = Rect::from_min_size(pos2(300.0, 200.0), vec2(200.0, 150.0));
+        let frame = |events: Vec<Event>| {
+            let raw = RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(800.0, 600.0))), events, ..Default::default() };
+            let mut out = ctx.run_pass(raw, |ctx| {
+                let _ = backdrop_press_fill(ctx, Color32::BLACK, "t");
+                Area::new(window_over("t")).order(Order::Foreground).fixed_pos(window.min).show(ctx, |ui| {
+                    ui.allocate_exact_size(window.size(), Sense::click());
+                });
+            });
+            out.textures_delta.clear();
+        };
+        frame(vec![]);
+        frame(vec![]);
+        let at = pos2(40.0, 40.0);
+        let press = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        frame(vec![Event::PointerMoved(at), press(true)]);
+        frame(vec![press(false)]);
+        frame(vec![]);
+        assert_eq!(ctx.layer_id_at(window.center()), Some(egui::LayerId::new(Order::Foreground, window_over("t"))));
+    }
 }

@@ -44,7 +44,7 @@ pub struct PixelOpts {
     /// Outlines of pixel shapes as thick as the brush (preferences `pixelThickOutlines` and `pixelOutlineWidth`).
     pub thick_outlines: bool,
     pub outline_width: f64,
-    /// The Pixel workspace's Paint and Back wells are in use (the Pixel workspace switches this on).
+    /// The Pixel workspace's colour boxes are in use (the Pixel workspace switches this on).
     pub paint_wells: bool,
     /// Stage length per unit of tool size: the camera's, times the pen modifier's (`viewSizeFactor`).
     pub view_factor: f64,

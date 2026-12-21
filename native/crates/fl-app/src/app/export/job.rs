@@ -6,7 +6,7 @@ use crate::app::shell::prefs::config_dir;
 use fl_doc::jv::list;
 use fl_export::plan::{art_scale, default_settings, extension_of, in_out_range, scale_allowed, Plan};
 use fl_export::run::{Made, Output};
-use fl_export::settings::{format_info, has_format, ExportSettings, RangeKind};
+use fl_export::settings::{format_info, has_format, ExportSettings, Items, RangeKind};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -33,6 +33,8 @@ pub struct Written {
 pub struct Saved {
     pub last: Option<ExportSettings>,
     pub last_dir: Option<String>,
+    /// The drawing the last export was of: what went out (which layers, which artboards) and the name typed only come back for that one.
+    pub last_doc: Option<String>,
     /// The file they are kept in (`export.json` in the settings folder).
     #[serde(skip)]
     file: Option<PathBuf>,
@@ -81,6 +83,21 @@ pub fn repaired(last: &ExportSettings, doc: &Value) -> ExportSettings {
     if !scale_allowed(doc, s.scale) && Some(s.scale) != art_scale(doc) {
         s.scale = base.scale;
     }
+    // Layers and artboards that are gone are let go of; when none are left, or there is only one artboard now, it starts afresh.
+    let there: Vec<&Value> = match s.items {
+        Items::Frames => Vec::new(),
+        Items::Layers => list(doc, "layers").iter().collect(),
+        Items::Artboards => list(doc, "artboards").iter().collect(),
+    };
+    if s.items == Items::Artboards && there.len() < 2 {
+        s.items = Items::Frames;
+    }
+    if s.items == Items::Frames {
+        (s.items_as, s.item_ids) = (None, None);
+    } else if let Some(ids) = s.picked_ids() {
+        let kept: Vec<String> = ids.into_iter().filter(|id| there.iter().any(|x| fl_doc::jv::s(x, "id") == Some(id))).map(str::to_string).collect();
+        s.pick_ids((!kept.is_empty()).then_some(kept));
+    }
     // Whether the loop was picked by hand is not remembered: a clip sets it again next time.
     s.loop_touched = false;
     s
@@ -88,7 +105,12 @@ pub fn repaired(last: &ExportSettings, doc: &Value) -> ExportSettings {
 
 /// What the person starts the dialog from: how this was last exported on this computer, else the drawing's own defaults.
 pub fn starting_settings(saved: &Saved, doc: &Value) -> ExportSettings {
-    saved.last.as_ref().map(|l| repaired(l, doc)).unwrap_or_else(|| default_settings(doc))
+    let Some(last) = &saved.last else { return default_settings(doc) };
+    let mut last = last.clone();
+    if saved.last_doc.is_none() || saved.last_doc.as_deref() != fl_doc::jv::s(doc, "id") {
+        last.plain_items();
+    }
+    repaired(&last, doc)
 }
 
 fn automation_dir() -> Option<PathBuf> {
@@ -106,29 +128,28 @@ pub fn pick_target(settings: &ExportSettings, plan: &Plan, start_dir: &Path) -> 
         return Some(if folder { Target::Folder(dir) } else { Target::File(dir.join(format!("{}.{}", plan.name, extension_of(settings)))) });
     }
     if folder {
-        let picked = rfd::FileDialog::new().set_title("Choose a folder for your sprite sheet").set_directory(start_dir).pick_folder()?;
+        let picked = crate::app::files::picker::Picker::new().set_title("Choose a folder for your sprite sheet").set_directory(start_dir).pick_folder()?;
         return Some(Target::Folder(picked));
     }
     let ext = extension_of(settings);
     let kind = if matches!(format, "pngseq" | "icons" | "favicon") || ext == "zip" { "Zip file" } else if format == "jpeg" { "JPEG picture" } else if format == "ai" { "Adobe Illustrator" } else { info.title };
-    let picked = rfd::FileDialog::new().set_title(format!("Export {}", info.title)).set_directory(start_dir).set_file_name(format!("{}.{ext}", plan.name)).add_filter(kind, &[ext]).save_file()?;
+    let picked = crate::app::files::picker::Picker::new().set_title(format!("Export {}", info.title)).set_directory(start_dir).set_file_name(format!("{}.{ext}", plan.name)).add_filter(kind, &[ext]).save_file()?;
     // A name typed without its ending gets it.
     let has_ext = picked.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext));
     Some(Target::File(if has_ext { picked } else { PathBuf::from(format!("{}.{ext}", picked.display())) }))
 }
 
-/// Asks where several artboards go, one file each: a folder, or one zip (what `artboards.exportAs` says). With `FRAMELING_AUTOMATION_DIR`
-/// set the question is skipped.
-pub fn pick_each_target(zip: bool, set_name: &str, start_dir: &Path) -> Option<Target> {
-    let name = format!("{set_name}-artboards");
+/// Asks where several artboards or layers (`what`) go, one file each: a folder, or one zip called `name` (what `artboards.exportAs` says).
+/// With `FRAMELING_AUTOMATION_DIR` set the question is skipped.
+pub fn pick_each_target(zip: bool, name: &str, what: &str, start_dir: &Path) -> Option<Target> {
     if let Some(dir) = automation_dir() {
         let _ = std::fs::create_dir_all(&dir);
         return Some(if zip { Target::File(dir.join(format!("{name}.zip"))) } else { Target::Folder(dir) });
     }
     if !zip {
-        return rfd::FileDialog::new().set_title("Choose a folder for your artboards").set_directory(start_dir).pick_folder().map(Target::Folder);
+        return crate::app::files::picker::Picker::new().set_title(format!("Choose a folder for your {what}")).set_directory(start_dir).pick_folder().map(Target::Folder);
     }
-    let picked = rfd::FileDialog::new().set_title("Export artboards").set_directory(start_dir).set_file_name(format!("{name}.zip")).add_filter("Zip file", &["zip"]).save_file()?;
+    let picked = crate::app::files::picker::Picker::new().set_title(format!("Export {what}")).set_directory(start_dir).set_file_name(format!("{name}.zip")).add_filter("Zip file", &["zip"]).save_file()?;
     let has_ext = picked.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"));
     Some(Target::File(if has_ext { picked } else { PathBuf::from(format!("{}.zip", picked.display())) }))
 }
@@ -208,6 +229,24 @@ mod tests {
         // A format this version has never heard of starts the drawing's own way.
         let video = ExportSettings { format: "not-a-format".into(), ..Default::default() };
         assert_eq!(repaired(&video, &doc()).format, default_settings(&doc()).format);
+    }
+
+    #[test]
+    fn the_name_and_the_layers_come_back_only_for_the_same_drawing() {
+        let mut d = doc();
+        d["id"] = json!("d1");
+        d["layers"] = json!([{"id": "a", "kind": "vector"}, {"id": "b", "kind": "vector"}]);
+        let last = ExportSettings { items: Items::Layers, item_ids: Some("gone,b".into()), name: Some("Knight".into()), scale: 2.0, ..Default::default() };
+        let mut saved = Saved { last: Some(last), last_doc: Some("d1".into()), ..Default::default() };
+        let s = starting_settings(&saved, &d);
+        assert_eq!((s.items, s.item_ids.as_deref(), s.name.as_deref()), (Items::Layers, Some("b"), Some("Knight")));
+        saved.last_doc = Some("another".into());
+        let s = starting_settings(&saved, &d);
+        assert_eq!((s.items, s.item_ids, s.name, s.scale), (Items::Frames, None, None, 2.0), "the size is kept, the name is not");
+        // A way that sends out artboards, in a drawing that has one now.
+        let way = ExportSettings { items: Items::Artboards, items_as: Some("joined".into()), name: Some("Reel".into()), ..Default::default() };
+        let s = repaired(&way, &d);
+        assert_eq!((s.items, s.items_as, s.name.as_deref()), (Items::Frames, None, Some("Reel")));
     }
 
     #[test]

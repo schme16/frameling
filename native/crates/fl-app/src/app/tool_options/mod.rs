@@ -8,7 +8,13 @@
 //! options, mirror drawing, Hold to tidy and the clean pencil line. They are shown greyed with a note, so nothing seems to be missing.
 
 mod bar;
+mod bar_fit;
+mod bar_hide;
+mod bar_more;
+mod bar_plan;
 mod pixel;
+mod pen_response;
+mod pen_ui;
 pub mod line_cmds;
 pub mod misc_cmds;
 mod select_ui;
@@ -20,6 +26,7 @@ mod media;
 mod retouch;
 mod preview;
 mod shapes;
+pub mod size_link;
 pub mod state;
 mod text_ui;
 pub use bar::BAR_H;
@@ -44,6 +51,9 @@ const GAP: f32 = controls::FIELD_GAP;
 
 pub struct ToolOptionsPanel {
     state: Rc<RefCell<ToolState>>,
+    /// How many page pixels wide an art pixel of the layer in hand is: pixel tool sizes count page pixels, so their caps (so many art
+    /// pixels) are this many times bigger.
+    ps: f64,
     choices: Choices,
     height: f32,
     /// What the rig tools' options act on (set once the rig is plugged in).
@@ -56,6 +66,10 @@ pub struct ToolOptionsPanel {
     view: Option<Rc<std::cell::Cell<crate::app::canvas::overlays::ViewOpts>>>,
     /// Set for the Text panel's copy, which has the tool options' text fields under its own words box and so leaves out the intro.
     in_text_panel: bool,
+    /// True while the bar's More dropdown draws the tool's list (no tool name on top; the options the bar shows are left out).
+    in_more: bool,
+    /// How wide each of the bar's options really draws, so the bar fits as many as there is room for (`bar_fit.rs`).
+    measured: bar_fit::Measured,
     /// The brush library: the picker and the tip under the brush preview.
     library: Option<Rc<crate::app::brushes::Library>>,
     /// The Marks tool's pen (`marks_ui.rs`).
@@ -64,11 +78,13 @@ pub struct ToolOptionsPanel {
     boards: Option<crate::app::boards::panel::ArtboardsPanel>,
     /// The brush and pencil previews, kept until the brush or the colour changes.
     previews: crate::app::brushes::samples::Cache,
+    /// What is picked and where a typed number goes, for the X, Y, width and height boxes of the Select and Transform tools.
+    numbers: Option<(Rc<crate::app::edit::state::EditState>, crate::app::edit::commands::Queue)>,
 }
 
 impl ToolOptionsPanel {
     pub fn new(state: Rc<RefCell<ToolState>>, choices: Choices) -> ToolOptionsPanel {
-        ToolOptionsPanel { state, choices, height: 420.0, rig: None, tiles: None, pixel_ui: Default::default(), view: None, in_text_panel: false, library: None, marks: None, boards: None, previews: Default::default() }
+        ToolOptionsPanel { state, ps: 1.0, choices, height: 420.0, rig: None, tiles: None, pixel_ui: Default::default(), view: None, in_text_panel: false, in_more: false, measured: Default::default(), library: None, marks: None, boards: None, previews: Default::default(), numbers: None }
     }
 
     /// The text fields of the options for the Text panel in the dock (`app/draw/text_panel.rs`).
@@ -84,6 +100,12 @@ impl ToolOptionsPanel {
     /// Gives the panel what the View menu has on.
     pub fn with_view(mut self, view: Rc<std::cell::Cell<crate::app::canvas::overlays::ViewOpts>>) -> ToolOptionsPanel {
         self.view = Some(view);
+        self
+    }
+
+    /// Gives the bar the box round what is picked.
+    pub fn with_numbers(mut self, state: Rc<crate::app::edit::state::EditState>, cmds: crate::app::edit::commands::Queue) -> ToolOptionsPanel {
+        self.numbers = Some((state, cmds));
         self
     }
 
@@ -207,7 +229,23 @@ pub fn toggle_grain_follow(store: &Rc<RefCell<Store>>, tools: &Rc<RefCell<state:
 }
 
 impl ToolOptionsPanel {
+    /// In a wide, short dock (along the bottom) a tool's options run down one column and carry on in the next when they reach the bottom,
+    /// rather than running off it. The brush lays itself out across the room its own way.
     fn body(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin) {
+        let (tool, pixel) = {
+            let st = cx.store.borrow();
+            let u = st.ui();
+            let doc = st.doc();
+            let layer = find_layer(doc, u.active_layer_id.as_deref()).or_else(|| doc.get("layers").and_then(|l| l.as_array()).and_then(|l| l.last()));
+            (u.tool.clone(), layer.and_then(|l| l.get("kind")).and_then(|k| k.as_str()) == Some("pixel"))
+        };
+        if self.in_more || (tool == "brush" && !pixel) {
+            return self.body_in(ui, cx, s);
+        }
+        crate::app::dock::flow::wrapped(ui, ("tool-options", tool.as_str()), |ui| self.body_in(ui, cx, s));
+    }
+
+    fn body_in(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin) {
         let (tool, w, h, pixel, color, brush, pixel_size) = {
             let st = cx.store.borrow();
             let u = st.ui();
@@ -218,18 +256,21 @@ impl ToolOptionsPanel {
             (u.tool.clone(), doc.get("width").and_then(|v| v.as_f64()).unwrap_or(0.0), doc.get("height").and_then(|v| v.as_f64()).unwrap_or(0.0), pixel, u.color.clone(), u.brush.clone(), ps)
         };
         let label = cx.shell.registry.get_tool(&tool).map(|t| t.label.clone()).unwrap_or_else(|| tool.clone());
-        {
+        // The bar's More dropdown is under the tool's name already.
+        let in_more = self.in_more;
+        if !in_more {
             let p = ui.painter();
             let g = layout(p, &label, font(s.look, 800, 14.0), s.pal.text);
             let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), g.size().y + 2.0), Sense::hover());
             ui.painter().galley(r.min, g, Color32::PLACEHOLDER);
+            ui.add_space(8.0);
         }
-        ui.add_space(8.0);
         let mut edit: Option<BrushEdit> = None;
         // The pixel tools show their options on any layer, as today's do; the tool itself says "pick a pixel layer" when it is used.
         if pixel || matches!(tool.as_str(), "spray" | "shade" | "dither" | "jumble") {
-            let stroke_on = cx.store.borrow().ui().stroke_on;
+            let stroke_on = fl_doc::colour::colour_b(cx.store.borrow().ui()).is_some();
             let grid = ((w / pixel_size).ceil(), (h / pixel_size).ceil());
+            self.ps = pixel_size.max(1.0);
             if self.pixel_options(ui, cx, s, &tool, grid, stroke_on) {
                 return;
             }
@@ -285,7 +326,14 @@ impl ToolOptionsPanel {
     fn brush(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, w: f64, h: f64, brush: &fl_format::types::BrushSettings, color: &str, edit: &mut Option<BrushEdit>) {
         let range = t::brush_range(w, h, 1.0);
         let sheet = self.library.as_ref().map_or(fl_dab::paper::PaperKind::Fine, |l| l.sheet_paper());
-        if let Some(lib) = self.library.clone() {
+        // The brush and its picture at the left and what to do with it at the right when the room is wide (a bottom dock); one under the
+        // other when it is not.
+        let mut two = crate::app::dock::flow::Two::new(ui, 420.0, 280.0, 300.0, 460.0);
+        {
+        let ui = two.left(ui);
+        if controls::is_hidden(&"brush-picker") {
+            // The bar already holds the picker.
+        } else if let Some(lib) = self.library.clone() {
             // The preview is the picker: click the stroke to choose a brush. A brush brings its own tip, so there is no second choice.
             let previews = &mut self.previews;
             let mut paint = |ui: &Ui, r: egui::Rect| preview::paint(ui, s, r, brush, color, previews, sheet);
@@ -294,7 +342,13 @@ impl ToolOptionsPanel {
         } else {
             preview::show(ui, s, brush, color, &mut self.previews, sheet);
         }
-        ui.add_space(GAP);
+        }
+        let split = two.is_split();
+        {
+        let ui = two.right(ui);
+        if !split {
+            ui.add_space(GAP);
+        }
         let spec = SliderSpec::new(range.min, range.max).curved(range.typed_max);
         let out = slider(ui, s, "tool-brush-size", "Size", brush.size, &spec, &format!("{}px", fmt(brush.size)), true);
         if let Some(v) = out.value {
@@ -333,6 +387,8 @@ impl ToolOptionsPanel {
                 controls::tip(ui, s, "Pick some shapes first, then make a brush from them.");
             }
         }
+        }
+        two.finish(ui);
         ui.add_space(GAP);
         let id = "tool-more-brush";
         let mut e2: Option<BrushEdit> = None;
@@ -459,9 +515,9 @@ impl ToolOptionsPanel {
     }
 
     fn pencil(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, w: f64, h: f64, color: &str) {
-        let (size, clean) = {
+        let (size, clean, tip) = {
             let st = self.state.borrow();
-            (st.settings.pencil_size, st.settings.pencil_clean)
+            (st.settings.pencil_size, st.settings.pencil_clean, st.settings.pencil_tip)
         };
         let range = t::brush_range(w, h, 1.0);
         let pick = controls::choice(ui, s, "tool-pencil-line", "Line", &["Hand-drawn", "Clean line"], usize::from(clean), true);
@@ -471,15 +527,23 @@ impl ToolOptionsPanel {
         ui.add_space(GAP);
         if !clean {
             let sheet = self.library.as_ref().map_or(fl_dab::paper::PaperKind::Fine, |l| l.sheet_paper());
-            preview::show(ui, s, &crate::app::draw::pencil_brush(size), color, &mut self.previews, sheet);
+            preview::show(ui, s, &crate::app::draw::pencil_brush_tipped(size, tip), color, &mut self.previews, sheet);
             ui.add_space(GAP);
         }
         let spec = SliderSpec::new(range.min, range.max).curved(range.typed_max).step(0.5);
-        let o = slider(ui, s, "tool-pencil-size", "Thickness", size, &spec, &format!("{}px", fmt(size)), true);
+        let o = slider(ui, s, "tool-pencil-size", "Size", size, &spec, &format!("{}px", fmt(size)), true);
         if let Some(v) = o.value {
             let v = t::typed_size(v, false);
             self.state.borrow_mut().set_settings(|t| t.pencil_size = v);
         }
+        ui.add_space(GAP);
+        let labels: Vec<&str> = t::PencilTip::ALL.iter().map(|k| k.label()).collect();
+        let at = t::PencilTip::ALL.iter().position(|k| *k == tip).unwrap_or(0);
+        if let Some(i) = controls::choice(ui, s, "tool-pencil-tip", "Tip", &labels, at, true) {
+            self.state.borrow_mut().set_settings(|x| x.pencil_tip = t::PencilTip::ALL[i]);
+        }
+        ui.add_space(4.0);
+        controls::tip(ui, s, "The shape of the pencil's point. Round is the usual line, Square leaves square ends and corners, and Chisel is a flat edge held at an angle: thick one way, thin the other. Chisel always draws by hand, so it ignores Clean line.");
         ui.add_space(GAP);
         controls::tip(ui, s, "The pencil keeps an even, thin line. For lines that swell with pressure, use the brush.");
         ui.add_space(GAP);

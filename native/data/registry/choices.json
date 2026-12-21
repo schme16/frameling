@@ -145,7 +145,7 @@
    {
     "value": "colours",
     "label": "Colours",
-    "detail": "Your fill and stroke colours stay at the top, so they are always in the same place. What is about your pick comes next."
+    "detail": "Your colours A and B stay at the top, so they are always in the same place. What is about your pick comes next."
    },
    {
     "value": "selection",
@@ -470,12 +470,12 @@
   "category": "Draw",
   "default": "follow",
   "silent": true,
-  "help": "Hard edges: every pixel is fully painted or empty, the pixel art look. Soft edges: the edge pixels are partly see-through, so the shape looks smooth. Follow the drawing picks hard for chunky pixels and pixel art, soft for fine pixels on vector art.",
+  "help": "Hard edges: every pixel is fully painted or empty, the pixel art look. Soft edges: the edge pixels are partly see-through, so the shape looks smooth. Follow the drawing picks hard when it has pixel layers already, soft when it is all shapes.",
   "options": [
    {
     "value": "follow",
     "label": "Follow the drawing",
-    "detail": "Hard for chunky pixels and pixel art, soft for fine pixels on a vector drawing."
+    "detail": "Hard when the drawing has pixel layers already, soft when it is all shapes."
    },
    {
     "value": "hard",
@@ -661,8 +661,7 @@
   ],
   "default": "until-next",
   "category": "Timeline",
-  "help": "drawings-carry-on",
-  "silent": true
+  "help": "drawings-carry-on"
  },
  {
   "id": "timeline.tidyEnd",
@@ -711,8 +710,8 @@
  },
  {
   "id": "toggle.makeLayer",
-  "title": "Drawing pixels or vectors with no layer of that kind",
-  "question": "You pressed Pixels or Vectors, or picked a tool that draws one of them, and there is no layer of that kind yet. Make one for you?",
+  "title": "Going to a kind of layer you don't have yet",
+  "question": "There is no layer of that kind yet. Make one for you?",
   "category": "Layers",
   "help": "drawing-mode",
   "default": "make",
@@ -722,7 +721,7 @@
     "value": "make",
     "label": "Make one",
     "did": "Made the layer you asked for.",
-    "detail": "When you draw, a new layer of that kind goes right next to the one you are on and shows as one row with it. Undo takes the layer and the stroke back together."
+    "detail": "A new layer of that kind, picked and ready to draw on. A tool that only draws the other kind, like Shade on a vector layer, gets one too, right next to yours."
    },
    {
     "value": "tell",
@@ -743,8 +742,8 @@
    {
     "value": "hide",
     "label": "Hide them",
-    "did": "Tools that do not work on this layer are hidden. The line at the top of the rail says what is off.",
-    "detail": "A shorter rail. The line at the top says which layer you are on and how many tools are off."
+    "did": "Tools that do not work on this layer are hidden. Each group says how many are off.",
+    "detail": "A shorter rail. Each group says beside its name how many are off."
    },
    {
     "value": "grey",
@@ -1584,7 +1583,7 @@
    {
     "value": "aseprite",
     "label": "Use Aseprite keys",
-    "detail": "B is the pencil, X swaps Paint and Back, [ and ] step the palette, 1 to 6 zoom."
+    "detail": "B is the pencil, X swaps A and B, [ and ] step the palette, 1 to 6 zoom."
    },
    {
     "value": "frameling",
@@ -1633,6 +1632,98 @@
     "value": "subtract",
     "label": "Take away from the selection",
     "detail": "Draws a box or lasso that is cut out of the selection."
+   }
+  ]
+ },
+ {
+  "id": "select.handles",
+  "title": "Transform handles on the Select tool",
+  "question": "Should the Select tool show the Transform handles round what you picked?",
+  "category": "Drawing",
+  "silent": true,
+  "default": "on",
+  "help": "select-handles",
+  "options": [
+   {
+    "value": "on",
+    "label": "Yes, show them",
+    "detail": "Drag a corner to stretch, the middle of a side to squash (hold Ctrl to slant), the round knob to turn. Enter keeps the change, Escape puts it back.",
+    "did": "The Select tool now has the Transform handles."
+   },
+   {
+    "value": "off",
+    "label": "No, keep Select simple",
+    "detail": "Select moves, resizes and turns what you picked with its own corner and round handles, one step at a time.",
+    "did": "The Select tool is back to its own handles."
+   }
+  ]
+ },
+ {
+  "id": "select.autoLayer",
+  "title": "Picking from any layer",
+  "question": "When you click with the Select tool, should it pick whatever you can see under the pointer, on any layer?",
+  "category": "Drawing",
+  "silent": true,
+  "default": "on",
+  "help": "select-auto-layer",
+  "options": [
+   {
+    "value": "on",
+    "label": "Yes, pick what I can see",
+    "detail": "The click picks the topmost thing under the pointer, and the layer list moves to its layer. Hidden layers are skipped.",
+    "did": "Select now picks whatever you can see, on any layer."
+   },
+   {
+    "value": "off",
+    "label": "No, only the layer I am on",
+    "detail": "A click only picks things on the layer you have chosen in the timeline.",
+    "did": "Select now picks only from the layer you are on."
+   }
+  ]
+ },
+ {
+  "id": "select.lockedLayers",
+  "title": "Clicking on a locked layer",
+  "question": "That click landed on something that is on a locked layer. Should clicks carry on through locked layers to what is underneath, or stop there?",
+  "category": "Drawing",
+  "default": "through",
+  "dismiss": "through",
+  "help": "select-auto-layer",
+  "options": [
+   {
+    "value": "through",
+    "label": "Carry on to what is underneath",
+    "detail": "Locked layers are skipped, as if they were not there, so you can pick what is beneath them.",
+    "did": "Clicks now go through locked layers."
+   },
+   {
+    "value": "stop",
+    "label": "Stop there and tell me",
+    "detail": "A click on a locked layer picks nothing and says which layer is locked, so you know to unlock it.",
+    "did": "Clicks now stop at locked layers and say so."
+   }
+  ]
+ },
+ {
+  "id": "select.pixelPick",
+  "title": "Clicking pixels with Select",
+  "question": "A click with Select picked the pixels you can see there. Should it pick everything on that layer, or just the piece you clicked?",
+  "category": "Drawing",
+  "default": "layer",
+  "dismiss": "layer",
+  "help": "select-auto-layer",
+  "options": [
+   {
+    "value": "layer",
+    "label": "Everything on that layer",
+    "detail": "A click picks every pixel on the layer it lands on, so a layer with one thing on it comes up whole, ready to drag.",
+    "did": "A click with Select now picks everything on the layer."
+   },
+   {
+    "value": "piece",
+    "label": "Just the piece I clicked",
+    "detail": "A click picks the pixels touching the one you clicked, corners included, and leaves the rest of the layer alone.",
+    "did": "A click with Select now picks just the piece you clicked."
    }
   ]
  },
@@ -1962,6 +2053,47 @@
     "once": true
    }
   ]
+ },
+ {
+  "id": "animation.offFrames",
+  "title": "Turning animation off",
+  "question": "This drawing has frames on its timeline. When you turn animation off, what should happen to them?",
+  "options": [
+   {
+    "value": "hide",
+    "label": "Tuck them away",
+    "detail": "The timeline goes, but every frame stays in the file. Add animation brings them all back."
+   },
+   {
+    "value": "remove",
+    "label": "Keep only the frame I'm on",
+    "detail": "Every layer keeps the drawing it shows now (frame 1 on your other artboards). The other frames, clips and markers are taken out of the file. Undo brings them back."
+   }
+  ],
+  "default": "hide",
+  "mustAsk": true,
+  "category": "Drawing",
+  "help": "animation-add"
+ },
+ {
+  "id": "pixel.rightClickNoBack",
+  "title": "Right-click when colour B is none",
+  "question": "Right-click paints with colour B, but B is set to none. What should right-click do then?",
+  "options": [
+   {
+    "value": "erase",
+    "label": "Erase",
+    "detail": "Right-click rubs out, as in Aseprite. Pick a colour B any time to paint with it again."
+   },
+   {
+    "value": "hint",
+    "label": "Remind me to pick a colour B",
+    "detail": "Nothing is drawn, and a hint says colour B is none."
+   }
+  ],
+  "default": "erase",
+  "category": "Drawing",
+  "help": "pixel-wells"
  },
  {
   "id": "versions.restore",
@@ -2396,6 +2528,37 @@
     "label": "No, paint exactly the tile I chose",
     "detail": "Every click places the tile you picked, whatever is next to it.",
     "did": "Painting exactly the tile you pick."
+   }
+  ]
+ },
+ {
+  "id": "tiles.overwrite",
+  "title": "Tiles in the way",
+  "question": "When moved, pasted or sent tiles would cover tiles that are already there, what should happen?",
+  "category": "Drawing",
+  "default": "cancel",
+  "dismiss": "cancel",
+  "help": "tile-select",
+  "mustAsk": true,
+  "rememberOff": true,
+  "options": [
+   {
+    "value": "replace",
+    "label": "Replace them",
+    "detail": "Your tiles take the place of the ones that are there. Undo puts them back.",
+    "did": "Put your tiles down over the ones that were there."
+   },
+   {
+    "value": "keep",
+    "label": "Keep what's there",
+    "detail": "Your tiles only go into empty cells. Where a tile is already there, it stays and yours is not put down.",
+    "did": "Kept the tiles that were there."
+   },
+   {
+    "value": "cancel",
+    "label": "Cancel",
+    "detail": "Nothing changes.",
+    "once": true
    }
   ]
  },
@@ -3327,16 +3490,16 @@
  },
  {
   "id": "artboards.exportAs",
-  "title": "Exporting several artboards",
-  "question": "Where should the artboards go, one file each?",
+  "title": "Exporting several layers or artboards",
+  "question": "Where should the files go, one for each?",
   "category": "Export",
   "default": "folder",
-  "help": "Each artboard is saved as its own file, named after the artboard.",
+  "help": "Each layer or artboard is saved as its own file, named after it.",
   "options": [
    {
     "value": "folder",
     "label": "Into a folder",
-    "detail": "Pick a folder and every artboard lands in it, ready to use."
+    "detail": "Pick a folder and every file lands in it, ready to use."
    },
    {
     "value": "zip",
@@ -3363,6 +3526,96 @@
     "value": "fresh",
     "label": "Fresh each time",
     "detail": "Custom always opens with the first-time settings. Your favourites are still there."
+   }
+  ]
+ },
+ {
+  "id": "tabs.reopen",
+  "title": "Opening your drawings again",
+  "question": "Last time you had several drawings open. Open them all again now, each in its own tab?",
+  "options": [
+   {
+    "value": "reopen",
+    "label": "Open them again",
+    "detail": "Each drawing comes back in its own tab, with the same one in front."
+   },
+   {
+    "value": "fresh",
+    "label": "Start fresh",
+    "detail": "Nothing opens by itself. Your drawings are still in Open recent."
+   }
+  ],
+  "default": "reopen",
+  "dismiss": "fresh",
+  "category": "Files",
+  "help": "tabs"
+ },
+ {
+  "id": "tabs.afterSend",
+  "title": "After copying to another drawing",
+  "question": "You copied something into another drawing. Should Frameling take you there to see it, or keep you on the drawing you were on?",
+  "category": "Drawings",
+  "default": "go",
+  "dismiss": "go",
+  "help": "send-to-drawing",
+  "options": [
+   {
+    "value": "go",
+    "label": "Take me there",
+    "detail": "The drawing it went into comes to the front, with what you brought in picked.",
+    "did": "Copying to another drawing now takes you there."
+   },
+   {
+    "value": "stay",
+    "label": "Stay here",
+    "detail": "It goes in quietly and you carry on where you were. The other drawing's tab shows it has changes.",
+    "did": "Copying to another drawing now keeps you where you were."
+   }
+  ]
+ },
+ {
+  "id": "tabs.dropNew",
+  "title": "Dropping something on the plus in the tabs",
+  "question": "Make a new drawing that starts with what you dropped?",
+  "category": "Drawings",
+  "default": "make",
+  "dismiss": "cancel",
+  "help": "send-to-drawing",
+  "mustAsk": true,
+  "rememberOff": true,
+  "options": [
+   {
+    "value": "make",
+    "label": "Make a new drawing",
+    "detail": "It opens in a tab of its own. This drawing stays as it is."
+   },
+   {
+    "value": "cancel",
+    "label": "Never mind",
+    "detail": "Nothing changes.",
+    "once": true
+   }
+  ]
+ },
+ {
+  "id": "tabs.longerLayer",
+  "title": "A layer longer than the animation",
+  "question": "The layers you're bringing in run longer than this drawing's animation. Make the animation longer, or cut them to fit?",
+  "category": "Drawings",
+  "default": "longer",
+  "help": "send-to-drawing",
+  "options": [
+   {
+    "value": "longer",
+    "label": "Make the animation longer",
+    "detail": "Nothing is lost: the animation gets the extra frames, and the other layers hold their last drawing.",
+    "did": "Layers that run long now make the animation longer."
+   },
+   {
+    "value": "cut",
+    "label": "Cut them to fit",
+    "detail": "The animation stays as long as it is, and the drawings past its end are left out.",
+    "did": "Layers that run long are now cut to fit."
    }
   ]
  }

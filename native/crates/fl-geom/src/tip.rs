@@ -188,6 +188,8 @@ pub struct ResolvedTip {
     pub roundness: f64,
     /// Nib angle.
     pub nib_angle: f64,
+    /// A flat (rectangle) nib instead of an oval one.
+    pub flat: bool,
     /// Along-the-line fit.
     pub fit: TipFit,
     /// The pieces of an edged brush.
@@ -256,6 +258,7 @@ pub fn bare_tip(kind: TipKind) -> BrushTip {
         gap_vary: None,
         roundness: None,
         nib_angle: None,
+        flat: None,
         fit: None,
         pieces: None,
         count: None,
@@ -339,6 +342,7 @@ pub fn resolve_tip(t: &BrushTip) -> ResolvedTip {
         gap_vary: t.gap_vary.unwrap_or(d.gap_vary),
         roundness: t.roundness.unwrap_or(d.roundness),
         nib_angle: t.nib_angle.unwrap_or(d.nib_angle),
+        flat: t.flat.unwrap_or(false),
         fit: t.fit.clone().unwrap_or_else(|| word(d.fit)),
         pieces: t.pieces.clone().unwrap_or_else(empty_pieces),
         count: round(t.count.unwrap_or(d.count)),
@@ -470,6 +474,9 @@ pub fn read_tip(raw: &Value) -> Option<BrushTip> {
         if let Some(v) = num(r.get("nibAngle"), -90.0, 90.0) {
             tip.nib_angle = Some(round(v));
         }
+        if r.get("flat") == Some(&Value::Bool(true)) {
+            tip.flat = Some(true);
+        }
         if let Some(a) = text(r.get("angle")).filter(|a| ANGLES.contains(a)) {
             tip.angle = Some(word(a));
         }
@@ -538,7 +545,7 @@ pub fn same_tip(a: Option<&BrushTip>, b: Option<&BrushTip>) -> bool {
     }
     let c = |p: f64, q: f64, d: f64| close(Some(p), Some(q), d);
     match a.kind.as_str() {
-        "nib" => x.angle == y.angle && c(x.roundness, y.roundness, 0.3) && c(x.nib_angle, y.nib_angle, 40.0),
+        "nib" => x.angle == y.angle && x.flat == y.flat && c(x.roundness, y.roundness, 0.3) && c(x.nib_angle, y.nib_angle, 40.0),
         "bristle" => x.count == y.count && c(x.stiffness, y.stiffness, 0.6) && c(x.body, y.body, 0.0) && c(x.tone, y.tone, 0.0),
         "along" | "edged" => x.fit == y.fit && x.custom == y.custom && x.pieces == y.pieces,
         "stamp" => x.shape == y.shape && x.angle == y.angle && c(x.spacing, y.spacing, 1.0) && c(x.jitter, y.jitter, 0.0) && c(x.scatter, y.scatter, 0.0) && c(x.turn, y.turn, 0.0) && x.fixed_size == y.fixed_size && c(x.gap_vary, y.gap_vary, 0.0) && x.custom == y.custom,
@@ -614,4 +621,19 @@ pub fn tip_name(t: Option<&BrushTip>) -> String {
         return format!("{label} stamp");
     }
     TIPS.iter().find(|x| x.id == t.kind.as_str()).map_or("Plain", |x| x.label).to_owned()
+}
+
+#[cfg(test)]
+mod flat_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_saved_flat_nib_reads_back_flat_and_counts_as_a_different_tip() {
+        let flat = read_tip(&json!({"kind": "nib", "flat": true, "roundness": 1})).unwrap();
+        let oval = read_tip(&json!({"kind": "nib", "roundness": 1})).unwrap();
+        assert!(resolve_tip(&flat).flat && !resolve_tip(&oval).flat);
+        assert!(!same_tip(Some(&flat), Some(&oval)));
+        assert!(same_tip(Some(&flat), Some(&flat.clone())));
+    }
 }

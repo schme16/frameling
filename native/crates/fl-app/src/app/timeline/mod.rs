@@ -54,7 +54,7 @@ mod perf_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod testutil;
+pub(crate) mod testutil;
 
 use crate::app::canvas::playback;
 use crate::app::shell::commands::{CommandTable, Handler};
@@ -361,6 +361,7 @@ impl TimelinePanel {
 
     /// Draws the timeline into what is left of `ui`.
     pub fn ui(&mut self, ui: &mut Ui, store: &mut Store, env: &mut Env) {
+        crate::app::host::structure_panel(ui);
         let started = std::time::Instant::now();
         let rebuilt_before = self.stats.rebuilds;
         let size = ui.available_size();
@@ -625,6 +626,8 @@ impl TimelinePanel {
         }
 
         // ---- the picture
+        // A drop above may have changed the layers (moved one to another artboard): the rows are worked out again first.
+        self.refresh(store);
         let cache = self.cache.as_ref().unwrap();
         let (from, to) = geometry::visible_frames(self.scroll.0 as f64, grid_w as f64, cw as f64, 6.0);
         let win = row_window(&cache.layout, self.scroll.1 as f64 - ROW_SPARE, self.scroll.1 as f64 + view_h as f64 + ROW_SPARE);
@@ -859,10 +862,11 @@ fn onion_popup(ui: &mut Ui, store: &mut Store) {
 
 /// A scroll bar thumb: where it starts and ends along the track.
 fn thumb(max_scroll: f32, view: f32, content: f32, scroll: f32, track: f32) -> (f32, f32) {
-    if max_scroll <= 0.0 || content <= 0.0 {
-        return (0.0, track);
+    if max_scroll <= 0.0 || content <= 0.0 || track <= 0.0 {
+        return (0.0, track.max(0.0));
     }
-    let len = (track * view / content).clamp(24.0, track);
+    // At least 24 pixels long so it can be grabbed, unless the track itself is shorter (a timeline dragged nearly shut).
+    let len = (track * view / content).max(24.0).min(track);
     let at = (track - len) * (scroll / max_scroll);
     (at, at + len)
 }

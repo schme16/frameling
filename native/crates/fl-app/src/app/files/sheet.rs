@@ -58,6 +58,8 @@ pub enum SheetOut {
     ShowWelcome(bool),
     /// The Pixel art card: Quill's chooser opens in place of the sheet.
     PixelChooser,
+    /// The Pixel font card: its name and size are asked in place of the sheet.
+    FontChooser,
     /// A short note for a toast (a favourite kept, the list full).
     Say { msg: String, warn: bool },
     /// A favourite was taken off: a toast with Undo puts it back at this place.
@@ -77,11 +79,12 @@ pub struct Sheet {
     dpi_text: String,
     /// The person's units (the Units preference): sizes on the cards and in the Custom form follow them. Set by the caller each frame.
     pub units: String,
+    /// The font maker is switched on (Preferences, Features), so its card shows.
+    pub fonts: bool,
     /// The unit and dots per inch the width and height boxes are showing right now.
     text_unit: String,
     text_dpi: f64,
     fps_text: String,
-    ps_text: String,
     recent: Vec<RecentFile>,
     pics: Pictures,
     pics_made: bool,
@@ -145,7 +148,7 @@ impl Sheet {
     }
 
     fn build(mode: SheetMode, custom: bool, spec: CustomSpec, recent: &[RecentFile], to_examples: bool) -> Sheet {
-        let mut s = Sheet { mode, custom_open: custom, name: spec.name.clone(), w_text: String::new(), h_text: String::new(), dpi_text: String::new(), units: "px".into(), text_unit: "px".into(), text_dpi: 96.0, fps_text: String::new(), ps_text: String::new(), spec, recent: recent.to_vec(), pics: Pictures::empty(), pics_made: false, logo: None, scroll_to_examples: to_examples, clock: Clock::from_env(), dont_show: false, thumbs: None, px_size: SizeState::new(), favs: Vec::new(), favs_ver: u64::MAX, naming: None, renaming: None, naming_focused: false, tab_yours: false, yours: None };
+        let mut s = Sheet { mode, custom_open: custom, name: spec.name.clone(), w_text: String::new(), h_text: String::new(), dpi_text: String::new(), units: "px".into(), fonts: true, text_unit: "px".into(), text_dpi: 96.0, fps_text: String::new(), spec, recent: recent.to_vec(), pics: Pictures::empty(), pics_made: false, logo: None, scroll_to_examples: to_examples, clock: Clock::from_env(), dont_show: false, thumbs: None, px_size: SizeState::new(), favs: Vec::new(), favs_ver: u64::MAX, naming: None, renaming: None, naming_focused: false, tab_yours: false, yours: None };
         s.sync_text();
         s
     }
@@ -168,7 +171,6 @@ impl Sheet {
         }
         self.dpi_text = format!("{}", self.text_dpi);
         self.fps_text = num_text(self.spec.fps);
-        self.ps_text = num_text(self.spec.pixel_size);
     }
 
     fn read_text(&mut self) {
@@ -178,7 +180,6 @@ impl Sheet {
         self.spec.width = px(&self.w_text);
         self.spec.height = px(&self.h_text);
         self.spec.fps = n(&self.fps_text);
-        self.spec.pixel_size = n(&self.ps_text);
     }
 
 }
@@ -456,7 +457,8 @@ pub fn show(ctx: &Context, cx: &mut Cx, s: &mut Sheet, found: Option<&Found>, tz
             // ---- the head: Quill (96, with a negative margin so he takes 84 x 72) or the logo (64), then the words
             let (icon_w, row_h) = if qx.here { (84.0, 72.0) } else { (64.0, 64.0) };
             let head = ui.allocate_exact_size(vec2(width, 22.0 + row_h + 8.0), Sense::hover()).0;
-            if qx.here {
+            // The dazed Quill after a crash is on screen: there is only one of him, so the head shows the logo and the layout stays.
+            if qx.here && !crate::app::release::offer::is_up(ctx) {
                 qx.q.paint(ui.painter(), pos2(head.left() + 16.0, head.top() + 10.0), &scripts::held_then_idle("wave", 2480.0), 96.0);
             } else if let Some(t) = &s.logo {
                 ui.painter().image(t.id(), Rect::from_min_size(pos2(head.left() + 24.0, head.top() + 22.0), vec2(64.0, 64.0)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
@@ -501,7 +503,12 @@ pub fn show(ctx: &Context, cx: &mut Cx, s: &mut Sheet, found: Option<&Found>, tz
                     cx.icons.paint_at(ui, "undo", pos2(r.left() + 14.0 + 11.0, r.center().y), 22.0, pal.sunny);
                     let tx = r.left() + 14.0 + 22.0 + 12.0;
                     let a = p.layout_no_wrap(format!("Your unsaved work from {}", when_saved(f.saved_at, now, tz, s.clock)), font(look, 800, m.fs), pal.text);
-                    let b = p.layout_no_wrap(format!("{} was still open when Frameling closed. We kept a copy.", f.name), font(look, 400, 13.0), pal.muted);
+                    let words = match f.more {
+                        0 => format!("{} was still open when Frameling closed. We kept a copy.", f.name),
+                        1 => format!("{} and 1 more drawing were still open when Frameling closed. We kept a copy of each.", f.name),
+                        n => format!("{} and {n} more drawings were still open when Frameling closed. We kept a copy of each.", f.name),
+                    };
+                    let b = p.layout_no_wrap(words, font(look, 400, 13.0), pal.muted);
                     let y0 = r.center().y - (a.size().y + b.size().y) / 2.0;
                     p.galley(pos2(tx, y0), a.clone(), Color32::PLACEHOLDER);
                     p.galley(pos2(tx, y0 + a.size().y), b, Color32::PLACEHOLDER);
@@ -649,7 +656,7 @@ pub fn show(ctx: &Context, cx: &mut Cx, s: &mut Sheet, found: Option<&Found>, tz
                         return;
                     }
                     let (n, w) = columns(inner_w, 140.0, 12.0);
-                    let list: Vec<(usize, &Template)> = all.iter().enumerate().filter(|(_, t)| !t.blank).collect();
+                    let list: Vec<(usize, &Template)> = all.iter().enumerate().filter(|(_, t)| !t.blank && (s.fonts || t.id != templates::FONT)).collect();
                     let heights: Vec<f32> = list.iter().map(|(_, t)| example_height(ui, look, &ex_of(t), w)).collect();
                     let (rects, total) = lay_out(&heights, n, w, 12.0);
                     let (area, _) = ui.allocate_exact_size(vec2(inner_w, total), Sense::hover());
@@ -661,8 +668,12 @@ pub fn show(ctx: &Context, cx: &mut Cx, s: &mut Sheet, found: Option<&Found>, tz
                             crate::app::quests::targets::note(ui.ctx(), "example:bouncing-ball", r);
                         }
                         if example_card(ui, cx, Id::unique(("files-sheet-example", i)), r, &ex_of(t), tex) {
-                            let (doc, blobs) = t.make();
-                            out = SheetOut::Make { doc, blobs, label: t.name.to_lowercase() };
+                            out = if t.id == templates::FONT {
+                                SheetOut::FontChooser
+                            } else {
+                                let (doc, blobs) = t.make();
+                                SheetOut::Make { doc, blobs, label: t.name.to_lowercase() }
+                            };
                         }
                     }
                     // Blank starters in a compact row of sizes.
@@ -715,15 +726,14 @@ fn fav_tools(ui: &mut Ui, cx: &mut Cx, r: Rect, fi: usize, s: &mut Sheet) -> Opt
         let rid = Id::unique(("files-fav-rename", fi));
         let text = &mut s.renaming.as_mut().unwrap().1;
         let resp = ui::input(&mut child, cx, rid, text, box_r.width(), "");
-        if !resp.has_focus() && !resp.lost_focus() {
-            resp.request_focus();
-        }
+        crate::app::controls::focus_when_opened(&child, &resp);
         let (enter, esc) = ui.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape)));
-        if enter {
+        // Enter keeps the name, Escape puts it back, and moving away does what "Clicking away from a box" says.
+        if esc || (!enter && resp.lost_focus() && !crate::app::controls::away_keeps()) {
+            s.renaming = None;
+        } else if enter || resp.lost_focus() {
             let text = s.renaming.take().unwrap().1;
             favourites::save(&favourites::rename(&s.favs, &id, &text));
-        } else if esc || resp.lost_focus() {
-            s.renaming = None;
         }
         return None;
     }
@@ -918,7 +928,7 @@ fn import_template() -> SheetOut {
     // Tests answer the picker through this folder, as the Save dialog does.
     let picked = match std::env::var_os("FRAMELING_AUTOMATION_DIR") {
         Some(d) => std::fs::read_to_string(std::path::Path::new(&d).join("import-template.txt")).ok().map(|s| std::path::PathBuf::from(s.trim())),
-        None => rfd::FileDialog::new().set_title("Import a template").set_directory(start_dir()).add_filter("Frameling templates", &["frameling"]).pick_file(),
+        None => crate::app::files::picker::Picker::new().set_title("Import a template").set_directory(start_dir()).add_filter("Frameling templates", &["frameling"]).pick_file(),
     };
     let Some(path) = picked else { return SheetOut::Open };
     let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
@@ -933,7 +943,7 @@ fn share_template(c: &Yours) -> SheetOut {
     let name: String = c.name.chars().map(|ch| if ch.is_alphanumeric() || ch == ' ' || ch == '-' { ch } else { '-' }).collect();
     let picked = match std::env::var_os("FRAMELING_AUTOMATION_DIR") {
         Some(d) => Some(std::path::Path::new(&d).join(format!("{name}.frameling"))),
-        None => rfd::FileDialog::new().set_title("Save the template to share").set_directory(start_dir()).set_file_name(format!("{name}.frameling")).add_filter("Frameling templates", &["frameling"]).save_file(),
+        None => crate::app::files::picker::Picker::new().set_title("Save the template to share").set_directory(start_dir()).set_file_name(format!("{name}.frameling")).add_filter("Frameling templates", &["frameling"]).save_file(),
     };
     let Some(target) = picked else { return SheetOut::Open };
     match std::fs::copy(&c.path, &target) {
@@ -990,7 +1000,6 @@ fn custom_form(ui: &mut Ui, cx: &mut Cx, s: &mut Sheet, outer_w: f32, out: &mut 
         Ticks,
         Dpi,
         Fps,
-        PixelSize,
         Naming,
         End,
     }
@@ -1000,9 +1009,6 @@ fn custom_form(ui: &mut Ui, cx: &mut Cx, s: &mut Sheet, outer_w: f32, out: &mut 
     }
     if !s.spec.pixel && unit != "px" {
         items.push(Item::Dpi);
-    }
-    if s.spec.pixel {
-        items.push(Item::PixelSize);
     }
     if s.naming.is_some() {
         items.push(Item::Naming);
@@ -1067,9 +1073,6 @@ fn custom_form(ui: &mut Ui, cx: &mut Cx, s: &mut Sheet, outer_w: f32, out: &mut 
                 }
                 Item::Fps => {
                     ix(ui, cx, "Frames a second", &mut s.fps_text, "");
-                }
-                Item::PixelSize => {
-                    ix(ui, cx, "Size of one pixel", &mut s.ps_text, "");
                 }
                 Item::Dpi => {
                     let before = s.dpi_text.clone();
@@ -1255,7 +1258,7 @@ fn start_thumbs(ctx: &Context) -> Thumbs {
                 if t.blank {
                     continue;
                 }
-                let (doc, blobs) = t.make();
+                let (doc, blobs) = t.picture();
                 if let Some(ci) = draw_thumb(&doc, &blobs, t.thumbnail) {
                     if tx.send((i, ci)).is_err() {
                         return;

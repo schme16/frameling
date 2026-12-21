@@ -3403,7 +3403,7 @@
        {
         "id": "ab16",
         "name": "Frame 2",
-        "x": 40,
+        "x": 10,
         "y": 0,
         "content": {
          "width": 8,
@@ -3428,7 +3428,7 @@
        {
         "id": "ab20",
         "name": "Frame 3",
-        "x": 80,
+        "x": 20,
         "y": 0,
         "content": {
          "width": 8,
@@ -3453,7 +3453,7 @@
        {
         "id": "ab24",
         "name": "Frame 4",
-        "x": 120,
+        "x": 30,
         "y": 0,
         "content": {
          "width": 8,
@@ -3478,7 +3478,7 @@
        {
         "id": "ab28",
         "name": "Frame 5",
-        "x": 160,
+        "x": 40,
         "y": 0,
         "content": {
          "width": 8,
@@ -3503,7 +3503,7 @@
        {
         "id": "ab32",
         "name": "Frame 6",
-        "x": 200,
+        "x": 50,
         "y": 0,
         "content": {
          "width": 8,
@@ -3821,7 +3821,7 @@
        {
         "id": "ab17",
         "name": "json aseprite 1",
-        "x": 52,
+        "x": 22,
         "y": 0,
         "content": {
          "width": 8,
@@ -3854,7 +3854,7 @@
        {
         "id": "ab22",
         "name": "json aseprite 2",
-        "x": 92,
+        "x": 32,
         "y": 0,
         "content": {
          "width": 8,
@@ -3887,7 +3887,7 @@
        {
         "id": "ab27",
         "name": "json aseprite 3",
-        "x": 132,
+        "x": 42,
         "y": 0,
         "content": {
          "width": 8,
@@ -3920,7 +3920,7 @@
        {
         "id": "ab32",
         "name": "json aseprite 4",
-        "x": 172,
+        "x": 52,
         "y": 0,
         "content": {
          "width": 8,
@@ -3953,7 +3953,7 @@
        {
         "id": "ab37",
         "name": "json aseprite 5",
-        "x": 212,
+        "x": 62,
         "y": 0,
         "content": {
          "width": 8,
@@ -3986,7 +3986,7 @@
        {
         "id": "ab42",
         "name": "json aseprite 6",
-        "x": 252,
+        "x": 72,
         "y": 0,
         "content": {
          "width": 8,
@@ -4217,7 +4217,7 @@
        {
         "id": "ab16",
         "name": "Frame 2",
-        "x": 40,
+        "x": 10,
         "y": 0,
         "content": {
          "width": 8,
@@ -4242,7 +4242,7 @@
        {
         "id": "ab20",
         "name": "Frame 3",
-        "x": 80,
+        "x": 20,
         "y": 0,
         "content": {
          "width": 8,
@@ -4267,7 +4267,7 @@
        {
         "id": "ab24",
         "name": "Frame 4",
-        "x": 120,
+        "x": 30,
         "y": 0,
         "content": {
          "width": 8,
@@ -4292,7 +4292,7 @@
        {
         "id": "ab28",
         "name": "Frame 5",
-        "x": 160,
+        "x": 40,
         "y": 0,
         "content": {
          "width": 8,
@@ -4317,7 +4317,7 @@
        {
         "id": "ab32",
         "name": "Frame 6",
-        "x": 200,
+        "x": 50,
         "y": 0,
         "content": {
          "width": 8,
@@ -4635,7 +4635,7 @@
        {
         "id": "ab17",
         "name": "json aseprite 1",
-        "x": 52,
+        "x": 22,
         "y": 0,
         "content": {
          "width": 8,
@@ -4668,7 +4668,7 @@
        {
         "id": "ab22",
         "name": "json aseprite 2",
-        "x": 92,
+        "x": 32,
         "y": 0,
         "content": {
          "width": 8,
@@ -4701,7 +4701,7 @@
        {
         "id": "ab27",
         "name": "json aseprite 3",
-        "x": 132,
+        "x": 42,
         "y": 0,
         "content": {
          "width": 8,
@@ -4734,7 +4734,7 @@
        {
         "id": "ab32",
         "name": "json aseprite 4",
-        "x": 172,
+        "x": 52,
         "y": 0,
         "content": {
          "width": 8,
@@ -4767,7 +4767,7 @@
        {
         "id": "ab37",
         "name": "json aseprite 5",
-        "x": 212,
+        "x": 62,
         "y": 0,
         "content": {
          "width": 8,
@@ -4800,7 +4800,7 @@
        {
         "id": "ab42",
         "name": "json aseprite 6",
-        "x": 252,
+        "x": 72,
         "y": 0,
         "content": {
          "width": 8,
@@ -5031,7 +5031,7 @@
        {
         "id": "ab20",
         "name": "sheet 1.ase",
-        "x": 40,
+        "x": 10,
         "y": 0,
         "content": {
          "width": 8,
@@ -5064,7 +5064,7 @@
        {
         "id": "ab25",
         "name": "sheet 2.ase",
-        "x": 80,
+        "x": 20,
         "y": 0,
         "content": {
          "width": 8,
@@ -5097,7 +5097,7 @@
        {
         "id": "ab30",
         "name": "sheet 3.ase",
-        "x": 120,
+        "x": 30,
         "y": 0,
         "content": {
          "width": 8,
@@ -5130,7 +5130,7 @@
        {
         "id": "ab35",
         "name": "sheet 4.ase",
-        "x": 160,
+        "x": 40,
         "y": 0,
         "content": {
          "width": 8,
@@ -5163,7 +5163,7 @@
        {
         "id": "ab40",
         "name": "sheet 5.ase",
-        "x": 200,
+        "x": 50,
         "y": 0,
         "content": {
          "width": 8,
@@ -5488,7 +5488,7 @@
        {
         "id": "ab17",
         "name": "sheet 0.ase",
-        "x": 52,
+        "x": 22,
         "y": 0,
         "content": {
          "width": 8,
@@ -5521,7 +5521,7 @@
        {
         "id": "ab22",
         "name": "sheet 1.ase",
-        "x": 92,
+        "x": 32,
         "y": 0,
         "content": {
          "width": 8,
@@ -5554,7 +5554,7 @@
        {
         "id": "ab27",
         "name": "sheet 2.ase",
-        "x": 132,
+        "x": 42,
         "y": 0,
         "content": {
          "width": 8,
@@ -5587,7 +5587,7 @@
        {
         "id": "ab32",
         "name": "sheet 3.ase",
-        "x": 172,
+        "x": 52,
         "y": 0,
         "content": {
          "width": 8,
@@ -5620,7 +5620,7 @@
        {
         "id": "ab37",
         "name": "sheet 4.ase",
-        "x": 212,
+        "x": 62,
         "y": 0,
         "content": {
          "width": 8,
@@ -5653,7 +5653,7 @@
        {
         "id": "ab42",
         "name": "sheet 5.ase",
-        "x": 252,
+        "x": 72,
         "y": 0,
         "content": {
          "width": 8,
@@ -5914,7 +5914,7 @@
        {
         "id": "ab30",
         "name": "run",
-        "x": 40,
+        "x": 10,
         "y": 0,
         "content": {
          "width": 8,
@@ -5967,7 +5967,7 @@
        {
         "id": "ab35",
         "name": "back",
-        "x": 80,
+        "x": 20,
         "y": 0,
         "content": {
          "width": 8,
@@ -6302,7 +6302,7 @@
        {
         "id": "ab22",
         "name": "json aseprite idle",
-        "x": 52,
+        "x": 22,
         "y": 0,
         "content": {
          "width": 8,
@@ -6355,7 +6355,7 @@
        {
         "id": "ab32",
         "name": "json aseprite run",
-        "x": 92,
+        "x": 32,
         "y": 0,
         "content": {
          "width": 8,
@@ -6408,7 +6408,7 @@
        {
         "id": "ab37",
         "name": "json aseprite back",
-        "x": 132,
+        "x": 42,
         "y": 0,
         "content": {
          "width": 8,
@@ -8352,7 +8352,7 @@
        {
         "id": "ab16",
         "name": "Frame 2",
-        "x": 44,
+        "x": 15,
         "y": 0,
         "content": {
          "width": 12,
@@ -8377,7 +8377,7 @@
        {
         "id": "ab20",
         "name": "Frame 3",
-        "x": 88,
+        "x": 30,
         "y": 0,
         "content": {
          "width": 12,
@@ -8597,7 +8597,7 @@
        {
         "id": "ab17",
         "name": "json packer 1",
-        "x": 52,
+        "x": 23,
         "y": 0,
         "content": {
          "width": 12,
@@ -8630,7 +8630,7 @@
        {
         "id": "ab22",
         "name": "json packer 2",
-        "x": 96,
+        "x": 38,
         "y": 0,
         "content": {
          "width": 12,
@@ -8663,7 +8663,7 @@
        {
         "id": "ab27",
         "name": "json packer 3",
-        "x": 140,
+        "x": 53,
         "y": 0,
         "content": {
          "width": 12,
@@ -8829,7 +8829,7 @@
        {
         "id": "ab16",
         "name": "Frame 2",
-        "x": 44,
+        "x": 15,
         "y": 0,
         "content": {
          "width": 12,
@@ -8854,7 +8854,7 @@
        {
         "id": "ab20",
         "name": "Frame 3",
-        "x": 88,
+        "x": 30,
         "y": 0,
         "content": {
          "width": 12,
@@ -9074,7 +9074,7 @@
        {
         "id": "ab17",
         "name": "json packer 1",
-        "x": 52,
+        "x": 23,
         "y": 0,
         "content": {
          "width": 12,
@@ -9107,7 +9107,7 @@
        {
         "id": "ab22",
         "name": "json packer 2",
-        "x": 96,
+        "x": 38,
         "y": 0,
         "content": {
          "width": 12,
@@ -9140,7 +9140,7 @@
        {
         "id": "ab27",
         "name": "json packer 3",
-        "x": 140,
+        "x": 53,
         "y": 0,
         "content": {
          "width": 12,
@@ -9306,7 +9306,7 @@
        {
         "id": "ab20",
         "name": "b",
-        "x": 44,
+        "x": 15,
         "y": 0,
         "content": {
          "width": 12,
@@ -9339,7 +9339,7 @@
        {
         "id": "ab25",
         "name": "2",
-        "x": 88,
+        "x": 30,
         "y": 0,
         "content": {
          "width": 12,
@@ -9566,7 +9566,7 @@
        {
         "id": "ab17",
         "name": "a",
-        "x": 52,
+        "x": 23,
         "y": 0,
         "content": {
          "width": 12,
@@ -9599,7 +9599,7 @@
        {
         "id": "ab22",
         "name": "b",
-        "x": 96,
+        "x": 38,
         "y": 0,
         "content": {
          "width": 12,
@@ -9632,7 +9632,7 @@
        {
         "id": "ab27",
         "name": "2",
-        "x": 140,
+        "x": 53,
         "y": 0,
         "content": {
          "width": 12,
@@ -9798,7 +9798,7 @@
        {
         "id": "ab20",
         "name": "b",
-        "x": 44,
+        "x": 15,
         "y": 0,
         "content": {
          "width": 12,
@@ -9831,7 +9831,7 @@
        {
         "id": "ab25",
         "name": "2",
-        "x": 88,
+        "x": 30,
         "y": 0,
         "content": {
          "width": 12,
@@ -10058,7 +10058,7 @@
        {
         "id": "ab17",
         "name": "json packer a",
-        "x": 52,
+        "x": 23,
         "y": 0,
         "content": {
          "width": 12,
@@ -10091,7 +10091,7 @@
        {
         "id": "ab22",
         "name": "json packer b",
-        "x": 96,
+        "x": 38,
         "y": 0,
         "content": {
          "width": 12,
@@ -10124,7 +10124,7 @@
        {
         "id": "ab27",
         "name": "json packer 2",
-        "x": 140,
+        "x": 53,
         "y": 0,
         "content": {
          "width": 12,
@@ -12052,7 +12052,7 @@
        {
         "id": "ab16",
         "name": "Frame 2",
-        "x": 40,
+        "x": 10,
         "y": 0,
         "content": {
          "width": 8,
@@ -12077,7 +12077,7 @@
        {
         "id": "ab20",
         "name": "Frame 3",
-        "x": 80,
+        "x": 20,
         "y": 0,
         "content": {
          "width": 8,
@@ -12297,7 +12297,7 @@
        {
         "id": "ab17",
         "name": "json phaser 1",
-        "x": 52,
+        "x": 22,
         "y": 0,
         "content": {
          "width": 8,
@@ -12330,7 +12330,7 @@
        {
         "id": "ab22",
         "name": "json phaser 2",
-        "x": 92,
+        "x": 32,
         "y": 0,
         "content": {
          "width": 8,
@@ -12363,7 +12363,7 @@
        {
         "id": "ab27",
         "name": "json phaser 3",
-        "x": 132,
+        "x": 42,
         "y": 0,
         "content": {
          "width": 8,
@@ -12527,7 +12527,7 @@
        {
         "id": "ab16",
         "name": "Frame 2",
-        "x": 40,
+        "x": 10,
         "y": 0,
         "content": {
          "width": 8,
@@ -12552,7 +12552,7 @@
        {
         "id": "ab20",
         "name": "Frame 3",
-        "x": 80,
+        "x": 20,
         "y": 0,
         "content": {
          "width": 8,
@@ -12772,7 +12772,7 @@
        {
         "id": "ab17",
         "name": "json phaser 1",
-        "x": 52,
+        "x": 22,
         "y": 0,
         "content": {
          "width": 8,
@@ -12805,7 +12805,7 @@
        {
         "id": "ab22",
         "name": "json phaser 2",
-        "x": 92,
+        "x": 32,
         "y": 0,
         "content": {
          "width": 8,
@@ -12838,7 +12838,7 @@
        {
         "id": "ab27",
         "name": "json phaser 3",
-        "x": 132,
+        "x": 42,
         "y": 0,
         "content": {
          "width": 8,
@@ -13002,7 +13002,7 @@
        {
         "id": "ab20",
         "name": "f2",
-        "x": 40,
+        "x": 10,
         "y": 0,
         "content": {
          "width": 8,
@@ -13035,7 +13035,7 @@
        {
         "id": "ab25",
         "name": "f3",
-        "x": 80,
+        "x": 20,
         "y": 0,
         "content": {
          "width": 8,
@@ -13262,7 +13262,7 @@
        {
         "id": "ab17",
         "name": "f1",
-        "x": 52,
+        "x": 22,
         "y": 0,
         "content": {
          "width": 8,
@@ -13295,7 +13295,7 @@
        {
         "id": "ab22",
         "name": "f2",
-        "x": 92,
+        "x": 32,
         "y": 0,
         "content": {
          "width": 8,
@@ -13328,7 +13328,7 @@
        {
         "id": "ab27",
         "name": "f3",
-        "x": 132,
+        "x": 42,
         "y": 0,
         "content": {
          "width": 8,
@@ -13492,7 +13492,7 @@
        {
         "id": "ab20",
         "name": "f2",
-        "x": 40,
+        "x": 10,
         "y": 0,
         "content": {
          "width": 8,
@@ -13525,7 +13525,7 @@
        {
         "id": "ab25",
         "name": "f3",
-        "x": 80,
+        "x": 20,
         "y": 0,
         "content": {
          "width": 8,
@@ -13752,7 +13752,7 @@
        {
         "id": "ab17",
         "name": "json phaser f1",
-        "x": 52,
+        "x": 22,
         "y": 0,
         "content": {
          "width": 8,
@@ -13785,7 +13785,7 @@
        {
         "id": "ab22",
         "name": "json phaser f2",
-        "x": 92,
+        "x": 32,
         "y": 0,
         "content": {
          "width": 8,
@@ -13818,7 +13818,7 @@
        {
         "id": "ab27",
         "name": "json phaser f3",
-        "x": 132,
+        "x": 42,
         "y": 0,
         "content": {
          "width": 8,
@@ -16114,7 +16114,7 @@
        {
         "id": "ab16",
         "name": "Frame 2",
-        "x": 40,
+        "x": 10,
         "y": 0,
         "content": {
          "width": 8,
@@ -16139,7 +16139,7 @@
        {
         "id": "ab20",
         "name": "Frame 3",
-        "x": 80,
+        "x": 20,
         "y": 0,
         "content": {
          "width": 8,
@@ -16164,7 +16164,7 @@
        {
         "id": "ab24",
         "name": "Frame 4",
-        "x": 120,
+        "x": 30,
         "y": 0,
         "content": {
          "width": 8,
@@ -16420,7 +16420,7 @@
        {
         "id": "ab17",
         "name": "json animations 1",
-        "x": 52,
+        "x": 22,
         "y": 0,
         "content": {
          "width": 8,
@@ -16453,7 +16453,7 @@
        {
         "id": "ab22",
         "name": "json animations 2",
-        "x": 92,
+        "x": 32,
         "y": 0,
         "content": {
          "width": 8,
@@ -16486,7 +16486,7 @@
        {
         "id": "ab27",
         "name": "json animations 3",
-        "x": 132,
+        "x": 42,
         "y": 0,
         "content": {
          "width": 8,
@@ -16519,7 +16519,7 @@
        {
         "id": "ab32",
         "name": "json animations 4",
-        "x": 172,
+        "x": 52,
         "y": 0,
         "content": {
          "width": 8,
@@ -16693,7 +16693,7 @@
        {
         "id": "ab16",
         "name": "Frame 2",
-        "x": 40,
+        "x": 10,
         "y": 0,
         "content": {
          "width": 8,
@@ -16718,7 +16718,7 @@
        {
         "id": "ab20",
         "name": "Frame 3",
-        "x": 80,
+        "x": 20,
         "y": 0,
         "content": {
          "width": 8,
@@ -16743,7 +16743,7 @@
        {
         "id": "ab24",
         "name": "Frame 4",
-        "x": 120,
+        "x": 30,
         "y": 0,
         "content": {
          "width": 8,
@@ -16999,7 +16999,7 @@
        {
         "id": "ab17",
         "name": "json animations 1",
-        "x": 52,
+        "x": 22,
         "y": 0,
         "content": {
          "width": 8,
@@ -17032,7 +17032,7 @@
        {
         "id": "ab22",
         "name": "json animations 2",
-        "x": 92,
+        "x": 32,
         "y": 0,
         "content": {
          "width": 8,
@@ -17065,7 +17065,7 @@
        {
         "id": "ab27",
         "name": "json animations 3",
-        "x": 132,
+        "x": 42,
         "y": 0,
         "content": {
          "width": 8,
@@ -17098,7 +17098,7 @@
        {
         "id": "ab32",
         "name": "json animations 4",
-        "x": 172,
+        "x": 52,
         "y": 0,
         "content": {
          "width": 8,
@@ -17272,7 +17272,7 @@
        {
         "id": "ab20",
         "name": "two",
-        "x": 40,
+        "x": 10,
         "y": 0,
         "content": {
          "width": 8,
@@ -17305,7 +17305,7 @@
        {
         "id": "ab25",
         "name": "three",
-        "x": 80,
+        "x": 20,
         "y": 0,
         "content": {
          "width": 8,
@@ -17338,7 +17338,7 @@
        {
         "id": "ab30",
         "name": "four",
-        "x": 120,
+        "x": 30,
         "y": 0,
         "content": {
          "width": 8,
@@ -17601,7 +17601,7 @@
        {
         "id": "ab17",
         "name": "one",
-        "x": 52,
+        "x": 22,
         "y": 0,
         "content": {
          "width": 8,
@@ -17634,7 +17634,7 @@
        {
         "id": "ab22",
         "name": "two",
-        "x": 92,
+        "x": 32,
         "y": 0,
         "content": {
          "width": 8,
@@ -17667,7 +17667,7 @@
        {
         "id": "ab27",
         "name": "three",
-        "x": 132,
+        "x": 42,
         "y": 0,
         "content": {
          "width": 8,
@@ -17700,7 +17700,7 @@
        {
         "id": "ab32",
         "name": "four",
-        "x": 172,
+        "x": 52,
         "y": 0,
         "content": {
          "width": 8,
@@ -17904,7 +17904,7 @@
        {
         "id": "ab28",
         "name": "jump",
-        "x": 40,
+        "x": 10,
         "y": 0,
         "content": {
          "width": 8,
@@ -18191,7 +18191,7 @@
        {
         "id": "ab22",
         "name": "json animations walk",
-        "x": 52,
+        "x": 22,
         "y": 0,
         "content": {
          "width": 8,
@@ -18244,7 +18244,7 @@
        {
         "id": "ab30",
         "name": "json animations jump",
-        "x": 92,
+        "x": 32,
         "y": 0,
         "content": {
          "width": 8,
@@ -19792,7 +19792,7 @@
        {
         "id": "ab17",
         "name": "json outside 1",
-        "x": 52,
+        "x": 22,
         "y": 0,
         "content": {
          "width": 8,
@@ -20071,7 +20071,7 @@
        {
         "id": "ab17",
         "name": "json outside 1",
-        "x": 52,
+        "x": 22,
         "y": 0,
         "content": {
          "width": 8,
@@ -20349,7 +20349,7 @@
        {
         "id": "ab17",
         "name": "a",
-        "x": 52,
+        "x": 22,
         "y": 0,
         "content": {
          "width": 8,
@@ -20627,7 +20627,7 @@
        {
         "id": "ab17",
         "name": "json outside a",
-        "x": 52,
+        "x": 22,
         "y": 0,
         "content": {
          "width": 8,
@@ -22995,7 +22995,7 @@
        {
         "id": "ab16",
         "name": "Frame 2",
-        "x": 40,
+        "x": 10,
         "y": 0,
         "content": {
          "width": 8,
@@ -23020,7 +23020,7 @@
        {
         "id": "ab20",
         "name": "Frame 3",
-        "x": 80,
+        "x": 20,
         "y": 0,
         "content": {
          "width": 8,
@@ -23245,7 +23245,7 @@
        {
         "id": "ab17",
         "name": "json outsideTags 1",
-        "x": 52,
+        "x": 22,
         "y": 0,
         "content": {
          "width": 8,
@@ -23278,7 +23278,7 @@
        {
         "id": "ab22",
         "name": "json outsideTags 2",
-        "x": 92,
+        "x": 32,
         "y": 0,
         "content": {
          "width": 8,
@@ -23311,7 +23311,7 @@
        {
         "id": "ab27",
         "name": "json outsideTags 3",
-        "x": 132,
+        "x": 42,
         "y": 0,
         "content": {
          "width": 8,
@@ -23486,7 +23486,7 @@
        {
         "id": "ab16",
         "name": "Frame 2",
-        "x": 40,
+        "x": 10,
         "y": 0,
         "content": {
          "width": 8,
@@ -23511,7 +23511,7 @@
        {
         "id": "ab20",
         "name": "Frame 3",
-        "x": 80,
+        "x": 20,
         "y": 0,
         "content": {
          "width": 8,
@@ -23736,7 +23736,7 @@
        {
         "id": "ab17",
         "name": "json outsideTags 1",
-        "x": 52,
+        "x": 22,
         "y": 0,
         "content": {
          "width": 8,
@@ -23769,7 +23769,7 @@
        {
         "id": "ab22",
         "name": "json outsideTags 2",
-        "x": 92,
+        "x": 32,
         "y": 0,
         "content": {
          "width": 8,
@@ -23802,7 +23802,7 @@
        {
         "id": "ab27",
         "name": "json outsideTags 3",
-        "x": 132,
+        "x": 42,
         "y": 0,
         "content": {
          "width": 8,
@@ -23977,7 +23977,7 @@
        {
         "id": "ab20",
         "name": "c",
-        "x": 40,
+        "x": 10,
         "y": 0,
         "content": {
          "width": 8,
@@ -24010,7 +24010,7 @@
        {
         "id": "ab25",
         "name": "e",
-        "x": 80,
+        "x": 20,
         "y": 0,
         "content": {
          "width": 8,
@@ -24242,7 +24242,7 @@
        {
         "id": "ab17",
         "name": "a",
-        "x": 52,
+        "x": 22,
         "y": 0,
         "content": {
          "width": 8,
@@ -24275,7 +24275,7 @@
        {
         "id": "ab22",
         "name": "c",
-        "x": 92,
+        "x": 32,
         "y": 0,
         "content": {
          "width": 8,
@@ -24308,7 +24308,7 @@
        {
         "id": "ab27",
         "name": "e",
-        "x": 132,
+        "x": 42,
         "y": 0,
         "content": {
          "width": 8,
@@ -24503,7 +24503,7 @@
        {
         "id": "ab20",
         "name": "mid",
-        "x": 40,
+        "x": 10,
         "y": 0,
         "content": {
          "width": 8,
@@ -24536,7 +24536,7 @@
        {
         "id": "ab30",
         "name": "all",
-        "x": 80,
+        "x": 20,
         "y": 0,
         "content": {
          "width": 8,
@@ -24808,7 +24808,7 @@
        {
         "id": "ab17",
         "name": "json outsideTags past",
-        "x": 52,
+        "x": 22,
         "y": 0,
         "content": {
          "width": 8,
@@ -24841,7 +24841,7 @@
        {
         "id": "ab22",
         "name": "json outsideTags mid",
-        "x": 92,
+        "x": 32,
         "y": 0,
         "content": {
          "width": 8,
@@ -24874,7 +24874,7 @@
        {
         "id": "ab32",
         "name": "json outsideTags all",
-        "x": 132,
+        "x": 42,
         "y": 0,
         "content": {
          "width": 8,
@@ -26379,7 +26379,7 @@
        {
         "id": "ab17",
         "name": "json nested 1",
-        "x": 52,
+        "x": 22,
         "y": 0,
         "content": {
          "width": 8,
@@ -26654,7 +26654,7 @@
        {
         "id": "ab17",
         "name": "json nested 1",
-        "x": 52,
+        "x": 22,
         "y": 0,
         "content": {
          "width": 8,
@@ -26928,7 +26928,7 @@
        {
         "id": "ab17",
         "name": "only",
-        "x": 52,
+        "x": 22,
         "y": 0,
         "content": {
          "width": 8,
@@ -27202,7 +27202,7 @@
        {
         "id": "ab17",
         "name": "json nested only",
-        "x": 52,
+        "x": 22,
         "y": 0,
         "content": {
          "width": 8,

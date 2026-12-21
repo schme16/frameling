@@ -72,7 +72,10 @@ pub fn field(ui: &mut Ui, cx: &mut Cx, key: &str, o: &Value, value: &Value, draf
             if t == "text" && draft.chars().count() > maxlen {
                 *draft = draft.chars().take(maxlen).collect();
             }
-            let leave = resp.lost_focus();
+            let leave = resp.lost_focus() && (ui.input(|i| i.key_pressed(egui::Key::Enter)) || crate::app::controls::away_keeps());
+            if resp.lost_focus() && !leave && mode == Mode::OnLeave {
+                *draft = shown(value);
+            }
             if (mode == Mode::Live && resp.changed()) || (mode == Mode::OnLeave && leave) {
                 if t == "number" {
                     match draft.trim().parse::<f64>() {

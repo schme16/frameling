@@ -19,6 +19,8 @@ pub struct FontSpec {
     /// 100 to 900.
     pub weight: f64,
     pub italic: bool,
+    /// How wide a face of the family: 100 is normal, 75 condensed, 125 expanded (CSS `font-stretch`).
+    pub stretch: f64,
 }
 
 impl FontSpec {
@@ -32,8 +34,13 @@ impl FontSpec {
         fl_geom::js::round(w.clamp(100.0, 900.0)) as i64
     }
 
+    /// What a cache of shapes or outlines in this font is keyed by: the `font` string and the width, which that string leaves out.
+    pub fn cache_key(&self) -> String {
+        if self.stretch.is_finite() && self.stretch != 100.0 { format!("{} @{}", self.css(), self.stretch) } else { self.css() }
+    }
+
     fn key(&self) -> String {
-        format!("{}|{}|{}|{}", self.font.to_lowercase(), self.size.max(0.1), self.weight_css(), self.italic as u8)
+        format!("{}|{}|{}|{}|{}", self.font.to_lowercase(), self.size.max(0.1), self.weight_css(), self.italic as u8, self.stretch)
     }
 }
 
@@ -82,6 +89,9 @@ pub fn shape_line(text: &str, spec: &FontSpec) -> Shaped {
             b.push_default(StyleProperty::FontSize(size));
             b.push_default(StyleProperty::FontWeight(FontWeight::new(spec.weight_css() as f32)));
             b.push_default(StyleProperty::FontStyle(if spec.italic { FontStyle::Italic } else { FontStyle::Normal }));
+            if spec.stretch.is_finite() && spec.stretch != 100.0 {
+                b.push_default(StyleProperty::FontWidth(parley::style::FontWidth::from_percentage(spec.stretch.clamp(50.0, 200.0) as f32)));
+            }
             // Emoji come from the emoji font first, as a browser does, even where the text's own font has a plain outline of its own.
             let emoji = crate::emoji::emoji_ranges(text);
             let with_emoji = format!("{}, {css}", crate::emoji::EMOJI_FAMILIES);

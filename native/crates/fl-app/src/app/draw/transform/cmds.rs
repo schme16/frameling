@@ -21,16 +21,17 @@ pub enum XCmd {
 }
 
 /// Registers the three commands. `flags` says what the tools know (`commands::XFORM_*`).
-pub fn register(table: &mut CommandTable, store: &Rc<RefCell<fl_doc::store::Store>>, cmds: &Rc<RefCell<Vec<ToolCmd>>>, flags: &Rc<Cell<u8>>) {
+pub fn register(table: &mut CommandTable, store: &Rc<RefCell<fl_doc::store::Store>>, choices: &fl_doc::choices::Choices, cmds: &Rc<RefCell<Vec<ToolCmd>>>, flags: &Rc<Cell<u8>>) {
     for (id, x, bit) in [("transform.apply", XCmd::Apply, XFORM_DIRTY), ("transform.putBack", XCmd::PutBack, XFORM_DIRTY), ("transform.pivotMiddle", XCmd::PivotMiddle, XFORM_BOX)] {
-        let (q, f, st) = (cmds.clone(), flags.clone(), store.clone());
+        let (q, f, st, ch) = (cmds.clone(), flags.clone(), store.clone(), choices.clone());
         table.register(
             id,
             Handler::new(move || {
-                // The command switches to the tool first, so it lands on the box you can see.
+                // The command switches to the tool first, so it lands on the box you can see (the selection tool's box counts when it has the handles).
                 if x == XCmd::PivotMiddle {
                     if let Ok(mut s) = st.try_borrow_mut() {
-                        if s.ui().tool != "transform" {
+                        let own_box = s.ui().tool.starts_with("select") && super::super::sel_xf::is_on(ch.current_choice(super::super::sel_xf::HANDLES_CHOICE).as_deref());
+                        if s.ui().tool != "transform" && !own_box {
                             s.set_ui(UiPatch { tool: Some("transform".into()), ..Default::default() });
                         }
                     }
@@ -64,6 +65,8 @@ pub struct Info {
     pub dirty: bool,
     pub boxed: bool,
     pub pixel: bool,
+    /// How many picked layers the box is round, when it is round layers and not a selection.
+    pub layers: usize,
     pub readout: Option<super::maths::Readout>,
 }
 
@@ -71,12 +74,12 @@ impl Draw {
     /// What the options panel shows.
     pub fn xf_info(&self, store: &fl_doc::store::Store) -> Info {
         // Only the tool in hand has a box to read out.
-        if store.ui().tool != "transform" {
+        if !self.xf_tool_active(store) {
             return Info::default();
         }
         let frame = self.xf_current_frame(store);
         let pixel = self.xf.session().map(|s| s.is_pixel()).or_else(|| self.xf_selection_box(store).map(|b| b.pixel)).unwrap_or(false);
-        Info { dirty: self.xf_dirty(), boxed: frame.is_some(), pixel, readout: frame.as_ref().map(super::maths::readout) }
+        Info { dirty: self.xf_dirty(), boxed: frame.is_some(), pixel, layers: if frame.is_none() && store.ui().tool == "transform" { self.many_count(store) } else { 0 }, readout: frame.as_ref().map(super::maths::readout) }
     }
 
     /// The commands, run in the frame after they were asked for. True when this took the command.
@@ -108,12 +111,14 @@ impl Draw {
 
     /// Keys of the tool in hand: Escape and the arrow keys come as the commands they are bound to, and the Transform tool takes them first.
     pub(in crate::app::draw) fn xf_intercept(&mut self, c: &ToolCmd, cx: &mut Cx) -> bool {
-        if cx.store.ui().tool != "transform" {
+        if !self.xf_tool_active(cx.store) {
             return false;
         }
+        // The selection tool's own nudge lands at once, so it only joins a change that is already open.
+        let own = cx.store.ui().tool == "transform";
         match c {
             ToolCmd::SelectNone => self.xf_escape(),
-            ToolCmd::Nudge { dx, dy } => self.xf_nudge(*dx, *dy, cx),
+            ToolCmd::Nudge { dx, dy } if own || self.xf.session().is_some() => self.xf_nudge(*dx, *dy, cx),
             _ => false,
         }
     }

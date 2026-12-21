@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/fl-lipsync", "crates/fl-plugins", "crates/fl-stream", "crates/fl-import", "crates/fl-audio", "crates/fl-format", "crates/fl-doc", "crates/fl-geom", "crates/fl-render", "crates/fl-pen", "crates/fl-dab", "crates/fl-pixel", "crates/fl-export", "crates/fl-media", "crates/fl-text", "crates/fl-particles", "crates/fl-app", "crates/fl-share", "crates/fl-mascot"]
+members = ["crates/fl-lipsync", "crates/fl-plugins", "crates/fl-stream", "crates/fl-import", "crates/fl-audio", "crates/fl-format", "crates/fl-doc", "crates/fl-geom", "crates/fl-render", "crates/fl-pen", "crates/fl-dab", "crates/fl-pixel", "crates/fl-export", "crates/fl-media", "crates/fl-text", "crates/fl-particles", "crates/fl-app", "crates/fl-share", "crates/fl-mascot", "crates/fl-font"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.5.16"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/schme16/frameling"
@@ -17,7 +17,9 @@ png = "0.18"
 ryu-js = "1"
 glam = { version = "0.30", features = ["bytemuck"] }
 bytemuck = { version = "1.25", features = ["derive"] }
-eframe = { version = "0.37", default-features = false, features = ["wgpu", "x11", "wayland", "default_fonts", "accesskit"] }
+# "clipboard" is the computer's own clipboard: without it egui quietly keeps copies to itself, and nothing reaches other apps.
+# "links" opens web links in the browser: without it a click on one does nothing.
+eframe = { version = "0.37", default-features = false, features = ["wgpu", "x11", "wayland", "default_fonts", "accesskit", "clipboard", "links"] }
 egui = "0.37"
 log = "0.4"
 env_logger = "0.11"
@@ -28,5 +30,8 @@ pollster = "1"
 # unusable at opt-level 0 (Barro's lesson).
 [profile.dev]
 opt-level = 1
+# File and line numbers only: backtraces still point at the line, but each test binary is several times
+# smaller (full debug info made target/ reach 100 GB).
+debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 2

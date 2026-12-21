@@ -10,6 +10,9 @@ pub mod demo;
 pub mod drag;
 pub mod fit;
 pub mod floats;
+pub mod flow;
+#[cfg(test)]
+pub mod idcheck;
 pub mod info;
 pub mod lock;
 pub mod menus;
@@ -21,6 +24,7 @@ pub mod right;
 pub mod screens;
 pub mod share;
 pub mod stack;
+pub mod still_timeline;
 pub mod state;
 pub mod timeline_panel;
 pub mod tip;

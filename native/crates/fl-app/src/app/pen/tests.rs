@@ -178,3 +178,156 @@ fn what_the_numbers_say_about_a_burst_of_samples() {
     assert!(p.meter.queue().median >= 0.002 && p.meter.queue().max < 0.5, "{:?}", p.meter.queue());
     assert!(p.meter.line(clock()).contains("samples/s"));
 }
+
+/// The report: a pen whose button the tablet sends as the middle mouse button picked a colour and panned at once. While a pen is near,
+/// the middle button is the pen's (its button setting acts on it) and the canvas leaves it alone.
+#[test]
+fn a_pen_counts_as_near_for_half_a_second_after_it_was_seen() {
+    use super::pen_near_at;
+    assert!(!pen_near_at(None, 5.0), "no pen yet: the middle button pans");
+    assert!(pen_near_at(Some(5.0), 5.0));
+    assert!(pen_near_at(Some(5.0), 5.4), "between hover samples");
+    assert!(!pen_near_at(Some(5.0), 6.0), "put down a second ago: the mouse's middle button pans again");
+}
+
+/// A frame of raw input with these events, as the window's hook is given it.
+fn raw_with(events: Vec<egui::Event>) -> egui::RawInput {
+    egui::RawInput { events, ..Default::default() }
+}
+
+fn key_event(key: egui::Key, pressed: bool, modifiers: egui::Modifiers) -> egui::Event {
+    egui::Event::Key { key, physical_key: Some(key), pressed, repeat: false, modifiers }
+}
+
+#[test]
+fn a_learned_key_held_as_button_two_erases_the_way_a_right_click_does_and_is_not_a_key() {
+    let mut p = input();
+    p.settings.pen.barrel2 = fl_pen::buttons::BarrelAction::Eraser;
+    p.settings.learned.button2 = Some("key:Space".into());
+    // The pen is hovering: it is at the tablet.
+    p.push_sample(pen_at(10.0, 10.0, 0.0, false));
+    p.take_frame(clock());
+    // Space goes down (the tablet's second button), and the tip touches.
+    let mut raw = raw_with(vec![key_event(egui::Key::Space, true, egui::Modifiers::NONE)]);
+    p.take_learned(&mut raw, &[], false);
+    assert!(raw.events.is_empty(), "Space is not Space while it is the pen's button, so the page does not move");
+    p.push_sample(pen_at(10.0, 10.0, 0.6, true));
+    p.take_frame(clock());
+    let outs = proc(&mut p, "brush");
+    assert!(outs.iter().any(|o| matches!(o, Out::Down { tool, .. } if tool == "eraser")), "{outs:?}");
+    // Let go of Space and the pen: the next stroke is the brush's own again.
+    let mut raw = raw_with(vec![key_event(egui::Key::Space, false, egui::Modifiers::NONE)]);
+    p.take_learned(&mut raw, &[], false);
+    p.push_sample(pen_at(10.0, 10.0, 0.0, false));
+    p.take_frame(clock());
+    proc(&mut p, "brush");
+    let mut raw = raw_with(vec![]);
+    p.take_learned(&mut raw, &[], false);
+    p.push_sample(pen_at(12.0, 12.0, 0.6, true));
+    p.take_frame(clock());
+    let outs = proc(&mut p, "brush");
+    assert!(outs.iter().any(|o| matches!(o, Out::Down { tool, .. } if tool == "brush")), "{outs:?}");
+}
+
+#[test]
+fn a_learned_alt_pans_and_does_not_show_the_eyedropper() {
+    let mut p = input();
+    p.settings.pen.barrel1 = fl_pen::buttons::BarrelAction::Pan;
+    p.settings.learned.button1 = Some("key:Alt".into());
+    p.push_sample(pen_at(10.0, 10.0, 0.0, false));
+    p.take_frame(clock());
+    let alt = egui::Modifiers { alt: true, ..Default::default() };
+    let mut raw = raw_with(vec![egui::Event::ModifiersChanged(alt)]);
+    p.take_learned(&mut raw, &[], false);
+    // egui is never told Alt is down, so no tool turns into the eyedropper...
+    assert!(matches!(raw.events.last(), Some(egui::Event::ModifiersChanged(m)) if !m.alt), "{:?}", raw.events);
+    p.push_sample(pen_at(10.0, 10.0, 0.6, true));
+    p.take_frame(clock());
+    let outs = proc(&mut p, "brush");
+    // ... and the button does what it was set to: it moves the page.
+    assert!(outs.iter().any(|o| matches!(o, Out::PanStart { .. })), "{outs:?}");
+    assert!(!outs.iter().any(|o| matches!(o, Out::Down { pick: true, .. })), "{outs:?}");
+}
+
+#[test]
+fn a_held_learned_button_reaches_a_pen_that_is_holding_still() {
+    let mut p = input();
+    p.settings.pen.barrel1 = fl_pen::buttons::BarrelAction::Pan;
+    p.settings.learned.button1 = Some("key:Space".into());
+    p.push_sample(pen_at(10.0, 10.0, 0.0, false));
+    p.take_frame(clock());
+    let mut raw = raw_with(vec![key_event(egui::Key::Space, true, egui::Modifiers::NONE)]);
+    p.take_learned(&mut raw, &[], false);
+    // The pen sent nothing this frame, but the button is still the pen's.
+    p.take_frame(clock());
+    assert!(p.frame().raw.iter().any(|s| s.buttons & bits::BARREL1 != 0), "{:?}", p.frame().raw);
+    let outs = proc(&mut p, "brush");
+    assert!(outs.iter().any(|o| matches!(o, Out::PanStart { .. })), "{outs:?}");
+}
+
+fn click(button: egui::PointerButton, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton { pos: egui::pos2(30.0, 30.0), button, pressed, modifiers: egui::Modifiers::NONE }
+}
+
+/// One frame as the app runs it: the window's events, then the pen path.
+fn frame_of(p: &mut PenInput, events: Vec<egui::Event>) -> Vec<Out> {
+    let mut raw = raw_with(events);
+    p.take_learned(&mut raw, &[], false);
+    p.raw_input_hook(&raw);
+    p.take_frame(clock());
+    proc(p, "brush")
+}
+
+#[test]
+fn a_right_click_is_the_mouses_while_a_pen_lies_on_the_tablet() {
+    use egui::PointerButton::Secondary;
+    let mut p = input();
+    // A stroke, then the pen is put down and goes on hovering.
+    for touching in [false, true, false] {
+        p.push_sample(pen_at(10.0, 10.0, if touching { 0.6 } else { 0.0 }, touching));
+        frame_of(&mut p, vec![]);
+    }
+    p.status.update(|s| s.pen_press_at = Some(clock() - 0.2));
+    // The pen's own copy of a press is still only a copy.
+    p.push_sample(pen_at(10.0, 10.0, 0.0, false));
+    assert!(!frame_of(&mut p, vec![click(Secondary, true)]).iter().any(|o| matches!(o, Out::Down { .. })));
+    frame_of(&mut p, vec![click(Secondary, false)]);
+    // The mouse moves and right-clicks, with the pen still sending: the click gets there, and the hovers don't end it.
+    p.status.update(|s| s.mouse_at = Some(clock()));
+    p.push_sample(pen_at(10.0, 10.0, 0.0, false));
+    let down = frame_of(&mut p, vec![click(Secondary, true)]);
+    assert!(down.iter().any(|o| matches!(o, Out::Down { right_click: true, .. })), "{down:?}");
+    p.push_sample(pen_at(11.0, 10.0, 0.0, false));
+    assert!(!frame_of(&mut p, vec![]).iter().any(|o| matches!(o, Out::Up { .. })));
+    p.push_sample(pen_at(10.0, 10.0, 0.0, false));
+    assert!(frame_of(&mut p, vec![click(Secondary, false)]).iter().any(|o| matches!(o, Out::Up { .. })));
+    // The pen touches again: it draws straight away, and the click the window makes of it is not a second press.
+    p.push_sample(pen_at(10.0, 10.0, 0.6, true));
+    let outs = frame_of(&mut p, vec![click(egui::PointerButton::Primary, true)]);
+    assert_eq!(outs.iter().filter(|o| matches!(o, Out::Down { .. })).count(), 1, "{outs:?}");
+    assert!(outs.iter().any(|o| matches!(o, Out::Down { ptr, .. } if ptr.pointer_type == fl_pen::buttons::PointerType::Pen)), "{outs:?}");
+}
+
+#[test]
+fn a_pen_button_learned_as_a_right_click_gives_the_mouse_its_own_back() {
+    use egui::PointerButton::Secondary;
+    let mut p = input();
+    p.settings.learned.button1 = Some(crate::app::tablet::trigger::Trigger::Mouse(crate::app::tablet::trigger::MouseKey::Right).to_text());
+    let kept = |p: &mut PenInput| {
+        let mut raw = raw_with(vec![click(Secondary, true)]);
+        p.take_learned(&mut raw, &[], false);
+        let kept = !raw.events.is_empty();
+        p.take_learned(&mut raw_with(vec![click(Secondary, false)]), &[], false);
+        kept
+    };
+    p.push_sample(pen_at(10.0, 10.0, 0.0, false));
+    p.take_frame(clock());
+    assert!(!kept(&mut p), "the pen is there: the click is its button");
+    p.status.update(|s| s.mouse_at = Some(clock()));
+    assert!(kept(&mut p), "the mouse has been picked up: the click is the mouse's");
+    // With nothing to tell a mouse by, a pen that says it left gives the click back at once, not five seconds later.
+    p.status.update(|s| s.mouse_at = None);
+    p.push_sample(RawPen { in_range: false, ..pen_at(10.0, 10.0, 0.0, false) });
+    p.take_frame(clock());
+    assert!(kept(&mut p));
+}

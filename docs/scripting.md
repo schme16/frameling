@@ -48,7 +48,7 @@ can:
 
 - `frameling.app.commands()`: every command it may press, with whether each can run now;
 - `frameling.app.run(id)`: press one and wait; a command that cannot run right now says why (the same sentence the menus show);
-- `frameling.app.set({ frame, layerId, selection, color, fillColor })`: choose what commands act on.
+- `frameling.app.set({ frame, layerId, selection, color, fillColor })`: choose what commands act on. `color` is colour A (what the brush paints with, and the inside of a new shape) and `fillColor` is colour B (the outline of a new shape); the names are the old ones, kept so scripts still run.
 
 **Commands take no arguments.** The registry's `run()` has none: a command acts on the state (the selection, the layer, the
 frame, the colours). So "set the brush size to 30" is not a command a script can press; what it can do is choose the frame,

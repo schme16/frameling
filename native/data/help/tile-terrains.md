@@ -14,7 +14,7 @@ A **terrain** is a kind of ground: grass, water, a brick wall. Tiles of one terr
 
 Pick any tile of the terrain and use the **Tile brush**, **rectangle** or **fill**. The tile you place, and the ones around it, swap to the edge or corner that fits. The **eraser** heals the edges too. A tile that already fits is left alone, so a flower tile you put down on purpose stays.
 
-The first time, Frameling tells you it is picking edges and lets you change that. Turn it on or off any time with **Alt+Shift+E**, the **Auto edges** button in Tool options, or Preferences > Behaviour.
+The first time, Frameling tells you it is picking edges and lets you change that. Turn it on or off any time with **Alt+Shift+E**, the **Auto edges** button in the tool bar, or Preferences > Behaviour.
 
 ## What to match on
 

@@ -191,13 +191,11 @@ fn picker_body(ui: &mut Ui, cx: &mut Cx, p: &mut Picker, doc: &Value, act: &mut 
         ui.painter().rect_filled(r, cr(m.radius_small), pal.bg);
         let te = egui::TextEdit::multiline(&mut p.text)
             .id(Id::unique("lipsync-say"))
-            .frame(egui::Frame::NONE)
-            .margin(egui::Margin::ZERO)
             .desired_rows(2)
             .font(font(look, 400, m.fs))
             .text_color(pal.text)
             .hint_text(egui::RichText::new("Type the words here and the mouths line up with them more exactly.").color(pal.faint));
-        let resp = ui.put(Rect::from_min_max(pos2(r.left() + 10.0, r.top() + 8.0), pos2(r.right() - 10.0, r.bottom() - 6.0)), te);
+        let resp = crate::app::controls::edit_lines_in(ui, r, Rect::from_min_max(pos2(r.left() + 10.0, r.top() + 8.0), pos2(r.right() - 10.0, r.bottom() - 6.0)), te);
         ui.painter().rect_stroke(r, cr(m.radius_small), egui::Stroke::new(1.0, pal.line), egui::StrokeKind::Inside);
         if resp.has_focus() {
             ui.painter().rect_stroke(r, cr(m.radius_small), egui::Stroke::new(2.0, pal.focus), egui::StrokeKind::Outside);
@@ -261,13 +259,10 @@ fn names_body(ui: &mut Ui, cx: &mut Cx, n: &mut Names, doc: &Value, act: &mut Op
                     let hint = CHART.get(i).map(|m| m.label).unwrap_or("");
                     let te = egui::TextEdit::singleline(&mut n.names[i])
                         .id(Id::unique(("lipsync-name", i)))
-                        .frame(egui::Frame::NONE)
-                        .margin(egui::Margin::ZERO)
                         .font(font(look, 400, m.fs))
                         .text_color(pal.text)
-                        .align(egui::Align2::LEFT_CENTER)
                         .hint_text(egui::RichText::new(hint).color(pal.faint));
-                    let resp = ui.put(Rect::from_min_max(pos2(box_r.left() + 8.0, box_r.top() + 1.0), pos2(box_r.right() - 8.0, box_r.bottom() - 1.0)), te);
+                    let resp = crate::app::controls::edit_in(ui, box_r, Rect::from_min_max(pos2(box_r.left() + 8.0, box_r.top() + 1.0), pos2(box_r.right() - 8.0, box_r.bottom() - 1.0)), te);
                     ui.painter().rect_stroke(box_r, cr(m.radius_small), egui::Stroke::new(1.0, pal.line), egui::StrokeKind::Inside);
                     if resp.has_focus() {
                         ui.painter().rect_stroke(box_r, cr(m.radius_small), egui::Stroke::new(2.0, pal.focus), egui::StrokeKind::Outside);

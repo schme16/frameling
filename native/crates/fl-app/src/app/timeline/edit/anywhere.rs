@@ -1,4 +1,4 @@
-//! The commands for the other half of a layer and the Pixels | Vectors switch (`layers.addHalf`, `layers.draw.*`, `layers.go.*`), and the
+//! The commands for the other half of a layer and for going to the other kind of layer (`layers.addHalf`, `layers.go.*`), and the
 //! in-betweens (`tween.make`, `tween.morph`, and what the offer on the timeline does when it is accepted). The rules are
 //! `fl_doc::tl::anywhere` and `fl_doc::tl::symbols_make`, held to today's; this is the saying, the asking and the store.
 
@@ -12,7 +12,6 @@ use fl_doc::tl::symbols_make::{pixel_key_at, TweenKind, TweenMade};
 
 use super::Hub;
 use crate::app::ask::{Kind, ToastOpts};
-use crate::app::draw::anywhere as state;
 
 /// Words from the rules, as a toast (a good-news line is green).
 pub fn tell(hub: &Hub, say: &Say) {
@@ -21,7 +20,7 @@ pub fn tell(hub: &Hub, say: &Say) {
     hub.asks.toast(&say.text, ToastOpts { kind, duration_ms: ms, ..Default::default() });
 }
 
-/// A side of the switch, from the word.
+/// A kind of layer, from the word.
 pub fn side_of(word: &str) -> Side {
     if word == "pixel" { Side::Pixel } else { Side::Vector }
 }
@@ -30,10 +29,10 @@ pub fn side_of(word: &str) -> Side {
 fn ask_to_make(store: &mut Store, hub: &Rc<Hub>, side: Side) {
     hub.ask("toggle.makeLayer", Some(true), false, move |store, hub, v| {
         if v == "make" {
-            let say = hub.run(store, |ops| anywhere::make_layer_for(ops, side, state::new_pixel_size()));
+            let say = hub.run(store, |ops| anywhere::make_layer_for(ops, side));
             tell(hub, &say);
         } else {
-            hub.say(&format!("There is no {} layer yet. Add one with New {} layer in the Layers menu, then press {}.", side.word(), side.word(), side.label()));
+            hub.say(&format!("There is no {} layer yet. Add one with New {} layer in the Layers menu.", side.word(), side.word()));
         }
     });
     hub.run_pending(store);
@@ -47,27 +46,15 @@ fn after_press(store: &mut Store, hub: &Rc<Hub>, p: Pressed) {
     }
 }
 
-/// `pressSide`: presses a side of the switch.
-pub fn press_side(store: &mut Store, hub: &Rc<Hub>, side: Side, because: Option<&str>) {
-    let p = state::with_intent(|intent| {
-        let mut ops = hub.ops(store);
-        anywhere::press_side(&mut ops, intent, side, because)
-    });
-    after_press(store, hub, p);
-}
-
-/// `goToSide`: goes to the top layer of that kind, or offers to make one.
+/// `goToSide`: goes to this layer's half of that kind, else to the top layer of that kind, or offers to make one.
 pub fn go_to_side(store: &mut Store, hub: &Rc<Hub>, side: Side) {
-    let p = anywhere::go_to_side(&mut hub.ops(store), side, None);
+    let p = anywhere::go_to_side(&mut hub.ops(store), side);
     after_press(store, hub, p);
 }
 
 /// `addHalfNow`: the other half of the layer you are on, without drawing.
 pub fn add_half(store: &mut Store, hub: &Rc<Hub>) {
-    let say = state::with_intent(|intent| {
-        let mut ops = hub.ops(store);
-        anywhere::add_half_now(&mut ops, intent, state::new_pixel_size())
-    });
+    let say = anywhere::add_half_now(&mut hub.ops(store));
     if let Some(say) = say {
         tell(hub, &say);
     }
@@ -79,11 +66,10 @@ pub fn can_add_half(store: &Store) -> bool {
     anywhere::missing_half_kind(fl_doc::doc::layers(doc), anywhere::active_of(doc, store.ui().active_layer_id.as_deref())).is_some()
 }
 
-/// `layers.draw.swap`: the other side of the switch from the one it is on.
-pub fn swap_side(store: &mut Store, hub: &Rc<Hub>) {
-    let now = state::draw_kind_now(store);
-    let other = if Side::of_kind(now.as_deref()) == Some(Side::Pixel) { Side::Vector } else { Side::Pixel };
-    press_side(store, hub, other, None);
+/// `layers.go.other`: to the other kind of layer from the one you are on. A tile or camera layer goes to the pixels.
+pub fn go_to_other(store: &mut Store, hub: &Rc<Hub>) {
+    let now = anywhere::active_of(store.doc(), store.ui().active_layer_id.as_deref()).and_then(|l| Side::of_kind(s(l, "kind")));
+    go_to_side(store, hub, now.map_or(Side::Pixel, Side::other));
 }
 
 // ---------------------------------------------------------------- in-betweens

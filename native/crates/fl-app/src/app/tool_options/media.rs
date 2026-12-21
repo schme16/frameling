@@ -32,7 +32,7 @@ pub fn handles(id: &str) -> bool {
 }
 
 /// What each tool's flow slider is called, and what it does, in plain words.
-fn flow_words(k: SoftKind) -> (&'static str, &'static str) {
+pub(super) fn flow_words(k: SoftKind) -> (&'static str, &'static str) {
     match k {
         SoftKind::Airbrush => ("Flow", "How much paint one pass lays down. Low flow is light and builds up as you go over it again."),
         SoftKind::SoftBrush => ("Flow", "How much paint one stroke lays down. Low flow is see-through, and builds up as you go over it with another stroke."),
@@ -61,7 +61,7 @@ pub fn edge_note(locked: bool, pixel_perfect: bool, crisp_answer: bool, what: &s
     }
 }
 
-fn hardness_words(pct: u32, edge_label: bool) -> String {
+pub(super) fn hardness_words(pct: u32, edge_label: bool) -> String {
     match pct {
         0 => "Soft all through".into(),
         100 => "Hard edge".into(),

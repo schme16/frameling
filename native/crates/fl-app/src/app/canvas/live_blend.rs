@@ -11,6 +11,8 @@ use eframe::egui_wgpu::{self, wgpu};
 const SHADER: &str = r#"
 @group(0) @binding(0) var live: texture_2d<f32>;
 @group(0) @binding(1) var pick: sampler;
+// The part of the picture the viewport shows: left, top, width and height, each 0 to 1 (the whole picture is 0, 0, 1, 1).
+@group(0) @binding(2) var<uniform> part: vec4<f32>;
 
 struct Vert { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
 
@@ -20,7 +22,7 @@ fn vs(@builtin(vertex_index) i: u32) -> Vert {
     let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
     var o: Vert;
     o.pos = vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
-    o.uv = vec2<f32>(p.x, 1.0 - p.y);
+    o.uv = part.xy + vec2<f32>(p.x, 1.0 - p.y) * part.zw;
     return o;
 }
 
@@ -76,6 +78,12 @@ impl LiveBlend {
                     count: None,
                 },
                 wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                    count: None,
+                },
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("frameling live picture"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
@@ -112,12 +120,20 @@ impl LiveBlend {
         LiveBlend { pipeline, layout, sampler }
     }
 
-    /// The picture `view` as a thing that can be drawn: its bind group, made now.
-    pub fn of(&self, device: &wgpu::Device, view: &wgpu::TextureView) -> LiveDraw {
+    /// The picture `view` as a thing that can be drawn: its bind group, made now. `part` is the piece of it the callback's rectangle shows
+    /// (`visible_part`); the whole picture is `WHOLE`.
+    pub fn of(&self, device: &wgpu::Device, view: &wgpu::TextureView, part: [f32; 4]) -> LiveDraw {
+        use wgpu::util::DeviceExt;
+        let bytes: Vec<u8> = part.iter().flat_map(|v| v.to_ne_bytes()).collect();
+        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("frameling live picture part"), contents: &bytes, usage: wgpu::BufferUsages::UNIFORM });
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("frameling live picture"),
             layout: &self.layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) }],
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                wgpu::BindGroupEntry { binding: 2, resource: uniform.as_entire_binding() },
+            ],
         });
         LiveDraw { pipeline: self.pipeline.clone(), bind }
     }
@@ -142,6 +158,22 @@ impl egui_wgpu::CallbackTrait for LiveDraw {
     fn paint(&self, _info: egui::PaintCallbackInfo, pass: &mut wgpu::RenderPass<'static>, _res: &egui_wgpu::CallbackResources) {
         self.draw(pass);
     }
+}
+
+/// The whole picture.
+pub const WHOLE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
+
+/// A picture laid over `at` that reaches past the edge of the screen: the part of `at` that is on the screen, and which piece of the
+/// picture (left, top, width, height, each 0 to 1) belongs there. egui cuts the callback's rectangle to the screen, and a picture laid
+/// over the cut rectangle would be squeezed into it, so a box zoomed in past the window looked squashed while it was dragged. None when
+/// none of it is on the screen.
+pub fn visible_part(at: egui::Rect, screen: egui::Rect) -> Option<(egui::Rect, [f32; 4])> {
+    let on = at.intersect(screen);
+    if !(on.width() > 0.0 && on.height() > 0.0 && at.width() > 0.0 && at.height() > 0.0) {
+        return None;
+    }
+    let part = [(on.min.x - at.min.x) / at.width(), (on.min.y - at.min.y) / at.height(), on.width() / at.width(), on.height() / at.height()];
+    Some((on, part))
 }
 
 /// The shape to add to a painter: the live picture over `rect`.
@@ -207,7 +239,7 @@ mod tests {
         gpu.render_to_view(&scene(false), &live.create_view(&Default::default())).unwrap();
         let page = texture(&device, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
         let blend = LiveBlend::with_meet(&device, wgpu::TextureFormat::Rgba8Unorm, meet);
-        let draw = blend.of(&device, &live.create_view(&Default::default()));
+        let draw = blend.of(&device, &live.create_view(&Default::default()), WHOLE);
         let mut enc = device.create_command_encoder(&Default::default());
         {
             let view = page.create_view(&Default::default());
@@ -257,5 +289,40 @@ mod tests {
         };
         let off = worst(&live, &finished());
         assert!(off > 40, "the old way was only {off} off, so this test no longer shows the problem");
+    }
+}
+
+#[cfg(test)]
+mod visible_tests {
+    use super::*;
+
+    fn rect(x0: f32, y0: f32, x1: f32, y1: f32) -> egui::Rect {
+        egui::Rect::from_min_max(egui::pos2(x0, y0), egui::pos2(x1, y1))
+    }
+
+    #[test]
+    fn a_picture_wholly_on_the_screen_is_shown_whole() {
+        let (on, part) = visible_part(rect(100.0, 50.0, 400.0, 300.0), rect(0.0, 0.0, 1400.0, 900.0)).unwrap();
+        assert_eq!(on, rect(100.0, 50.0, 400.0, 300.0));
+        assert_eq!(part, WHOLE);
+    }
+
+    /// The box of a dragged shape zoomed far in: 4000 points wide, the screen 1400. The piece shown is the piece that is on the screen, at
+    /// the same scale on both sides: one picture point to one screen point, never the whole squeezed into what is left.
+    #[test]
+    fn a_picture_reaching_past_the_screen_shows_only_the_piece_that_is_on_it_at_the_same_scale() {
+        let at = rect(-1000.0, -300.0, 3000.0, 1700.0);
+        let screen = rect(0.0, 0.0, 1400.0, 900.0);
+        let (on, part) = visible_part(at, screen).unwrap();
+        assert_eq!(on, screen);
+        // The picture is 4000 x 2000 points; the piece starts 1000 in and 300 down, and is as big as the screen.
+        assert_eq!(part, [0.25, 0.15, 0.35, 0.45]);
+        assert_eq!(part[2] * at.width(), on.width());
+        assert_eq!(part[3] * at.height(), on.height());
+    }
+
+    #[test]
+    fn a_picture_wholly_off_the_screen_is_not_shown() {
+        assert!(visible_part(rect(2000.0, 0.0, 3000.0, 500.0), rect(0.0, 0.0, 1400.0, 900.0)).is_none());
     }
 }

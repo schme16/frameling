@@ -112,7 +112,7 @@ fn debug_scripts() {
 fn debug_weights() {
     for (t, f) in [("न", "Nunito"), ("ש", "Inter"), ("م", "Inter"), ("ส", "Nunito")] {
         for w in [400.0, 700.0] {
-            let spec = crate::shape::FontSpec { font: f.into(), size: 30.0, weight: w, italic: false };
+            let spec = crate::shape::FontSpec { font: f.into(), size: 30.0, weight: w, italic: false, stretch: 100.0 };
             println!("{t} {w}: {:.2}", crate::shape::measure(t, &spec));
         }
     }
@@ -194,6 +194,21 @@ mod editing {
         assert_eq!(word_step("hello big world", 10, false), 6);
         assert_eq!(word_at("hello big world", 7), (6, 9));
         assert_eq!(word_at("hello big world", 5), (5, 6));
+        assert_eq!(word_at("I don't know", 4), (2, 7), "an apostrophe inside a word is part of it");
+        assert_eq!(word_at("'hi' there", 0), (0, 1));
+    }
+
+    #[test]
+    fn a_double_click_takes_the_word_and_dragging_on_takes_whole_words() {
+        let t = "hello big world";
+        assert_eq!(word_clicked(t, 2), (0, 5));
+        assert_eq!(word_clicked(t, 5), (0, 5), "the right half of the last letter is still the word");
+        assert_eq!(word_clicked(t, 15), (10, 15));
+        assert_eq!(word_clicked("hello\nyou", 5), (0, 5), "at the end of a line too");
+        assert_eq!(word_clicked("", 0), (0, 0));
+        assert_eq!(word_drag(t, (6, 9), 7), (6, 9), "a shaky hand changes nothing");
+        assert_eq!(word_drag(t, (6, 9), 12), (6, 15));
+        assert_eq!(word_drag(t, (6, 9), 3), (9, 0));
     }
 
     #[test]
@@ -249,6 +264,26 @@ fn text_becomes_a_filled_shape() {
     assert!(xs.iter().cloned().fold(f64::INFINITY, f64::min) >= 9.0);
     assert!(ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max) <= 82.0);
     assert!(crate::convert::text_to_fill(&serde_json::json!({"text": "  ", "font": "Nunito", "size": 20, "weight": 400, "align": "left", "color": "#000", "opacity": 1, "transform": {"x": 0, "y": 0, "scaleX": 1, "scaleY": 1, "rotation": 0, "skew": 0}}), "f").is_none());
+}
+
+#[test]
+fn highlighted_words_are_drawn_and_traced_in_their_own_colour() {
+    let shape = serde_json::json!({"id": "t", "type": "text", "text": "Hi you", "font": "Nunito", "size": 60, "weight": 700, "align": "left", "color": "#112233", "opacity": 1,
+        "parts": [{"from": 3, "to": 6, "color": "#ff0000"}], "transform": {"x": 10, "y": 80, "scaleX": 1, "scaleY": 1, "rotation": 0, "skew": 0}});
+    let pieces = crate::draw::pieces(&shape);
+    assert!(pieces.iter().any(|p| p.color.as_deref() == Some("#ff0000")));
+    assert!(pieces.iter().any(|p| p.color.is_none()), "the rest stay the text's colour");
+    let by = crate::convert::text_outlines_by_colour(&shape);
+    assert_eq!(by.iter().map(|b| b.0.clone()).collect::<Vec<_>>(), vec![None, Some("#ff0000".to_string())]);
+    let mut n = 0;
+    let made = crate::convert::text_to_shapes(&shape, &mut |p| {
+        n += 1;
+        format!("{p}{n}")
+    });
+    assert_eq!(made.iter().map(|m| m["color"].as_str().unwrap_or("")).collect::<Vec<_>>(), ["#112233", "#ff0000"]);
+    assert_eq!(made[0]["group"], made[1]["group"], "the colours stay together");
+    let svg = crate::svg::text_to_svg(&shape);
+    assert!(svg.contains("fill=\"#ff0000\""), "{svg}");
 }
 
 mod swapping {
@@ -344,4 +379,93 @@ fn pixel_text_is_laid_out_as_todays_is() {
             assert_eq!(inside_text(&l, x, y, 1), pr["inside"].as_bool().unwrap(), "{name}: inside at {x},{y}");
         }
     }
+}
+
+mod parts_of_text {
+    use crate::draw::{bounds, pieces, prepared};
+    use crate::edit::{index_at, selection_boxes, spot};
+    use serde_json::{json, Value};
+
+    fn text(parts: Value) -> Value {
+        let mut t = json!({"type": "text", "text": "one two\nsix", "font": "Nunito", "size": 40, "weight": 400, "align": "left", "color": "#000000", "opacity": 1, "transform": {"x": 0, "y": 0, "rotation": 0, "scaleX": 1, "scaleY": 1, "skew": 0}});
+        if parts.is_array() {
+            t["parts"] = parts;
+        }
+        t
+    }
+
+    #[test]
+    fn a_bigger_word_pushes_the_next_along_and_its_line_taller() {
+        let (a, b) = (prepared(&text(Value::Null)), prepared(&text(json!([{"from": 4, "to": 7, "size": 80}]))));
+        assert_eq!(a.layout.glyphs[..4].iter().map(|g| g.x).collect::<Vec<_>>(), b.layout.glyphs[..4].iter().map(|g| g.x).collect::<Vec<_>>());
+        let (wa, wb) = (a.layout.glyphs[4].w, b.layout.glyphs[4].w);
+        assert!((wb - wa * 2.0).abs() < 0.2, "{wa} {wb}");
+        assert_eq!((b.layout.lines[0].size, b.layout.lines[1].size), (80.0, 40.0));
+        assert_eq!(b.layout.lines[1].y, 48.0, "the second line is a small one, so it sits a small line below");
+        let second = prepared(&text(json!([{"from": 8, "to": 11, "size": 80}])));
+        assert_eq!(second.layout.lines[1].y, 96.0, "a line of big letters makes room above itself");
+        assert!(bounds(&text(json!([{"from": 4, "to": 7, "size": 80}]))).h > bounds(&text(Value::Null)).h);
+    }
+
+    #[test]
+    fn each_stretch_is_drawn_and_written_in_its_own_font() {
+        let t = text(json!([{"from": 4, "to": 7, "font": "Inter", "weight": 700}]));
+        assert_eq!(pieces(&t).len(), 3, "one, two, and the second line");
+        let svg = crate::svg::text_to_svg(&t);
+        assert!(svg.contains("Inter") && svg.contains("font-weight=\"700\"") && svg.contains(">two</text>") && svg.contains(">one </text>"), "{svg}");
+        assert!(!crate::svg::text_to_svg(&text(Value::Null)).contains("Inter"));
+    }
+
+    #[test]
+    fn the_caret_and_the_highlight_follow_the_sizes() {
+        let t = text(json!([{"from": 4, "to": 7, "size": 80}]));
+        let (p, words) = (prepared(&t), "one two\nsix");
+        assert_eq!((spot(words, &p.layout, 1).size, spot(words, &p.layout, 5).size, spot(words, &p.layout, 7).size, spot(words, &p.layout, 11).size), (40.0, 80.0, 80.0, 40.0));
+        assert_eq!(selection_boxes(words, &p.layout, 4, 7)[0].0.h, 84.0);
+        for i in 0..=11 {
+            let s = spot(words, &p.layout, i);
+            assert_eq!(index_at(words, &p.layout, s.x, s.y), i);
+        }
+    }
+
+    #[test]
+    fn swapping_fonts_finds_and_changes_the_font_of_a_part() {
+        use crate::swap::{apply_font_swap, collect_font_uses};
+        let doc = json!({"width": 10, "height": 10, "layers": [{"id": "l", "name": "Layer", "kind": "vector", "cels": [{"id": "c", "start": 0, "drawingId": "d"}]}], "drawings": {"d": {"id": "d", "kind": "vector", "shapes": [text(json!([{"from": 4, "to": 7, "font": "Gone"}]))]}}});
+        let uses = collect_font_uses(&doc, &|f| f != "Gone");
+        assert_eq!(uses.iter().map(|u| (u.font.as_str(), u.missing)).collect::<Vec<_>>(), vec![("Gone", true), ("Nunito", false)]);
+        let mut store = fl_doc::store::Store::new(doc);
+        let plan = [("gone".to_string(), "Inter".to_string())].into_iter().collect();
+        let mut n = 0;
+        store.update("Swap", |d| n = apply_font_swap(d, &plan, &["d".to_string()]), Default::default());
+        assert_eq!((n, store.doc()["drawings"]["d"]["shapes"][0]["parts"][0]["font"].as_str()), (1, Some("Inter")));
+    }
+}
+
+#[test]
+fn a_family_s_condensed_and_wide_faces_can_be_picked_by_width() {
+    use crate::fonts::{width_name, widths};
+    assert_eq!((width_name(75.0), width_name(87.5), width_name(100.0), width_name(90.0)), ("Condensed".into(), "Semi-condensed".into(), "Normal".into(), "90%".into()));
+    assert_eq!(widths("No such family here"), vec![100.0]);
+    // The width is kept, read back and written to SVG; normal is left out.
+    let v = serde_json::json!({"type": "text", "text": "Hi", "font": "Nunito", "size": 40, "stretch": 75, "transform": {}});
+    let st = crate::style::TextStyle::from_value(&v);
+    assert_eq!((st.stretch, st.spec().stretch), (75.0, 75.0));
+    assert_eq!(crate::style::TextStyle::from_value(&serde_json::json!({"text": "Hi"})).stretch, 100.0);
+    // Where a family here has a narrower face, text in it is narrower.
+    for fam in ["DejaVu Sans", "Liberation Sans", "Noto Sans", "Arial"] {
+        let w = widths(fam);
+        let Some(&narrow) = w.iter().find(|w| **w < 100.0) else { continue };
+        for weight in [400.0, 700.0] {
+            let at = |stretch: f64| crate::shape::measure("Hamburgefonstiv", &crate::shape::FontSpec { font: fam.into(), size: 40.0, weight, italic: false, stretch });
+            assert!(at(narrow) < at(100.0) * 0.97, "{fam} {weight} at {narrow}%: {} against {}", at(narrow), at(100.0));
+        }
+        // And drawn: a text shape that asks for it is narrower on the page.
+        let shape = |stretch: f64| serde_json::json!({"type": "text", "text": "Hamburger Shack", "font": fam, "size": 56, "weight": 700, "stretch": stretch, "lineHeight": 1.2, "letterSpacing": 0, "align": "left", "transform": {"x": 0, "y": 0, "scaleX": 1, "scaleY": 1, "rotation": 0, "skew": 0}});
+        let wide = |v: serde_json::Value| crate::draw::bounds(&v).w;
+        assert!(wide(shape(narrow)) < wide(shape(100.0)) * 0.97, "drawn {} against {}", wide(shape(narrow)), wide(shape(100.0)));
+        eprintln!("{fam}: {w:?}");
+        return;
+    }
+    eprintln!("no family here with a narrower face");
 }

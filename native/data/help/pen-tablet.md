@@ -6,7 +6,7 @@ Plug your tablet in, pick the **Brush** (**B**) and draw. Most pens need nothing
 - **Light touch, fainter line.** Brush and Pencil can fade the whole line when you press lightly.
 - **Leaning.** Lay the pen over for a bigger mark, up to twice the size, like shading with the side of a pencil. Switch on **Leaning changes size**.
 - **Eraser end.** Flip the pen over to erase. It goes back to your tool after. (Linux: see below.)
-- **Pen buttons.** The button nearest the tip picks a colour while held. The other one moves the page. You can change both, and swap them if they arrive the wrong way round.
+- **Pen buttons.** The button nearest the tip picks a colour while held. The other one moves the page. You can change or swap both. Sent as a middle click, a button still does only that.
 - **Hovering.** You see a ring the size of your brush, with a faint inner ring for the smallest mark a light touch makes.
 - **Stabilizer.** Every drawing tool has a slider, at a gentle 12% to start with. **Pull string** hangs the brush on a rope behind your pen. **Average** smooths your last few moves. It steadies a mouse too.
 

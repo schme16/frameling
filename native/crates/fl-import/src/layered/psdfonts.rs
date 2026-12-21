@@ -223,7 +223,7 @@ pub fn settle_text(file: &mut LayeredFile, env: &FontEnv) {
 
 /// The text of a paragraph layer with a line break wherever the box would have wrapped it.
 pub fn break_paragraph(n: &TextNode, measure: &dyn Fn(&str, &FontSpec) -> f64) -> String {
-    let spec = FontSpec { font: n.font.clone(), size: n.size, weight: n.weight, italic: n.italic };
+    let spec = FontSpec { font: n.font.clone(), size: n.size, weight: n.weight, italic: n.italic, stretch: 100.0 };
     let width = |t: &str| measure(t, &spec) + (t.chars().count().saturating_sub(1)) as f64 * n.letter_spacing;
     let limit = n.wrap.unwrap_or(f64::INFINITY);
     let mut out: Vec<String> = Vec::new();

@@ -153,10 +153,9 @@ pub fn fit_tool_size(size: ToolSize, compact: bool) -> ToolSize {
 /// How many buttons across the rail starts with on a small screen, so every group is a row or two and the rail does not scroll.
 pub const COMPACT_ACROSS: f64 = 4.0;
 
-/// The rail's starting width on a small screen: four buttons across, and never less than the Pixels | Vectors switch needs. A width you
-/// pulled to yourself is kept.
+/// The rail's starting width on a small screen: four buttons across. A width you pulled to yourself is kept.
 pub fn compact_rail_width(s: &crate::app::dock::toolrail::width::RailSizes) -> f64 {
-    (s.tool * COMPACT_ACROSS + s.gap * (COMPACT_ACROSS - 1.0) + s.pad).max(crate::app::dock::toolrail::width::switch_room(s.look))
+    s.tool * COMPACT_ACROSS + s.gap * (COMPACT_ACROSS - 1.0) + s.pad
 }
 
 /// The sizes the built-in workspaces start their panels at, the only ones that give way on a small screen, and how much of its size a

@@ -47,6 +47,7 @@ pub fn show(ui: &mut Ui, env: &Env, rect: Rect, text: &mut String, first_frame: 
         .margin(egui::Margin::symmetric(5, 0))
         .char_limit(MAX_NAME)
         .desired_width(rect.width())
+        .min_size(rect.size())
         .align(egui::Align2::LEFT_CENTER)
         .show(&mut child);
     if first_frame {
@@ -62,8 +63,13 @@ pub fn show(ui: &mut Ui, env: &Env, rect: Rect, text: &mut String, first_frame: 
     }
     // A press anywhere else keeps the name at once (the text box itself only lets go on the click's release).
     let away = ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !rect.contains(p)));
-    if out.response.lost_focus() || enter || away {
-        return NameBox::Keep;
+    match crate::app::controls::leave_of(enter, false, false, out.response.lost_focus(), away).keep(crate::app::controls::away_keeps) {
+        Some(true) => return NameBox::Keep,
+        Some(false) => {
+            ui.memory_mut(|m| m.surrender_focus(id));
+            return NameBox::Cancel;
+        }
+        None => {}
     }
     NameBox::Open
 }

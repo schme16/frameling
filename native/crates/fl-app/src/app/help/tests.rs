@@ -379,3 +379,45 @@ mod window {
         }
     }
 }
+
+// ---------------------------------------------------------------- re-recording (FL_BLESS=1, see `app/bless.rs`)
+
+/// Rewrites the help goldens that follow the help topics: each topic's parse (a topic that still matches keeps what is there), the
+/// contents' sections, and what the search finds.
+#[test]
+fn bless_help() {
+    if !crate::app::bless::on() {
+        return;
+    }
+    let reg = registry();
+    let topics = reg.all_help();
+    let old = load("parse.json.gz");
+    let mut parse: Vec<Value> = Vec::new();
+    for t in &topics {
+        let body = reg.help_body(t);
+        let blocks = markdown::parse_blocks(&body);
+        let heads: Vec<Value> = blocks.iter().filter_map(|b| if let markdown::Block::Heading { text, .. } = b { Some(Value::String(text.clone())) } else { None }).collect();
+        let fresh = serde_json::json!({"id": t.id, "blocks": blocks_json(&blocks), "plain": markdown::plain(&body), "headings": heads});
+        let kept = old.as_array().unwrap().iter().find(|o| o["id"] == t.id.as_str() && o["blocks"] == fresh["blocks"] && o["plain"] == fresh["plain"] && o["headings"] == fresh["headings"]);
+        parse.push(kept.cloned().unwrap_or(fresh));
+    }
+    crate::app::bless::write("help/parse.json.gz", &Value::Array(parse));
+
+    let index = Index::build(&reg, &topics);
+    let mut g = load("search.json.gz");
+    g["sections"] = Value::Array(search::sections(&topics).into_iter().map(|s| serde_json::json!({"name": s.name, "ids": s.topics.iter().map(|t| t.id.clone()).collect::<Vec<_>>()})).collect());
+    for i in 0..g["queries"].as_array().unwrap().len() {
+        let query = g["queries"][i]["q"].as_str().unwrap().to_string();
+        let hits = index.search(&query, 14);
+        let want = g["queries"][i]["hits"].as_array().unwrap().clone();
+        let same = hits.len() == want.len()
+            && hits.iter().zip(&want).all(|(h, w)| {
+                h.topic.id == w["id"].as_str().unwrap() && h.anchor.as_deref() == w["anchor"].as_str() && h.heading.as_deref() == w["heading"].as_str() && h.snippet == w["snippet"].as_str().unwrap() && (h.score - w["score"].as_f64().unwrap()).abs() < 1e-9
+            });
+        if !same {
+            let new: Vec<Value> = hits.iter().map(|h| serde_json::json!({"id": h.topic.id, "anchor": h.anchor, "heading": h.heading, "snippet": h.snippet, "score": h.score})).collect();
+            g["queries"][i]["hits"] = Value::Array(new);
+        }
+    }
+    crate::app::bless::write("help/search.json.gz", &g);
+}

@@ -24,4 +24,5 @@ Pixels can't be turned or squashed without being picked again, so that part is l
 
 - Typing exact numbers in the **Position and size** boxes does the same thing as dragging, so a typed turn and a dragged turn agree. See [Exact position and size](help:selection-numbers).
 - **Ctrl+Z** while a transform is open puts it back (nothing has landed yet). Changing frame or layer does too.
+- With [several layers picked](help:layers-pick-several) and nothing selected, the box goes round all of them, and dragging in it moves them together.
 - The Select tool still moves, resizes and turns; Transform adds the sides, slanting and the pivot.

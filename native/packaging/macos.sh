@@ -32,5 +32,5 @@ stage=$work/dmg
 mkdir -p "$stage"
 cp -R "$app" "$stage/"
 ln -s /Applications "$stage/Applications"
-hdiutil create -volname "Frameling Native" -srcfolder "$stage" -ov -format UDZO "$out/$name.dmg" > /dev/null
+hdiutil create -volname "Frameling" -srcfolder "$stage" -ov -format UDZO "$out/$name.dmg" > /dev/null
 ls -l "$out"

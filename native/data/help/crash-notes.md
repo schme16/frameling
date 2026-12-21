@@ -8,10 +8,12 @@ If Frameling crashed last time, a dazed **Quill** meets you when you open it aga
 
 **Later:** the command **Send the notes from the last crash** brings him back with the same notes, whatever you said before.
 
-**How Frameling knows:** when it starts it leaves a small file in its own folder, and when it quits properly it takes the file away. If the file is still there next time, it didn't quit properly. Every half minute Frameling also writes the time and those two memory numbers into that same file, and only ever the latest and the biggest or smallest, so it never grows. It stays on your computer, and it is only looked at after a crash.
+**How Frameling knows:** when it starts it leaves a small file in its own folder, and when it quits properly it takes the file away. If the file is still there next time, it didn't quit properly. Every half minute it also writes the time and those two memory numbers into that file (only the latest, biggest or smallest, so it never grows). It stays on your computer and is only looked at after a crash.
 
 **Good to know:**
 - He turns up once per crash, and never after you closed Frameling the usual way.
+- If your drawing was saved as Frameling stopped, he says so, and it waits for you on the start screen.
+- With **Show Quill** off, a small card in the corner says the same things.
 - Only a beta build can send. A copy without a way to send still has Quill say what happened, and then leaves it there.
 - With **Let me send reports to the makers** off in Preferences > Diagnostics, he doesn't offer to send anything.
 - If the notes won't go, Frameling says why in plain words and you can try again.

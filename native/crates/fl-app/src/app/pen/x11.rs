@@ -102,6 +102,23 @@ pub(super) struct Devices {
     pub gate: Gate,
 }
 
+impl Devices {
+    /// Writes down that a real mouse moved, or that the pen pressed, so a frame can tell whose click the window was told of.
+    fn note_use(&self, event: &Event, status: &SharedStatus, got: f64) {
+        match event {
+            Event::XinputRawMotion(e) if self.mice.contains(&e.sourceid) => status.update(|s| s.mouse_at = Some(got)),
+            Event::XinputRawButtonPress(e) if self.pens.contains_key(&e.sourceid) => status.update(|s| s.pen_press_at = Some(got)),
+            _ => {}
+        }
+    }
+}
+
+/// A mouse a tablet's driver makes up to send the pen's buttons through: what it does is the pen's doing.
+fn made_up_mouse(name: &str) -> bool {
+    let n = name.to_lowercase();
+    n.contains("opentabletdriver") || n.contains("tablet")
+}
+
 /// Raw events reach every client whatever window the pointer is over, so the pen's presses on a screenshot tool's overlay, a dialog or any other
 /// window would arrive here as strokes. The gate keeps what the pen does over another window out. A press that starts over this window stays
 /// ours until it lifts (a stroke runs on past the edge, as it does with the mouse); a press that starts elsewhere is never ours.
@@ -312,6 +329,7 @@ fn run(queue: &Queue, status: &SharedStatus, buttons: &sample::Buttons, win: &Wi
             if !is_own(&event) {
                 continue;
             }
+            devices.note_use(&event, status, got);
             changed |= match event {
                 Event::XinputRawMotion(e) => {
                     let lag = lag_of(e.time, &mut offset);
@@ -420,7 +438,7 @@ fn scan(conn: &impl Connection, atoms: &Atoms) -> anyhow::Result<Devices> {
         } else if let Some(pressure) = pressure {
             log::info!("pen: {name} (id {}), {} pressure levels, tilt {}, twist {}", info.deviceid, (pressure.max - pressure.min) as u32 + 1, if tilt[0].is_some() { "yes" } else { "no" }, if twist.is_some() { "yes" } else { "no" });
             out.pens.insert(info.deviceid, PenDev { id: info.deviceid, name, master: info.attachment, pressure, tilt, twist, values: HashMap::new(), tip: false, barrels: 0, stand_in_pressure: None, stand_in_ramp: Vec::new(), ramp_at: 0 });
-        } else if relative {
+        } else if relative && !made_up_mouse(&name) {
             out.mice.push(info.deviceid);
         } else if name.to_lowercase().contains("pad") {
             out.pads.insert(info.deviceid);

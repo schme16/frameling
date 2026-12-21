@@ -9,11 +9,13 @@ use crate::app::dock::panel::{Panel, PanelCx};
 use crate::app::shell::theme::font;
 use crate::app::shell::tip::TipExt;
 use crate::app::shell::icons::Icons;
+use crate::app::shell::menu_ui::{self, Node};
 use crate::app::shell::widgets::{layout_fit, themed_scroll, with_alpha};
 use egui::{pos2, vec2, Color32, CornerRadius, Id, Rect, Response, Sense, Stroke, StrokeKind, Ui};
 use fl_doc::jv::{f, f_or, list, s};
 use fl_doc::tiles::data::{data_default, DATA_TYPES};
 use fl_doc::tiles::model::{find_tile, tiles_of};
+use fl_doc::tiles::selection::GROUP_ACTIONS;
 use fl_doc::tiles::terrain::{mode_of, mode_uses, Mode, MODES, PEERING};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -25,7 +27,6 @@ const CELL_H: f32 = 86.0 + GAP;
 
 /// What a click or a typed word asked for, done once the panel has finished reading the document.
 enum Act {
-    Pick(u32),
     Edit(u32),
     Rename(u32, String),
     Move(u32, i64),
@@ -48,6 +49,20 @@ enum Act {
     Mode(Mode),
     TerrainOf(u32, Option<u32>),
     Edge(u32, &'static str, Option<u32>),
+    Duplicate(u32),
+    Flip(u32, bool),
+    DuplicateFlipped(u32, bool),
+    StartRename(u32, String),
+    /// A click with the keys that were held: Ctrl (or Cmd) and Shift.
+    Select(u32, bool, bool),
+    /// Back to the one tile you paint with.
+    ClearSel,
+    /// Drop chosen tiles that are gone.
+    Tidy,
+    /// Something done to the chosen group, with the tiles it was chosen on: copies (flipped across when Some(true), up and down when Some(false)), flip, delete.
+    DupMany(Vec<u32>, Option<bool>),
+    FlipMany(Vec<u32>, bool),
+    DeleteMany(Vec<u32>),
 }
 
 pub struct TilesetPanel {
@@ -63,11 +78,13 @@ pub struct TilesetPanel {
     new_value_type: usize,
     terrain_names: HashMap<u32, String>,
     height: f32,
+    /// The right-click menu of a tile: its key, its name, where it opened.
+    menu: Option<(u32, String, Rect, menu_ui::State)>,
 }
 
 impl TilesetPanel {
     pub fn new(hub: TileHub) -> TilesetPanel {
-        TilesetPanel { hub, thumbs: Thumbs::default(), renaming: 0, rename_text: String::new(), drag: None, size_text: None, value_editing: None, value_text: HashMap::new(), new_value: String::new(), new_value_type: 1, terrain_names: HashMap::new(), height: 260.0 }
+        TilesetPanel { hub, thumbs: Thumbs::default(), renaming: 0, rename_text: String::new(), drag: None, size_text: None, value_editing: None, value_text: HashMap::new(), new_value: String::new(), new_value_type: 1, terrain_names: HashMap::new(), height: 260.0, menu: None }
     }
 
     fn thumb(&mut self, ui: &Ui, doc: &Value, blobs: &fl_format::load::Blobs, tile: &Value, frame: f64) -> Option<(egui::TextureId, ())> {
@@ -119,6 +136,16 @@ fn with_tip(r: Response, id: &str, tip: &str) {
         (None, false) => void(r.tip(tip)),
         _ => {}
     }
+}
+
+/// How typing in a box ended this frame, by the one rule every text box follows: Enter and Tab keep what was typed, Esc puts it back, and
+/// a click away does what the person chose for it. Some(true) keep, Some(false) put back, None still typing (or not in the box at all).
+fn ended(ui: &Ui, r: &Response) -> Option<bool> {
+    if !(r.has_focus() || r.lost_focus()) {
+        return None;
+    }
+    let (enter, escape, tab) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape), i.key_pressed(egui::Key::Tab)));
+    controls::leave_of(enter, escape, tab, r.lost_focus(), false).keep(controls::away_keeps)
 }
 
 /// A small label above a field in a form: only as wide as its words, so the fields beside it keep their room.
@@ -252,6 +279,16 @@ impl Panel for TilesetPanel {
             let ts = doc.get("tileset").filter(|x| x.is_object());
             let tiles = tiles_of(doc);
             let chosen = if find_tile(doc, t.ui.brush).is_some() { t.ui.brush } else { 0 };
+            // The tiles chosen together (two or more), in the order of the set.
+            let order: Vec<u32> = tiles.iter().map(|x| f(x, "key") as u32).collect();
+            let group = t.ui.sel.group(&order);
+            if !t.ui.sel.keys.is_empty() && t.ui.sel.keys != group {
+                acts.push(Act::Tidy);
+            }
+            // Esc goes back to one tile, when the pointer is over the panel and nothing else is using the key.
+            if !group.is_empty() && self.menu.is_none() && self.renaming == 0 && ui.rect_contains_pointer(ui.max_rect()) && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                acts.push(Act::ClearSel);
+            }
             let (before, mut used) = (self.height, 0.0);
             let blobs = &store.blobs;
             let has_map = list(doc, "layers").iter().any(|l| s(l, "kind") == Some("tilemap"));
@@ -289,28 +326,38 @@ impl Panel for TilesetPanel {
                         }
                         ui.add_space(8.0);
                     }
-                    // The bar: new, copy, draw, delete on the left, then tile mode and the size.
-                    ui.horizontal(|ui| {
+                    // The tiles at the left and what the picked one does (its parts, terrain) at the right, when the room is wide; the
+                    // tiles first and the parts under them when it is not.
+                    let mut two = crate::app::dock::flow::Two::new(ui, 460.0, 300.0, 300.0, 520.0);
+                    {
+                    let ui = two.left(ui);
+                    // The bar: new, copy, draw, delete on the left, then tile mode and the size (which drop to a second row in a narrow dock).
+                    ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing.x = 2.0;
                         if icon_button(ui, sk, icons, "tz-new", "plus", 30.0, "New tile", true, false) {
                             acts.push(Act::Run("tiles.new"));
                         }
-                        if icon_button(ui, sk, icons, "tz-dup", "duplicate", 30.0, "Duplicate tile", chosen != 0, false) {
+                        let many = |verb: &str, one: &str| if group.is_empty() { one.to_string() } else { format!("{verb} {} tiles", group.len()) };
+                        if icon_button(ui, sk, icons, "tz-dup", "duplicate", 30.0, &many("Duplicate", "Duplicate tile"), chosen != 0, false) {
                             acts.push(Act::Run("tiles.duplicate"));
                         }
-                        if icon_button(ui, sk, icons, "tz-draw", "pencil", 30.0, "Draw this tile on the canvas", chosen != 0, false) {
+                        if icon_button(ui, sk, icons, "tz-draw", "pencil", 30.0, "Draw this tile on the canvas", chosen != 0 && group.is_empty(), false) {
                             acts.push(Act::Run("tiles.edit"));
                         }
-                        if icon_button(ui, sk, icons, "tz-del", "trash", 30.0, "Delete tile", chosen != 0, false) {
+                        if icon_button(ui, sk, icons, "tz-del", "trash", 30.0, &many("Delete", "Delete tile"), chosen != 0, false) {
                             acts.push(Act::Run("tiles.delete"));
                         }
                         let (w, h) = ts.map_or((16.0, 16.0), |x| (f_or(x, "tileWidth", 16.0), f_or(x, "tileHeight", 16.0)));
                         let label = format!("{w} \u{d7} {h}");
                         let pill = ui.painter().layout_no_wrap(label, font(look, 400, look.metrics().fs_small), pal.text);
                         let pw = pill.size().x + 20.0;
-                        // The size pill sits at the far right, with tile mode just before it.
-                        let room = (ui.available_width() - pw - 30.0 - 4.0).max(0.0);
-                        ui.add_space(room);
+                        // The size pill sits at the far right, with tile mode just before it, when the row has room for all of it after the four
+                        // buttons already in it. When it hasn't, the two wrap to a second row; a space that overshoots would make the whole panel
+                        // wider than its dock and push the tiles under the right edge.
+                        let room = ui.available_width() - 4.0 * 32.0 - pw - 30.0 - 6.0;
+                        if room > 0.0 {
+                            ui.add_space(room);
+                        }
                         if icon_button(ui, sk, icons, "tz-mode", "tile-mode", 30.0, "Tile mode: show the drawing repeated around itself, and wrap drawing across the edges (Shift+T)", true, ui_state.tile_mode) {
                             acts.push(Act::Run("tiles.tileMode"));
                         }
@@ -389,26 +436,32 @@ impl Panel for TilesetPanel {
                             acts.push(Act::Run("tiles.newAndDraw"));
                         }
                     } else {
-                        self.grid(ui, sk, doc, blobs, tiles, frame, chosen, editing, &mut acts);
+                        self.grid(ui, sk, doc, blobs, tiles, frame, chosen, &group, editing, &mut acts);
                     }
                     if !tiles.is_empty() && !has_map {
                         ui.add_space(8.0);
                         controls::tip(ui, sk, "To paint a level with these tiles, add a tilemap layer.");
                         ui.add_space(4.0);
-                        if controls::button(ui, sk, "tz-layer", "Add a tilemap layer", false, true).clicked() {
+                        if controls::button(ui, sk, "tz-layer", "New tile layer", false, true).clicked() {
                             acts.push(Act::Run("tiles.addLayer"));
                         }
                     }
+                    }
                     if !tiles.is_empty() {
-                        ui.add_space(8.0);
-                        // The line above the picked tile's parts (`.tz-props`).
-                        let (lr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-                        ui.painter().rect_filled(lr, 0.0, pal.line);
-                        ui.add_space(8.0);
+                        let split = two.is_split();
+                        let ui = two.right(ui);
+                        if !split {
+                            ui.add_space(8.0);
+                            // The line above the picked tile's parts (`.tz-props`).
+                            let (lr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+                            ui.painter().rect_filled(lr, 0.0, pal.line);
+                            ui.add_space(8.0);
+                        }
                         let tile = find_tile(doc, if editing != 0 { editing } else { chosen });
                         self.props(ui, sk, icons, doc, blobs, ts, tile, &ui_state, &mut acts);
                         ui.add_space(6.0);
                     }
+                    two.finish(ui);
                 });
                 used = ui.min_rect().bottom() - top;
             });
@@ -417,13 +470,104 @@ impl Panel for TilesetPanel {
                 ui.ctx().request_repaint();
             }
         }
+        self.tile_menu(ui, cx, &mut acts);
         self.apply(acts, cx);
     }
 }
 
 impl TilesetPanel {
+    /// A tile's right-click menu: draw it, rename, duplicate (plain or flipped), flip the tile itself, delete. On one of several chosen
+    /// tiles it is the menu for all of them, with only what makes sense for many.
+    fn tile_menu(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, acts: &mut Vec<Act>) {
+        let Some((key, name, anchor, mut st)) = self.menu.take() else { return };
+        let cmd = |id: &str, label: &str| Node::Command { id: id.into(), label: label.into(), caps: vec![], enabled: true, checked: false, why: None };
+        let group = {
+            let (stb, t) = (cx.store.borrow(), self.hub.tiles.borrow());
+            let order = t.order(&stb);
+            t.ui.sel.group(&order)
+        };
+        if group.contains(&key) {
+            let rows = group_rows(group.len());
+            let res = menu_ui::dropdown(ui.ctx(), &mut st, anchor, &rows, &cx.pal, cx.look, cx.shell.icons_mut(), &[anchor]);
+            match res.run.as_deref() {
+                Some("dup") => acts.push(Act::DupMany(group, None)),
+                Some("dupX") => acts.push(Act::DupMany(group, Some(true))),
+                Some("dupY") => acts.push(Act::DupMany(group, Some(false))),
+                Some("flipX") => acts.push(Act::FlipMany(group, true)),
+                Some("flipY") => acts.push(Act::FlipMany(group, false)),
+                Some("delete") => acts.push(Act::DeleteMany(group)),
+                _ => {
+                    if st.open.is_some() {
+                        self.menu = Some((key, name, anchor, st));
+                    }
+                }
+            }
+            return;
+        }
+        // Where it stands in the set, for Move earlier and Move later (the same move a drag makes).
+        let (at, count) = {
+            let st = cx.store.borrow();
+            let tiles = list(&st.doc()["tileset"], "tiles");
+            (tiles.iter().position(|t| f(t, "key") as u32 == key), tiles.len())
+        };
+        let step = |id: &str, label: &str, on: bool, why: &str| Node::Command { id: id.into(), label: label.into(), caps: vec![], enabled: on, checked: false, why: (!on).then(|| why.to_string()) };
+        let rows = vec![
+            Node::Heading(name.clone()),
+            cmd("edit", "Draw this tile"),
+            cmd("rename", "Rename"),
+            Node::Separator,
+            cmd("dup", "Duplicate"),
+            cmd("dupX", "Duplicate flipped across"),
+            cmd("dupY", "Duplicate flipped up and down"),
+            Node::Separator,
+            Node::Command { id: "flipX".into(), label: "Flip across".into(), caps: vec![], enabled: true, checked: false, why: Some("Flips the tile itself, so every place it's used flips too".into()) },
+            Node::Command { id: "flipY".into(), label: "Flip up and down".into(), caps: vec![], enabled: true, checked: false, why: Some("Flips the tile itself, so every place it's used flips too".into()) },
+            Node::Separator,
+            step("earlier", "Move earlier in the set", at.is_some_and(|i| i > 0), "It is already first in the set."),
+            step("later", "Move later in the set", at.is_some_and(|i| i + 1 < count), "It is already last in the set."),
+            Node::Separator,
+            cmd("delete", "Delete"),
+        ];
+        let res = menu_ui::dropdown(ui.ctx(), &mut st, anchor, &rows, &cx.pal, cx.look, cx.shell.icons_mut(), &[anchor]);
+        match res.run.as_deref() {
+            Some("edit") => acts.push(Act::Edit(key)),
+            Some("rename") => acts.push(Act::StartRename(key, name)),
+            Some("dup") => acts.push(Act::Duplicate(key)),
+            Some("dupX") => acts.push(Act::DuplicateFlipped(key, true)),
+            Some("dupY") => acts.push(Act::DuplicateFlipped(key, false)),
+            Some("flipX") => acts.push(Act::Flip(key, true)),
+            Some("flipY") => acts.push(Act::Flip(key, false)),
+            Some("earlier") => acts.extend(at.map(|i| Act::Move(key, i as i64 - 1))),
+            Some("later") => acts.extend(at.map(|i| Act::Move(key, i as i64 + 1))),
+            Some("delete") => acts.push(Act::Run("tiles.delete")),
+            _ => {
+                if st.open.is_some() {
+                    self.menu = Some((key, name, anchor, st));
+                }
+            }
+        }
+    }
+}
+
+/// The menu for a group of tiles: the actions that mean the same for many, and none that only mean one (draw, rename, move).
+fn group_rows(n: usize) -> Vec<Node> {
+    let row = |id: &str| {
+        let label = GROUP_ACTIONS.iter().find(|a| a.0 == id).map_or("", |a| a.1);
+        let why = id.starts_with("flip").then(|| "Flips each tile itself, so every place it's used flips too".to_string());
+        Node::Command { id: id.into(), label: label.into(), caps: vec![], enabled: true, checked: false, why }
+    };
+    let mut rows = vec![Node::Heading(format!("{n} tiles"))];
+    rows.extend(["dup", "dupX", "dupY"].map(row));
+    rows.push(Node::Separator);
+    rows.extend(["flipX", "flipY"].map(row));
+    rows.push(Node::Separator);
+    rows.push(row("delete"));
+    rows
+}
+
+impl TilesetPanel {
     #[allow(clippy::too_many_arguments)]
-    fn grid(&mut self, ui: &mut Ui, sk: Skin, doc: &Value, blobs: &fl_format::load::Blobs, tiles: &[Value], frame: f64, chosen: u32, editing: u32, acts: &mut Vec<Act>) {
+    fn grid(&mut self, ui: &mut Ui, sk: Skin, doc: &Value, blobs: &fl_format::load::Blobs, tiles: &[Value], frame: f64, chosen: u32, group: &[u32], editing: u32, acts: &mut Vec<Act>) {
         let w = ui.available_width();
         // As many as fit at 64 across with 6 between, stretched to fill the row (`auto-fill, minmax(64px, 1fr)`).
         let cols = (((w + GAP) / (64.0 + GAP)).floor() as usize).max(1);
@@ -448,10 +592,19 @@ impl TilesetPanel {
             if tile.get("terrain").is_some() {
                 hover_tip.push_str(", part of a terrain");
             }
-            hover_tip.push_str(". Click to paint with it, double-click to draw it.");
+            hover_tip.push_str(". Click to paint with it, double-click to draw it, right-click for more. Ctrl+click or Shift+click to choose several.");
             resp.clone().tip(hover_tip);
             if resp.clicked() {
-                acts.push(Act::Pick(key));
+                let m = ui.input(|i| i.modifiers);
+                acts.push(Act::Select(key, m.command, m.shift));
+            }
+            if resp.secondary_clicked() {
+                // A right-click on one of the chosen tiles keeps them all; on any other tile it goes back to that one tile.
+                if !group.contains(&key) {
+                    acts.push(Act::Select(key, false, false));
+                }
+                let at = resp.interact_pointer_pos().unwrap_or(r.center());
+                self.menu = Some((key, name.clone(), Rect::from_min_size(at, vec2(1.0, 1.0)), menu_ui::State { open: Some(0), ..Default::default() }));
             }
             if resp.double_clicked() && !pointer.is_some_and(|p| p.y > r.top() + THUMB + 12.0) {
                 acts.push(Act::Edit(key));
@@ -463,8 +616,8 @@ impl TilesetPanel {
                 over = Some(i);
             }
             let p = ui.painter();
-            let is_chosen = key == chosen;
-            // Chosen: a ring of the chosen colour and a tint of it over the raised box. Open on the canvas: a dashed ring.
+            let is_chosen = key == chosen || group.contains(&key);
+            // Chosen (or chosen with others): a ring of the chosen colour and a tint of it over the raised box. Open on the canvas: a dashed ring.
             let base = if resp.hovered() { sk.pal.hover_bg } else { sk.pal.raised };
             p.rect_filled(r, rad, base);
             if is_chosen {
@@ -509,14 +662,14 @@ impl TilesetPanel {
                 let id = Id::unique(("tile-rename", key));
                 let te = egui::TextEdit::singleline(&mut self.rename_text).id(id).font(font(sk.look, 400, sk.look.metrics().fs_small)).desired_width(name_r.width());
                 let rr = child.add(te);
-                rr.request_focus();
-                let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
-                let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
-                if esc {
-                    self.renaming = 0;
-                } else if enter || rr.lost_focus() {
-                    acts.push(Act::Rename(key, self.rename_text.clone()));
-                    self.renaming = 0;
+                crate::app::controls::focus_when_opened(&child, &rr);
+                match ended(ui, &rr) {
+                    Some(true) => {
+                        acts.push(Act::Rename(key, self.rename_text.clone()));
+                        self.renaming = 0;
+                    }
+                    Some(false) => self.renaming = 0,
+                    None => {}
                 }
             } else {
                 let p = ui.painter();
@@ -527,6 +680,13 @@ impl TilesetPanel {
                     self.renaming = key;
                     self.rename_text = name.clone();
                 }
+            }
+        }
+        // A click on bare space round the tiles goes back to one tile.
+        if !group.is_empty() && self.menu.is_none() && over.is_none() && ui.input(|i| i.pointer.primary_clicked()) {
+            let bare = area.expand2(vec2(PAD, 0.0)).with_max_y(area.bottom() + 40.0);
+            if pointer.is_some_and(|p| bare.contains(p)) {
+                acts.push(Act::ClearSel);
             }
         }
         // A tile let go of over another one goes there; the place it will land has a bar at its left.
@@ -621,8 +781,10 @@ impl TilesetPanel {
                         let init = own.as_ref().map(value_text).unwrap_or_default();
                         let e = self.value_text.entry(format!("{key}:{name}:{init}")).or_insert_with(|| init.clone());
                         let r = controls::text_box(ui, sk, Id::unique(("tz-vin", key, &name)), e, 96.0, false, false, true);
-                        if r.lost_focus() && *e != init {
-                            acts.push(Act::SetValue(key, name.clone(), json!(e.clone())));
+                        match ended(ui, &r) {
+                            Some(true) if *e != init => acts.push(Act::SetValue(key, name.clone(), json!(e.clone()))),
+                            Some(false) => *e = init.clone(),
+                            _ => {}
                         }
                     }
                 });
@@ -631,8 +793,12 @@ impl TilesetPanel {
                     let w = ui.available_width();
                     let r = controls::text_box(ui, sk, Id::unique(("tz-vrename", &name)), &mut nm, w, false, false, true);
                     self.value_text.insert(format!("rename:{name}"), nm.clone());
-                    if r.lost_focus() && nm != name {
-                        acts.push(Act::RenameValue(name.clone(), nm));
+                    match ended(ui, &r) {
+                        Some(true) if nm != name => acts.push(Act::RenameValue(name.clone(), nm)),
+                        Some(false) => {
+                            self.value_text.insert(format!("rename:{name}"), name.clone());
+                        }
+                        _ => {}
                     }
                     let labels: Vec<&str> = DATA_TYPES.iter().map(|d| d.1).collect();
                     let cur = DATA_TYPES.iter().position(|d| d.0 == ty).unwrap_or(1);
@@ -697,7 +863,7 @@ impl TilesetPanel {
                     let inner = row.shrink(4.0);
                     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::left_to_right(egui::Align::Center)));
                     child.spacing_mut().item_spacing.x = 4.0;
-                    let field = controls::ColourField { id: Id::unique(("tz-tcol", id)), label: &format!("{} colour", s(t, "name").unwrap_or("")), value: &colour, alpha: false, why: "A terrain colour only marks the terrain in the editor, so it is always solid. It never reaches your drawing.", size: 24.0, ring: false, square: false, edge: 1.0 };
+                    let field = controls::ColourField { id: Id::unique(("tz-tcol", id)), label: &format!("{} colour", s(t, "name").unwrap_or("")), value: &colour, alpha: false, why: "A terrain colour only marks the terrain in the editor, so it is always solid. It never reaches your drawing.", size: 24.0, ring: false, square: false, edge: 1.0, quick: true };
                     let out = controls::colour_field(&mut child, sk, &field);
                     // Every step of a drag shows at once (one Undo step for the drag); letting go settles on the last colour.
                     if let Some(c) = out.changed {
@@ -712,11 +878,14 @@ impl TilesetPanel {
                     if r.gained_focus() {
                         acts.push(Act::PickTerrain(id));
                     }
-                    if r.lost_focus() {
-                        if *nm != s(t, "name").unwrap_or("") {
-                            acts.push(Act::RenameTerrain(id, nm.clone()));
+                    match ended(&child, &r) {
+                        Some(keep) => {
+                            if keep && *nm != s(t, "name").unwrap_or("") {
+                                acts.push(Act::RenameTerrain(id, nm.clone()));
+                            }
+                            self.terrain_names.remove(&id);
                         }
-                        self.terrain_names.remove(&id);
+                        None => {}
                     }
                     let tname = s(t, "name").unwrap_or("").to_string();
                     if icon_button(&mut child, sk, icons, &format!("tz-tedge{id}"), "tiles", 26.0, &format!("Make edge tiles for {tname}"), true, false) {
@@ -834,9 +1003,29 @@ impl TilesetPanel {
             let (Ok(mut st), Ok(mut t)) = (cx.store.try_borrow_mut(), tiles.try_borrow_mut()) else { continue };
             match a {
                 Act::Run(_) => {}
-                Act::Pick(k) => t.pick_tile(&mut st, k),
+                Act::Select(k, ctrl, shift) => {
+                    let order = t.order(&st);
+                    let brush = t.ui.brush;
+                    let next = t.ui.sel.click(&order, brush, k, ctrl, shift);
+                    t.pick_tile(&mut st, next);
+                }
+                Act::ClearSel => t.ui.sel.clear(),
+                Act::Tidy => {
+                    let order = t.order(&st);
+                    t.ui.sel.tidy(&order);
+                }
+                Act::DupMany(keys, flip) => void(t.duplicate_tiles(&mut st, &keys, flip)),
+                Act::FlipMany(keys, across) => void(t.flip_tiles(&mut st, &keys, across)),
+                Act::DeleteMany(keys) => void(t.delete_tiles(&mut st, &keys)),
                 Act::Edit(k) => void(t.edit_tile(&mut st, k)),
                 Act::Rename(k, name) => void(t.rename_tile(&mut st, k, &name)),
+                Act::Duplicate(k) => void(t.duplicate_tile(&mut st, k)),
+                Act::Flip(k, across) => void(t.flip_tile(&mut st, k, across)),
+                Act::DuplicateFlipped(k, across) => void(t.duplicate_flipped(&mut st, k, across)),
+                Act::StartRename(k, name) => {
+                    self.renaming = k;
+                    self.rename_text = name;
+                }
                 Act::Move(k, to) => void(t.move_tile(&mut st, k, to)),
                 Act::Settings(w, h, x, y) => void(t.set_tile_settings(&mut st, w, h, x, y)),
                 Act::CloseSizeForm => t.ui.size_form = false,

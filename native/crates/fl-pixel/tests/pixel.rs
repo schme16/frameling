@@ -177,10 +177,7 @@ fn brushes_perfect_lines_mirrors_and_the_camera() {
         let i = nums(&c["in"]);
         assert_eq!(pixel_size_through_camera(i[0], i[1]), c["out"].as_i64().unwrap(), "camera {i:?}");
     }
-    for c in g["pixelPerfect"].as_array().unwrap() {
-        let p: Vec<Px> = ints(&c["in"]).chunks(2).map(|c| px(c[0], c[1])).collect();
-        assert_eq!(flat(&pixel_perfect(&p)), ints(&c["out"]));
-    }
+    // The golden's pixelPerfect walks were the old rule, which dropped every elbow at once; pixel_perfect_* below hold today's.
     for c in g["mirror"].as_array().unwrap() {
         let m = make_mirror(Symmetry::of(c["mode"].as_str().unwrap()), c["w"].as_u64().unwrap() as usize, c["h"].as_u64().unwrap() as usize, c["ax"].as_f64(), c["ay"].as_f64());
         let at = ints(&c["at"]);
@@ -887,4 +884,38 @@ fn make_the_gradient_picture() {
         }
         std::fs::write(std::path::Path::new(&dir).join(format!("grad-{name}.rgba")), out).unwrap();
     }
+}
+
+fn walk(p: &[(i64, i64)]) -> Vec<Px> {
+    p.iter().map(|&(x, y)| px(x, y)).collect()
+}
+
+/// Steps in a staircase lose their elbows, so a sloping line stays one pixel thick.
+#[test]
+fn pixel_perfect_drops_the_elbows_of_a_staircase() {
+    let got = pixel_perfect(&walk(&[(0, 0), (1, 0), (1, 1), (2, 1), (2, 2), (3, 2)]));
+    assert_eq!(got, walk(&[(0, 0), (1, 1), (2, 2), (3, 2)]));
+    let got = pixel_perfect(&walk(&[(0, 0), (1, 0), (2, 0), (2, 1), (3, 1), (4, 1)]));
+    assert_eq!(got, walk(&[(0, 0), (1, 0), (2, 1), (3, 1), (4, 1)]));
+}
+
+/// A line that turns a corner and keeps going keeps its corner pixel, and so does one that ends on the turn or comes back over it.
+#[test]
+fn pixel_perfect_keeps_a_real_corner() {
+    let corner = walk(&[(0, 0), (1, 0), (2, 0), (2, 1), (2, 2)]);
+    assert_eq!(pixel_perfect(&corner), corner);
+    let ends = walk(&[(0, 0), (1, 0), (1, 1)]);
+    assert_eq!(pixel_perfect(&ends), ends);
+    let back = walk(&[(0, 0), (1, 0), (1, 1), (1, 0)]);
+    assert_eq!(pixel_perfect(&back), back);
+}
+
+/// The elbow waits for the next pixel, and is handed back then for a live drawing to take off.
+#[test]
+fn pixel_perfect_says_which_pixel_it_dropped_once_it_knows() {
+    let mut pp = fl_pixel::px::PixelPerfect::new();
+    assert_eq!(pp.add(px(0, 0)), None);
+    assert_eq!(pp.add(px(1, 0)), None);
+    assert_eq!(pp.add(px(1, 1)), None);
+    assert_eq!(pp.add(px(2, 1)), Some(px(1, 0)));
 }

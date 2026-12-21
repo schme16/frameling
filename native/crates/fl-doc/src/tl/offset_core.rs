@@ -123,6 +123,9 @@ pub fn split_cel(doc: &Value, layer: &mut Value, frame: f64, cx: &mut Cx) -> Opt
     }
     let nd_id = id_of(&nd).to_string();
     let mut cut = serde_json::json!({"id": uid("c"), "start": num(frame), "length": num(end_of(&cel) - frame), "drawingId": nd_id});
+    if let Some(r) = crate::pose::run_at_cut(&cel, frame, Some(&nd)) {
+        set_val(&mut cut, "runFrom", r);
+    }
     if let (Some(tw), Some(_)) = (&tw, tp) {
         // Each half takes its part of the easing, its share of the spin and its piece of the motion path.
         let halves = cut_tween(tw, local / length_of(&cel), s(&nd, "kind") != Some("camera"));
@@ -186,6 +189,10 @@ fn key_for_move(doc: &Value, layer: &mut Value, frame: f64, cx: &mut Cx) -> Opti
     let mut cut = serde_json::json!({"id": uid("c"), "start": num(frame), "length": num(end_of(&cel) - frame), "drawingId": s_or_empty(&cel, "drawingId")});
     if flag(&cel, "autoHold") {
         set_val(&mut cut, "autoHold", Value::Bool(true));
+    }
+    // Still the same drawing, so its emitters carry on rather than start again.
+    if let Some(r) = crate::pose::run_at_cut(&cel, frame, fl_format::packed::drawing_cloned(doc, s_or_empty(&cel, "drawingId")).as_ref()) {
+        set_val(&mut cut, "runFrom", r);
     }
     if let Some(o) = cel.get("offset").filter(|o| crate::jv::truthy(Some(o))) {
         set_val(&mut cut, "offset", o.clone());

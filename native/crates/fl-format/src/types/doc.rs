@@ -111,12 +111,22 @@ pub struct Doc {
     /// The id of the open artboard.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_artboard: Option<Id>,
+    /// The folders artboards are in, by id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board_folders: Option<Record<BoardFolder>>,
     /// One layer stack for every artboard (`sharedLayers?: true`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared_layers: Option<bool>,
     /// How a pixel sprite is built.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sprite: Option<SpriteInfo>,
+    /// What this drawing does when moved, pasted or sent tiles would land on other tiles. Missing = use the person's preference.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tile_overwrite: Option<TileOverwrite>,
+    /// Tile mode: which tile shows in each of the eight places round the open artboard, by artboard id and then slot number ("1" to "9", 5
+    /// is the board itself and never appears). Missing = the board repeated in every slot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tile_slots: Option<Record<Record<TileSlot>>>,
     /// Data kept for features and plugins, by feature id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ext: Option<Ext>,
@@ -200,6 +210,28 @@ crate::str_enum! {
     pub enum SpriteWay { Picture = "picture", Animation = "animation", Boards = "boards", Sheet = "sheet" }
 }
 
+crate::str_enum! {
+    /// What a drawing does about tiles in the way.
+    pub enum TileOverwrite { Replace = "replace", Keep = "keep", Ask = "ask" }
+}
+
+/// What one neighbour slot of tile mode shows: another artboard (by id), turned or not. A slot that says nothing is not written.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TileSlot {
+    /// The artboard shown here, when it is not the open one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board: Option<Id>,
+    /// Shown mirrored left to right.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flip_x: Option<bool>,
+    /// Shown mirrored top to bottom.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flip_y: Option<bool>,
+    #[serde(flatten)]
+    pub rest: Rest,
+}
+
 /// What a document says about the sprite in it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -264,6 +296,9 @@ pub struct Artboard {
     /// The file name exports use (missing = the name).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub export_name: Option<String>,
+    /// The artboard folder it sits directly in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<Id>,
     /// What it holds while another artboard is open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<ArtboardContent>,
@@ -276,6 +311,21 @@ pub struct Artboard {
     /// How a variation with a size of its own was framed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub framing: Option<Framing>,
+    #[serde(flatten)]
+    pub rest: Rest,
+}
+
+/// A folder in the list of artboards: a way to keep them tidy, with no look of its own.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardFolder {
+    /// Its id.
+    pub id: Id,
+    /// Its name.
+    pub name: String,
+    /// The folder this one sits in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<Id>,
     #[serde(flatten)]
     pub rest: Rest,
 }

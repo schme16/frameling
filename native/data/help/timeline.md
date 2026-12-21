@@ -21,6 +21,8 @@ The timeline is the strip along the bottom. Time runs left to right, one square 
 - **D** copies the drawing to the next frame, so you can change it a little.
 - Right-click any square for everything you can do there, in plain words.
 
+> A still picture has no timeline in the way: it's put away so the canvas gets the room. Choose **Add animation** (Animation menu, or the button in the status bar) and it comes back where it was. You can still open it yourself from the View menu.
+
 > The frame counter counts from 1, like a flipbook page. "3 / 24" means page three of twenty-four.
 
 Learn more: [Frames, keys and holds](help:timeline-frames), [Keys, tweens and property rows](help:timeline-detailed), [Layers](help:timeline-layers), [Playing your animation](help:timeline-playing).
