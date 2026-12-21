@@ -885,6 +885,9 @@ pub fn read_particles_shape(s: &Obj) -> Option<Obj> {
     if is_true(s.get("prewarm")) {
         out.insert("prewarm".into(), Value::Bool(true));
     }
+    if is_true(s.get("stretchFlight")) {
+        out.insert("stretchFlight".into(), Value::Bool(true));
+    }
     out.insert("life".into(), c("life", d.life, 0.02, 600.0));
     out.insert("variance".into(), c("variance", d.variance, 0.0, 1.0));
     out.insert("speed".into(), c("speed", d.speed, 0.0, 100000.0));

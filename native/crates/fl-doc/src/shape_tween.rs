@@ -892,7 +892,7 @@ fn blend_text(a: &Value, b: &Value, t: f64, tf: TransformBlend) -> Value {
 
 /// Emitter settings that blend smoothly. The rest (how many, how long they live, the seed, the sprite) stay as the start key's.
 const EMITTER_NUMBERS: [&str; 13] = ["width", "height", "speed", "direction", "spread", "gravity", "wind", "drag", "sizeStart", "sizeEnd", "opacityStart", "opacityEnd", "spin"];
-const EMITTER_HELD: [&str; 12] = ["emitter", "rate", "burst", "emitFor", "prewarm", "life", "variance", "sprite", "symbolId", "seed", "max", "colorBy"];
+const EMITTER_HELD: [&str; 13] = ["emitter", "rate", "burst", "emitFor", "prewarm", "life", "variance", "sprite", "symbolId", "seed", "max", "colorBy", "stretchFlight"];
 
 fn blend_particles(a: &Value, b: &Value, t: f64, tf: TransformBlend) -> Value {
     let mut out = with(a, "opacity", num(clamp01(lerp(f(a, "opacity"), f(b, "opacity"), t))));

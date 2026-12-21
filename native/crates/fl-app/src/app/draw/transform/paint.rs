@@ -18,6 +18,10 @@ fn with_alpha(c: Color32, a: f32) -> Color32 {
 impl Draw {
     /// The box, its handles and the pivot, over the page. Nothing when nothing is selected.
     pub fn xf_paint(&self, painter: &egui::Painter, to_win: &dyn Fn((f64, f64)) -> Pos2, zoom: f64, store: &Store, ink: Color32) {
+        // Shapes picked on several layers have one box round the lot (see many.rs).
+        if super::super::many::spans(store).is_some() {
+            return;
+        }
         let Some(f) = self.xf_shown_frame(store) else { return };
         // Several shapes each get a thin box of their own, so you can see what is in.
         let picked: Vec<serde_json::Value> = match self.xf_picked() {

@@ -850,6 +850,10 @@ pub struct ParticlesShape {
     /// Start as if it had already been running.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prewarm: Option<bool>,
+    /// The spray stretches and turns with the emitter (set the first time it is stretched or turned; missing = the flight stays in
+    /// stage pixels, as files from before December 2026 have it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stretch_flight: Option<bool>,
     /// How long each lives.
     pub life: f64,
     /// 0 to 1: how much particles differ.

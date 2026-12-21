@@ -35,7 +35,7 @@ Each particle can be a dot, puff, star, streak, snowflake and more, or **any sym
 
 Particles look random but come from one number, the **seed**, so scrubbing and every export show exactly the same ones. Press **Shuffle** for a new spread.
 
-They start when their key starts on the timeline and keep going for as long as the drawing is held. Use **Stop after** to stop making new ones, and **Already going when it starts** so rain is falling from the very first frame.
+They start when their key starts on the timeline and keep going for as long as the drawing is held, even when you change a frame part way through and it becomes a key of its own. Stretch or turn them with [Transform](help:transform) and the whole spray stretches and turns too. Use **Stop after** to stop making new ones, and **Already going when it starts** so rain is falling from the very first frame.
 
 ## Make them glow
 

@@ -288,7 +288,7 @@ pixel layer of the board and write them into the engine data (see the sprite she
 
 ### Cels
 
-`Cel` is `{id, start, length, drawingId, tween?, autoHold?, name?, offset?}`. `length` is the exposure (1 = on ones). `tween` makes
+`Cel` is `{id, start, length, drawingId, tween?, autoHold?, name?, offset?, runFrom?}`. `length` is the exposure (1 = on ones). `tween` makes
 in-betweens to the next key on the layer when it starts right where this one ends (`828d4a8`). `autoHold` (`cd5f717`)
 means the hold reaches the next key and gives way when someone draws on a later frame of it. `offset` is `{x, y}` in
 document pixels (right and down positive): where the key's drawing sits, so a breathe or a head bob moves a part
@@ -298,7 +298,10 @@ thousandth and held within 16384, and anything that isn't a pair of numbers is d
 the next key's while the key has a tween (a missing one counts as 0). Only vector layers without bones and pixel
 layers use it (not cameras, bones layers or tilemaps). Every renderer and export shows it through `pose_at` (`fl-doc/src/pose.rs`), which wraps
 the drawing in the same posed group a bone-attached layer uses; `cel_offset_at` (`fl-doc/src/pose.rs`) is the one place that
-works the offset out. A folder has no offset of its own: moving a folder (Frameling's "Move the whole folder together")
+works the offset out. `runFrom` (December 2026) is how many frames the drawing's emitters had already run when this key began: a
+key cut out of a hold of particles (a new key made by drawing on a held frame, or by moving the held drawing) carries on the spray
+instead of starting it again. Only written when the drawing holds particles; missing means 0, and anything but a number over 0 is
+dropped on open (capped at a million). An older Frameling ignores it and starts the emitters at the key. A folder has no offset of its own: moving a folder (Frameling's "Move the whole folder together")
 sets the offset of every layer under it on that frame, so the group moves as one.
 
 **Version.** A file that uses an offset anywhere (stage, symbols, artboards, what a variation changes) is saved as
@@ -479,7 +482,12 @@ when comparing two drawings for "same look" (as `id` is ignored).
   `width`, `height`, `rate`, `burst`, `emitFor`, `prewarm?`, `life`, `variance`, `speed`, `direction`, `spread`,
   `gravity`, `wind`, `drag`, `wobble?`, `sizeStart`, `sizeEnd`, `colorStart`, `colorEnd`, `colorBy?`,
   `opacityStart`, `opacityEnd`, `spin`, `sprite` (dot, soft, square, star, spark, streak, confetti, flake, symbol),
-  `symbolId?`, `seed`, `max?` (missing 2000), `opacity`, `preset?`. Speeds are pixels per second, times seconds.
+  `symbolId?`, `seed`, `max?` (missing 2000), `opacity`, `preset?`, `stretchFlight?`. Speeds are pixels per second, times seconds.
+  `stretchFlight: true` (December 2026) means the spray stretches, flips and turns with `transform`: launch speeds go through it, and
+  gravity, wind and wobble keep their direction and grow with its size. Missing means the older reading: the transform turns the
+  direction and sizes the sprites but the flight stays in stage pixels. The first stretch or turn of an emitter sets it and divides
+  `speed`, `gravity`, `wind` and `wobble` by the size it already had, so the emitter looks the same at that moment. Anything but
+  `true` is dropped on open.
 
 ### Symbols and tweens (`828d4a8`, shape tweens `f587827`)
 

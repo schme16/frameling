@@ -145,6 +145,8 @@ struct Asking {
     shapes: Rc<Vec<Value>>,
     base: Vec<String>,
     base_pick: PartMap,
+    /// What was picked on other layers before, kept by Shift.
+    elsewhere: Vec<(String, Vec<String>)>,
 }
 
 #[derive(Default)]
@@ -342,10 +344,17 @@ pub(super) fn selected_on(d: &Value, selection: &[String]) -> Vec<Value> {
     list(d, "shapes").iter().filter(|v| s(v, "id").is_some_and(|id| want.contains(id))).cloned().collect()
 }
 
+/// Picks these shapes on the active layer, and nothing on any other.
 pub(super) fn set_selection(store: &mut fl_doc::store::Store, ids: Vec<String>) {
-    if store.ui().selection != ids {
+    if store.ui().selection != ids || !store.ui().elsewhere.is_empty() {
         store.set_ui(UiPatch { selection: Some(ids), ..Default::default() });
     }
+}
+
+/// Picks these shapes on the active layer and keeps what is picked on other layers (Shift adding to a pick that spans layers).
+pub(super) fn set_selection_keeping(store: &mut fl_doc::store::Store, ids: Vec<String>) {
+    let elsewhere = store.ui().elsewhere.clone();
+    store.set_ui(UiPatch { selection: Some(ids), elsewhere: Some(elsewhere), ..Default::default() });
 }
 
 impl Draw {
@@ -544,7 +553,11 @@ impl Draw {
                 let b = picked_bounds(cx.store.doc(), &self.kinds, &originals, &keep);
                 (Rc::new(originals), b)
             };
-            set_selection(cx.store, list_ids.clone());
+            if e.shift {
+                set_selection_keeping(cx.store, list_ids.clone());
+            } else {
+                set_selection(cx.store, list_ids.clone());
+            }
             self.sel.set_parts(&did, &list_ids, keep.clone());
             let mut g = base(b, originals);
             g.mode = Mode::Move;
@@ -912,7 +925,7 @@ impl Draw {
         if !s_.moved && (e.x - s_.start.0).hypot(e.y - s_.start.1) * zoom < DRAG_PX {
             if let Some(id) = &s_.toggle_off_on_click {
                 let ids: Vec<String> = cx.store.ui().selection.iter().filter(|x| *x != id).cloned().collect();
-                set_selection(cx.store, ids);
+                set_selection_keeping(cx.store, ids);
             }
             return;
         }
@@ -950,6 +963,7 @@ impl Draw {
         self.sel.g = Some(g);
         let g = self.sel.g.take().expect("just put");
         let (did, base, base_pick) = (g.drawing_id.clone(), g.base.clone(), g.base_pick.clone());
+        let elsewhere = cx.store.ui().elsewhere.clone();
         let place = |this: &mut Draw, cx: &mut Cx, scope: Scope| -> Option<(ScopedPick, Vec<String>)> {
             this.sel.g = Some(Gesture { ..clone_base(&g) });
             let r = this.pick_now(cx, &area, scope);
@@ -976,11 +990,12 @@ impl Draw {
                 if let Some((pick, ids)) = place(self, cx, Scope::for_drag(Scope::of(&v), swap)) {
                     self.land_pick_on(cx, &did, ids, &base, &base_pick, pick);
                 }
+                self.span_area(cx, &area, elsewhere);
             }
             // A sheet is up: the shapes as they are wait with it (the drawing may change under the sheet).
             None => {
                 let shapes = Rc::new(vector_drawing(cx.store).map(|d| list(&d, "shapes").to_vec()).unwrap_or_default());
-                self.sel.asking.push(Asking { slot, area, swap, drawing_id: did, shapes, base, base_pick });
+                self.sel.asking.push(Asking { slot, area, swap, drawing_id: did, shapes, base, base_pick, elsewhere });
             }
         }
     }
@@ -997,6 +1012,7 @@ impl Draw {
                     let pick = pick_scoped(cx.store.doc(), &self.kinds, &a.shapes, &a.area, scope, !super::is_merge(cx.store), None);
                     let ids = pick_ids(&a.shapes, &a.base, &pick);
                     self.land_pick_on(cx, &a.drawing_id, ids, &a.base, &a.base_pick, pick);
+                    self.span_area(cx, &a.area, a.elsewhere);
                     self.live_changed = true;
                 }
                 None => i += 1,
@@ -1296,6 +1312,10 @@ impl Draw {
             })
         });
         let mut out = Overlay { marquee, lasso, frame: None };
+        // A pick that spans layers has one box round the lot (see many.rs).
+        if super::many::spans(store).is_some() {
+            return out;
+        }
         let Some(d) = drawing else { return out };
         let in_gesture = g.filter(|g| g.mode != Mode::Marquee);
         let cut = if in_gesture.is_some() { None } else { self.pending_cut(store) };

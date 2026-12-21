@@ -5,6 +5,8 @@
 //! - Select moves them when the press lands on the art of any of them. A press on an empty spot, or a click that goes nowhere, does what it
 //!   always did, so a box can still be dragged and one shape can still be picked.
 //!
+//! - Shapes picked on several layers at once (a Select pick that spans layers, `elsewhere`) work the same way, with just those shapes
+//!   moving: a drag from any of them, the arrow keys, or the box's handles.
 //! - Transform's box has handles too: a corner or side stretches the lot, the knob turns it. Pixel layers are picked again the way the
 //!   Transform tool picks them (`transform.resample`), and tile layers only ever move, by whole tiles.
 //!
@@ -69,6 +71,8 @@ struct Item {
     step: (f64, f64),
     /// A tile map's first tile corner on the page.
     origin: (f64, f64),
+    /// Just these shapes go, for a pick that spans layers (everything on the layer otherwise).
+    only: Option<Rc<HashSet<String>>>,
     /// The box round its art on this frame, where it shows.
     b: ShapeBox,
     /// Where its key already sits.
@@ -83,7 +87,16 @@ pub(super) struct Picked {
     left: Vec<String>,
 }
 
-type Key = (u64, u64, u64, Option<String>, Vec<String>);
+type Key = (u64, u64, u64, Option<String>, Vec<String>, Vec<String>, Vec<(String, Vec<String>)>);
+
+/// What a drag shows changing on one drawing.
+struct Was {
+    id: String,
+    d: Value,
+    /// The layer's offset on this frame.
+    o: (f64, f64),
+    only: Option<Rc<HashSet<String>>>,
+}
 
 /// What a drag on the box does.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -107,8 +120,8 @@ struct Drag {
     f0: Frame,
     /// The stretch or turn so far.
     m: Matrix,
-    /// What the layers held when the drag began, to show the change on (drawing id, its shapes or tiles, the layer's offset).
-    was: Vec<(String, Holds, Value, (f64, f64))>,
+    /// What the layers held when the drag began, to show the change on.
+    was: Vec<Was>,
     tool: Tool,
     press: ToolPointer,
     picked: Rc<Picked>,
@@ -169,10 +182,32 @@ pub fn whole_steps(dx: f64, dy: f64, step: Option<(f64, f64)>, straight: bool) -
     }
 }
 
-/// Are the arrow keys for the picked layers: several picked, nothing selected on them, and a tool in hand that moves things?
+/// Are the arrow keys for the picked layers: several picked and nothing selected on them, or shapes picked on several, and a tool in hand
+/// that moves things?
 pub fn takes_arrows(store: &Store) -> bool {
     let ui = store.ui();
-    matches!(ui.tool.as_str(), "transform" | "select" | "pixel-select") && ui.selection.is_empty() && fl_doc::layer_picks::several(store.doc(), ui)
+    matches!(ui.tool.as_str(), "transform" | "select" | "pixel-select") && ((ui.selection.is_empty() && fl_doc::layer_picks::several(store.doc(), ui)) || spans(store).is_some())
+}
+
+/// The shapes picked on each layer, when a pick spans layers (the active layer's from `selection`, the others' from `elsewhere`). None when
+/// it doesn't, or the layer picks have moved on from it.
+pub fn spans(store: &Store) -> Option<Vec<(String, Vec<String>)>> {
+    let ui = store.ui();
+    if ui.elsewhere.is_empty() {
+        return None;
+    }
+    let picks = fl_doc::layer_picks::picked(store.doc(), ui);
+    let mut out = Vec::new();
+    if let (Some(a), false) = (&ui.active_layer_id, ui.selection.is_empty()) {
+        out.push((a.clone(), ui.selection.clone()));
+    }
+    for (l, ids) in &ui.elsewhere {
+        if !picks.contains(l) {
+            return None;
+        }
+        out.push((l.clone(), ids.clone()));
+    }
+    Some(out)
 }
 
 impl Picked {
@@ -196,7 +231,7 @@ impl Draw {
             return None;
         }
         let ui = store.ui();
-        let key: Key = (store.doc_version, store.loads, ui.frame.to_bits(), ui.active_layer_id.clone(), ui.layer_picks.clone());
+        let key: Key = (store.doc_version, store.loads, ui.frame.to_bits(), ui.active_layer_id.clone(), ui.layer_picks.clone(), ui.selection.clone(), ui.elsewhere.clone());
         if let Some((k, p)) = self.many.cache.borrow().as_ref() {
             if *k == key {
                 return (!p.items.is_empty()).then(|| p.clone());
@@ -209,9 +244,14 @@ impl Draw {
 
     fn sort_picked(&self, store: &Store) -> Picked {
         let (doc, frame) = (store.doc(), store.ui().frame);
-        let ids = fl_doc::layer_picks::picked(doc, store.ui());
+        let spans = spans(store);
+        let ids = match &spans {
+            Some(sp) => sp.iter().map(|(l, _)| l.clone()).collect(),
+            None => fl_doc::layer_picks::picked(doc, store.ui()),
+        };
         let mut out = Picked { items: Vec::new(), left: Vec::new() };
         for l in list(doc, "layers").iter().filter(|l| ids.iter().any(|i| s(l, "id") == Some(i))) {
+            let only = spans.as_ref().and_then(|sp| sp.iter().find(|(id, _)| s(l, "id") == Some(id))).map(|(_, ids)| Rc::new(ids.iter().cloned().collect::<HashSet<String>>()));
             let name = s(l, "name").unwrap_or("");
             let hidden = !jv::has(l, "visible") || (jv::has(l, "folder") && folder_chain(doc.get("folders"), s(l, "folder")).iter().any(|fo| !jv::has(fo, "visible")));
             let tiles = s(l, "kind") == Some("tilemap");
@@ -245,17 +285,22 @@ impl Draw {
                 Holds::Shapes => ((1.0, 1.0), (0.0, 0.0)),
             };
             let b = match holds {
+                // A pick that spans layers is shapes only.
+                Holds::Pixels | Holds::Tiles if only.is_some() => None,
                 Holds::Pixels => {
                     let (w, h) = (f_or(&d, "width", 0.0), f_or(&d, "height", 0.0));
                     (w > 0.0 && h > 0.0).then(|| ShapeBox { x: f_or(&d, "x", 0.0) * ps, y: f_or(&d, "y", 0.0) * ps, w: w * ps, h: h * ps })
                 }
                 Holds::Tiles => tiles_box(&d, step, origin),
-                Holds::Shapes => shapes_bounds(doc, &self.kinds, list(&d, "shapes")),
+                Holds::Shapes => {
+                    let mine: Vec<Value> = list(&d, "shapes").iter().filter(|sh| picks(&only, sh)).cloned().collect();
+                    shapes_bounds(doc, &self.kinds, &mine)
+                }
             };
             let Some(b) = b else { continue };
             let offset = cel_offset_at(l, frame);
             let (ox, oy) = offset.map_or((0.0, 0.0), |o| (o.x, o.y));
-            out.items.push(Item { id: s(l, "id").unwrap_or("").to_string(), holds, step, origin, b: ShapeBox { x: b.x + ox, y: b.y + oy, ..b }, offset, hits: OnceCell::new() });
+            out.items.push(Item { id: s(l, "id").unwrap_or("").to_string(), holds, step, origin, only, b: ShapeBox { x: b.x + ox, y: b.y + oy, ..b }, offset, hits: OnceCell::new() });
         }
         out
     }
@@ -279,7 +324,7 @@ impl Draw {
                 Holds::Shapes => {}
             }
             let shapes = list(&d, "shapes");
-            i.hits.get_or_init(|| HitIndex::new(doc, &self.kinds, shapes)).top_at(shapes, doc, &self.kinds, x, y, tol).is_some()
+            i.hits.get_or_init(|| HitIndex::new(doc, &self.kinds, shapes)).top_at(shapes, doc, &self.kinds, x, y, tol).is_some_and(|k| picks(&i.only, &shapes[k]))
         })
     }
 
@@ -293,8 +338,8 @@ impl Draw {
         let tol = HIT_TOL / zoom;
         let hit = match t {
             Tool::Transform => p.frame().is_some_and(|f| hit_box(&f, e.x, e.y, zoom).is_some()),
-            // With a key held Select is adding to a pick or drawing a lasso.
-            _ => !e.shift && !e.alt && !e.modifier && self.many_hit(store, &p, e.x, e.y, tol),
+            // With a key held Select is adding to a pick or drawing a lasso. A pick that spans layers has the box's handles as well.
+            _ => !e.shift && !e.alt && !e.modifier && (self.many_hit(store, &p, e.x, e.y, tol) || (spans(store).is_some() && p.frame().is_some_and(|f| hit_box(&f, e.x, e.y, zoom).is_some_and(|h| h != BoxHit::Move && h != BoxHit::Pivot)))),
         };
         hit.then_some((p, b))
     }
@@ -311,9 +356,10 @@ impl Draw {
         };
         let f0 = picked.frame().unwrap_or_else(|| frame_of(Rect { x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h }));
         // Select only ever moves; Transform's handles stretch and turn.
-        let how = match (t, hit_box(&f0, e.x, e.y, cx.zoom)) {
-            (Tool::Transform, Some(BoxHit::Rotate)) => How::Turn(angle_from_pivot(&f0, (e.x, e.y))),
-            (Tool::Transform, Some(h)) => h.handle().map_or(How::Move, How::Stretch),
+        let handles = t == Tool::Transform || spans(cx.store).is_some();
+        let how = match (handles, hit_box(&f0, e.x, e.y, cx.zoom)) {
+            (true, Some(BoxHit::Rotate)) => How::Turn(angle_from_pivot(&f0, (e.x, e.y))),
+            (true, Some(h)) => h.handle().map_or(How::Move, How::Stretch),
             _ => How::Move,
         };
         let pulls = (how == How::Move && picked.step().is_none()).then(|| self.many_pulls(cx.store, &picked));
@@ -325,9 +371,9 @@ impl Draw {
 
     /// What the layers hold that a drag shows changing as it goes: the tile maps for a move (their keys can't be lent a place), and the shapes
     /// for a stretch or a turn. Each drawing once. Pixel layers show their box until the pointer lets go.
-    fn many_was(&self, store: &Store, picked: &Picked, how: How) -> Vec<(String, Holds, Value, (f64, f64))> {
+    fn many_was(&self, store: &Store, picked: &Picked, how: How) -> Vec<Was> {
         let (doc, frame) = (store.doc(), store.ui().frame);
-        let mut out: Vec<(String, Holds, Value, (f64, f64))> = Vec::new();
+        let mut out: Vec<Was> = Vec::new();
         for i in &picked.items {
             let wanted = match how {
                 How::Move => i.holds == Holds::Tiles,
@@ -335,11 +381,11 @@ impl Draw {
             };
             let Some(d) = wanted.then(|| fl_doc::doc::find_layer(doc, Some(&i.id)).and_then(|l| shown_drawing(doc, l, frame))).flatten() else { continue };
             let id = s(&d, "id").unwrap_or("").to_string();
-            if out.iter().any(|w| w.0 == id) {
+            if out.iter().any(|w| w.id == id) {
                 continue;
             }
             let o = i.offset.map_or((0.0, 0.0), |o| (o.x, o.y));
-            out.push((id, i.holds, d.into_owned(), o));
+            out.push(Was { id, d: d.into_owned(), o, only: i.only.clone() });
         }
         out
     }
@@ -390,7 +436,7 @@ impl Draw {
                 return;
             }
             g.m = m;
-            let next: Vec<(String, Value)> = g.was.iter().map(|(id, _, d, o)| (id.clone(), Value::Array(shapes_through(cx.store.doc(), &self.kinds, d, &on_art(&m, *o))))).collect();
+            let next: Vec<(String, Value)> = g.was.iter().map(|w| (w.id.clone(), Value::Array(shapes_through(cx.store.doc(), &self.kinds, &w.d, &on_art(&m, w.o), &w.only)))).collect();
             cx.store.update(LABEL, |d| {
                 for (id, shapes) in next {
                     d.put_key(&path!["drawings", &id], "shapes", Some(shapes));
@@ -425,9 +471,9 @@ impl Draw {
         let tiles: Vec<(String, Value)> = g
             .was
             .iter()
-            .map(|(id, _, d, _)| {
+            .map(|w| {
                 let step = g.picked.items.iter().find(|i| i.holds == Holds::Tiles).map_or((1.0, 1.0), |i| i.step);
-                (id.clone(), moved_tiles(d, by, step)["cells"].clone())
+                (w.id.clone(), moved_tiles(&w.d, by, step)["cells"].clone())
             })
             .collect();
         if !tiles.is_empty() {
@@ -526,7 +572,7 @@ impl Draw {
             let prep = prepare(store, &opts_for(i, None)).ok()?;
             next_question(store, &prep, &w.got)
         });
-        store.set_ui(UiPatch { active_layer_id: Some(was.active_layer_id), layer_picks: Some(was.layer_picks), selection: Some(was.selection), ..Default::default() });
+        store.set_ui(UiPatch { active_layer_id: Some(was.active_layer_id), layer_picks: Some(was.layer_picks), selection: Some(was.selection), elsewhere: Some(was.elsewhere), ..Default::default() });
         q
     }
 
@@ -560,7 +606,15 @@ impl Draw {
                 why = Some(r);
             }
         }
-        cx.store.set_ui(UiPatch { active_layer_id: Some(before.active_layer_id), layer_picks: Some(before.layer_picks), selection: Some(Vec::new()), ..Default::default() });
+        // A pick that spans layers stays picked, to go on working on; whole layers leave nothing selected.
+        let keep = !before.elsewhere.is_empty();
+        cx.store.set_ui(UiPatch {
+            active_layer_id: Some(before.active_layer_id),
+            layer_picks: Some(before.layer_picks),
+            selection: Some(if keep { before.selection } else { Vec::new() }),
+            elsewhere: Some(before.elsewhere),
+            ..Default::default()
+        });
         if let Some(mark) = mark {
             cx.store.end_group(&mark, LABEL);
         }
@@ -580,8 +634,8 @@ impl Draw {
         let d = shown_drawing(doc, l, frame)?;
         let o = i.offset.map_or((0.0, 0.0), |o| (o.x, o.y));
         Some(match (i.holds, change) {
-            (Holds::Shapes, Change::By(dx, dy)) => vec![("shapes", Some(Value::Array(shapes_through(doc, &self.kinds, &d, &translate(dx, dy)))))],
-            (Holds::Shapes, Change::Matrix(m)) => vec![("shapes", Some(Value::Array(shapes_through(doc, &self.kinds, &d, &on_art(&m, o)))))],
+            (Holds::Shapes, Change::By(dx, dy)) => vec![("shapes", Some(Value::Array(shapes_through(doc, &self.kinds, &d, &translate(dx, dy), &i.only))))],
+            (Holds::Shapes, Change::Matrix(m)) => vec![("shapes", Some(Value::Array(shapes_through(doc, &self.kinds, &d, &on_art(&m, o), &i.only))))],
             (Holds::Tiles, Change::By(dx, dy)) => vec![("cells", moved_tiles(&d, (dx, dy), i.step).get("cells").cloned())],
             (Holds::Tiles, Change::Matrix(_)) => return None,
             (Holds::Pixels, Change::By(dx, dy)) => {
@@ -669,9 +723,10 @@ impl Draw {
 
     /// One box round the lot and a thin one round each layer: always with Transform, with its handles, and while they are dragged with Select.
     pub fn many_paint(&self, painter: &egui::Painter, to_win: &dyn Fn((f64, f64)) -> Pos2, zoom: f64, store: &Store, ink: Color32, tool: &str) {
+        let spanning = spans(store).is_some();
         let (picked, m) = match &self.many.drag {
             Some(g) if g.mark.is_some() => (g.picked.clone(), if g.how == How::Move { translate(g.by.0, g.by.1) } else { g.m }),
-            _ if tool == "transform" => match self.many_picked(store) {
+            _ if tool == "transform" || spanning => match self.many_picked(store) {
                 Some(p) => (p, IDENTITY),
                 None => return,
             },
@@ -688,7 +743,7 @@ impl Draw {
         }
         let Some(f) = picked.frame() else { return };
         let f = Frame { m, ..f };
-        if tool == "transform" {
+        if tool == "transform" || spanning {
             super::transform::paint::paint_box(painter, to_win, &f, zoom, ink, false);
         } else {
             let q: Vec<Pos2> = corners(&f).iter().map(|p| to_win(*p)).collect();
@@ -698,9 +753,95 @@ impl Draw {
     }
 }
 
-/// Shapes put through a matrix, the way the Transform tool puts them.
-fn shapes_through(doc: &Value, kinds: &fl_doc::shape_kinds::ShapeKinds, d: &Value, m: &Matrix) -> Vec<Value> {
-    list(d, "shapes").iter().map(|sh| carry_repeat(&transform_picked(doc, kinds, sh, m, &PartMap::new()), m)).collect()
+/// Shapes put through a matrix, the way the Transform tool puts them (with `only`, just those; the rest stay as they are).
+fn shapes_through(doc: &Value, kinds: &fl_doc::shape_kinds::ShapeKinds, d: &Value, m: &Matrix, only: &Option<Rc<HashSet<String>>>) -> Vec<Value> {
+    list(d, "shapes").iter().map(|sh| if picks(only, sh) { carry_repeat(&transform_picked(doc, kinds, sh, m, &PartMap::new()), m) } else { sh.clone() }).collect()
+}
+
+/// Is this shape among those that go?
+fn picks(only: &Option<Rc<HashSet<String>>>, sh: &Value) -> bool {
+    only.as_ref().is_none_or(|o| s(sh, "id").is_some_and(|id| o.contains(id)))
+}
+
+impl Draw {
+    /// Shift+click on a shape on another layer: it joins the pick (with the rest of its group), or leaves it when it was in.
+    pub(super) fn span_toggle(&mut self, layer_id: &str, shape_id: &str, cx: &mut Cx) {
+        let (doc, ui) = (cx.store.doc(), cx.store.ui());
+        let Some(l) = fl_doc::doc::find_layer(doc, Some(layer_id)).filter(|l| spannable(doc, l)) else { return };
+        let Some(d) = shown_drawing(doc, l, ui.frame) else { return };
+        let family = super::pick::with_groups(list(&d, "shapes"), &[shape_id.to_string()]);
+        let mut elsewhere = ui.elsewhere.clone();
+        match elsewhere.iter_mut().find(|(l, _)| l == layer_id) {
+            Some((_, ids)) if ids.iter().any(|i| i == shape_id) => ids.retain(|i| !family.contains(i)),
+            Some((_, ids)) => ids.extend(family.into_iter().filter(|f| !ids.contains(f)).collect::<Vec<_>>()),
+            None => elsewhere.push((layer_id.to_string(), family)),
+        }
+        drop(d);
+        set_spans(cx.store, elsewhere);
+        self.live_changed = true;
+    }
+
+    /// Delete with shapes picked on several layers: they all go, layer by layer, in one undo step. False when the pick is on one layer.
+    pub(super) fn many_delete(&mut self, cx: &mut Cx, label: &str) -> bool {
+        let Some(sp) = spans(cx.store) else { return false };
+        let was = cx.store.ui().active_layer_id.clone();
+        let mark = cx.store.start_group();
+        for (layer, ids) in sp {
+            cx.store.set_ui(UiPatch { active_layer_id: Some(Some(layer)), selection: Some(ids), ..Default::default() });
+            self.delete_selected(cx, label);
+        }
+        cx.store.set_ui(UiPatch { active_layer_id: Some(was), selection: Some(Vec::new()), layer_picks: Some(Vec::new()), ..Default::default() });
+        cx.store.end_group(&mark, label);
+        self.live_changed = true;
+        true
+    }
+
+    /// A box or lasso let go of: it picks what it covers on the other layers you can see and work on too (whole shapes), on top of what
+    /// Shift kept (`before`). Only with picking from any layer on.
+    pub(super) fn span_area(&mut self, cx: &mut Cx, area: &super::pick::Area, before: Vec<(String, Vec<String>)>) {
+        if !self.sel.prefs.auto_layer {
+            return;
+        }
+        let (doc, ui) = (cx.store.doc(), cx.store.ui());
+        let mut elsewhere = before;
+        for l in list(doc, "layers") {
+            let Some(id) = s(l, "id").filter(|id| ui.active_layer_id.as_deref() != Some(*id) && spannable(doc, l)) else { continue };
+            let Some(d) = shown_drawing(doc, l, ui.frame).filter(|d| s(d, "kind") == Some("vector")) else { continue };
+            // The shapes sit on the layer, which its key may have moved.
+            let o = cel_offset_at(l, ui.frame).map_or((0.0, 0.0), |o| (o.x, o.y));
+            let here = match area {
+                super::pick::Area::Box(b) => super::pick::Area::Box(ShapeBox { x: b.x - o.0, y: b.y - o.1, ..*b }),
+                super::pick::Area::Lasso(p) => super::pick::Area::Lasso(p.iter().map(|q| (q.0 - o.0, q.1 - o.1)).collect()),
+            };
+            let shapes = list(&d, "shapes");
+            let got = super::pick::pick_scoped(doc, &self.kinds, shapes, &here, super::pick::Scope::Whole, false, None).ids;
+            if got.is_empty() {
+                continue;
+            }
+            let got = super::pick::with_groups(shapes, &got);
+            match elsewhere.iter_mut().find(|(x, _)| x == id) {
+                Some((_, ids)) => ids.extend(got.into_iter().filter(|g| !ids.contains(g)).collect::<Vec<_>>()),
+                None => elsewhere.push((id.to_string(), got)),
+            }
+        }
+        if !elsewhere.is_empty() {
+            set_spans(cx.store, elsewhere);
+            self.live_changed = true;
+        }
+    }
+}
+
+/// Can a pick that spans layers take shapes from this layer: a vector layer you can see, not locked, not a mask, not tied to bones?
+fn spannable(doc: &Value, l: &Value) -> bool {
+    s(l, "kind").unwrap_or("vector") == "vector" && !jv::has(l, "mask") && can_offset(l) && layer_shows(doc, l) && !layer_locked(doc, l)
+}
+
+/// Puts the shapes picked on other layers in place, with the layer picks to match (the active layer and each layer with something on it).
+fn set_spans(store: &mut Store, elsewhere: Vec<(String, Vec<String>)>) {
+    let elsewhere: Vec<(String, Vec<String>)> = elsewhere.into_iter().filter(|(_, ids)| !ids.is_empty()).collect();
+    let active = store.ui().active_layer_id.clone();
+    let picks: Vec<String> = if elsewhere.is_empty() { Vec::new() } else { active.into_iter().chain(elsewhere.iter().map(|(l, _)| l.clone())).collect() };
+    store.set_ui(UiPatch { layer_picks: Some(picks), elsewhere: Some(elsewhere), ..Default::default() });
 }
 
 /// Does this layer take this change? Tile maps only move.
@@ -976,6 +1117,105 @@ mod tests {
         assert!(cels[0].get("runFrom").is_none());
         let plain = r.store.doc()["layers"][1]["cels"].clone();
         assert!(plain[1].get("runFrom").is_none(), "{plain}");
+    }
+
+    /// Layer "a" has a second square far off at 150,150 that is never picked.
+    fn spread() -> Value {
+        let mut d = doc();
+        d["drawings"]["d1"]["shapes"].as_array_mut().unwrap().push(rect("r3", 150.0, 150.0));
+        d
+    }
+
+    fn click(r: &mut Run, x: f64, y: f64, shift: bool) {
+        let t = Tool::of(&r.store.ui().tool).unwrap();
+        let p = ToolPointer { shift, ..ptr(x, y) };
+        r.with(|d, cx| {
+            d.down(t, &p, cx);
+            d.up(&p, cx);
+            d.frame(cx);
+        });
+    }
+
+    fn at(r: &Run, d: &str, i: usize) -> (f64, f64) {
+        let p = &r.store.doc()["drawings"][d]["shapes"][i]["paths"][0]["points"][0];
+        (p["x"].as_f64().unwrap(), p["y"].as_f64().unwrap())
+    }
+
+    #[test]
+    fn a_box_picks_shapes_on_every_layer_and_a_drag_from_any_of_them_moves_just_those() {
+        let mut r = Run::new(spread(), "select", &["a"]);
+        r.drag((0.0, 0.0), (100.0, 100.0));
+        assert_eq!(r.store.ui().selection, ["r1"]);
+        assert_eq!(r.store.ui().elsewhere, [("b".to_string(), vec!["r2".to_string()])]);
+        assert_eq!(r.store.ui().layer_picks, ["a", "b"]);
+        // A drag from the square on the other layer takes both.
+        r.drag((70.0, 70.0), (80.0, 75.0));
+        assert_eq!((at(&r, "d1", 0), at(&r, "d2", 0), at(&r, "d1", 1)), ((20.0, 15.0), (70.0, 65.0), (150.0, 150.0)));
+        assert_eq!(r.steps(), 1);
+        assert_eq!(r.store.ui().elsewhere.len(), 1, "still picked, for another go");
+        // The arrow keys too.
+        r.with(|d, cx| d.many_nudge(1.0, 0.0, cx));
+        assert_eq!((at(&r, "d1", 0), at(&r, "d2", 0), at(&r, "d1", 1)), ((21.0, 15.0), (71.0, 65.0), (150.0, 150.0)));
+        // A click on nothing lets go of the lot, layer picks and all.
+        click(&mut r, 120.0, 20.0, false);
+        assert!(r.store.ui().elsewhere.is_empty() && r.store.ui().selection.is_empty());
+        assert!(r.store.ui().layer_picks.is_empty());
+    }
+
+    #[test]
+    fn shift_click_adds_a_shape_from_another_layer_and_takes_it_off_again() {
+        let mut r = Run::new(spread(), "select", &["a"]);
+        click(&mut r, 15.0, 15.0, false);
+        assert_eq!(r.store.ui().selection, ["r1"]);
+        click(&mut r, 65.0, 65.0, true);
+        assert_eq!(r.store.ui().active_layer_id.as_deref(), Some("a"), "the layer you're on stays");
+        assert_eq!(r.store.ui().elsewhere, [("b".to_string(), vec!["r2".to_string()])]);
+        // Shift+click on the layer you're on adds there and keeps the other layer's.
+        click(&mut r, 155.0, 155.0, true);
+        assert_eq!(r.store.ui().selection, ["r1", "r3"]);
+        assert_eq!(r.store.ui().elsewhere.len(), 1);
+        click(&mut r, 65.0, 65.0, true);
+        assert!(r.store.ui().elsewhere.is_empty());
+        assert!(r.store.ui().layer_picks.is_empty());
+    }
+
+    #[test]
+    fn delete_takes_the_shapes_picked_on_every_layer_in_one_step() {
+        let mut r = Run::new(spread(), "select", &["a"]);
+        r.drag((0.0, 0.0), (100.0, 100.0));
+        r.with(|d, cx| d.delete_selected(cx, "Delete"));
+        let ids = |r: &Run, d: &str| list(&r.store.doc()["drawings"][d], "shapes").iter().map(|x| s(x, "id").unwrap_or("").to_string()).collect::<Vec<_>>();
+        assert_eq!((ids(&r, "d1"), ids(&r, "d2")), (vec!["r3".to_string()], vec![]));
+        assert_eq!(r.store.ui().active_layer_id.as_deref(), Some("a"));
+        assert!(r.store.ui().elsewhere.is_empty() && r.store.ui().layer_picks.is_empty());
+        r.store.undo();
+        assert_eq!((ids(&r, "d1").len(), ids(&r, "d2").len()), (2, 1));
+    }
+
+    #[test]
+    fn locked_and_hidden_layers_are_left_out_of_a_box() {
+        let mut d = spread();
+        d["layers"][1]["locked"] = json!(true);
+        let mut r = Run::new(d, "select", &["a"]);
+        r.drag((0.0, 0.0), (100.0, 100.0));
+        assert!(r.store.ui().elsewhere.is_empty());
+        let mut d = spread();
+        d["layers"][1]["visible"] = json!(false);
+        let mut r = Run::new(d, "select", &["a"]);
+        r.drag((0.0, 0.0), (100.0, 100.0));
+        assert!(r.store.ui().elsewhere.is_empty());
+    }
+
+    #[test]
+    fn transform_stretches_just_the_shapes_picked_across_layers() {
+        let mut r = Run::new(spread(), "select", &["a"]);
+        r.drag((0.0, 0.0), (100.0, 100.0));
+        r.store.set_ui(UiPatch { tool: Some("transform".into()), ..Default::default() });
+        assert_eq!(r.store.ui().elsewhere.len(), 1, "changing tool keeps the pick");
+        // The box is round the two squares: 10,10 to 80,80.
+        r.drag((80.0, 80.0), (150.0, 150.0));
+        assert!(near(at(&r, "d1", 0), (10.0, 10.0)) && near(at(&r, "d2", 0), (110.0, 110.0)), "{:?}", at(&r, "d2", 0));
+        assert_eq!(at(&r, "d1", 1), (150.0, 150.0));
     }
 
     fn near(a: (f64, f64), b: (f64, f64)) -> bool {

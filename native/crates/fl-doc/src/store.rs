@@ -99,6 +99,10 @@ pub struct UiState {
     /// Layers picked together with the active one (Ctrl or Shift and a click in the layer list). Counts only while it holds the active
     /// layer, so a layer picked any other way leaves just that one picked (`layer_picks::picked`).
     pub layer_picks: Vec<String>,
+    /// Shapes picked on other layers along with `selection`, when a pick spans layers: each layer's id and its picked shape ids. Those layers
+    /// are in `layer_picks` too. It goes (with the layer picks it made) whenever the selection, the active layer or the frame changes some
+    /// other way, so nothing picked out of sight is left behind.
+    pub elsewhere: Vec<(String, Vec<String>)>,
 }
 
 /// `DEFAULT_BRUSH` from `src/core/doc.ts`.
@@ -129,6 +133,7 @@ pub fn initial_ui(doc: &Value) -> UiState {
         file_path: None,
         dirty: false,
         layer_picks: Vec::new(),
+        elsewhere: Vec::new(),
     }
 }
 
@@ -146,6 +151,7 @@ pub struct UiPatch {
     pub file_path: Option<Option<String>>,
     pub dirty: Option<bool>,
     pub layer_picks: Option<Vec<String>>,
+    pub elsewhere: Option<Vec<(String, Vec<String>)>>,
 }
 
 impl UiPatch {
@@ -161,6 +167,7 @@ impl UiPatch {
         if let Some(v) = &self.file_path { ui.file_path = v.clone() }
         if let Some(v) = self.dirty { ui.dirty = v }
         if let Some(v) = &self.layer_picks { ui.layer_picks = v.clone() }
+        if let Some(v) = &self.elsewhere { ui.elsewhere = v.clone() }
     }
 }
 
@@ -793,7 +800,16 @@ impl Store {
         let was_frame = self.ui.frame;
         let was_layer = self.ui.active_layer_id.clone();
         let was_selection = self.ui.selection.clone();
+        let was_elsewhere = (!self.ui.elsewhere.is_empty() && p.elsewhere.is_none()).then(|| self.ui.elsewhere.clone());
         p.apply(&mut self.ui);
+        if let Some(gone) = was_elsewhere.filter(|_| p.selection.is_some() || self.ui.active_layer_id != was_layer || self.ui.frame != was_frame) {
+            self.ui.elsewhere.clear();
+            // The layer picks the pick made go with it; ones picked in the layer list as well stay.
+            let made = |id: &String| was_layer.as_ref() == Some(id) || gone.iter().any(|(l, _)| l == id);
+            if p.layer_picks.is_none() && self.ui.layer_picks.iter().all(made) {
+                self.ui.layer_picks.clear();
+            }
+        }
         if let Some(frame) = p.frame {
             if frame != was_frame && p.selection.is_none() && self.ui.active_layer_id == was_layer {
                 if let Some((sel, mem)) = follow_selection(&self.doc, self.ui.active_layer_id.as_deref(), &was_selection, was_frame, frame, self.follow.as_ref()) {

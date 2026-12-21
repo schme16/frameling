@@ -10,6 +10,8 @@ Pick a few layers in the layer list (**Ctrl+click** each one), and everything dr
 
 **With the keys:** the **arrow keys** nudge them one pixel, ten with **Shift**.
 
+**Just some shapes on each layer:** with **Select**, **Shift+click** shapes on different layers, or drag a box across them. The layers they're on get picked for you, and the same drags, handles and keys move only those shapes. **Delete** removes them all.
+
 Hold **Shift** as you drag to go straight across or straight down, and press **Escape** before letting go to put them back. Each move is one step, so one **Undo** puts it all back.
 
 **Good to know:**

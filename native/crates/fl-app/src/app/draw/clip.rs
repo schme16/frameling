@@ -383,7 +383,11 @@ impl Draw {
         self.land_matrix(cx, label, &sel, m, &parts, coalesce, false);
     }
 
-    fn delete_selected(&mut self, cx: &mut Cx, label: &str) {
+    pub(super) fn delete_selected(&mut self, cx: &mut Cx, label: &str) {
+        // Shapes picked on several layers all go, as one step.
+        if self.many_delete(cx, label) {
+            return;
+        }
         // Part of a merged shape picked with a box: only the part goes.
         if self.delete_cut(cx, label) {
             return;

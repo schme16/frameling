@@ -171,8 +171,9 @@ pub fn look(doc: &Value, frame: f64, kinds: &ShapeKinds, x: f64, y: f64, tol: f6
 pub(super) enum Plan {
     /// Carry on as the tool always did, on the layer you are on.
     Normal,
-    /// The topmost thing is on this other layer: the layer list goes there and the press runs again.
-    Switch(String),
+    /// The topmost thing is on this other layer (the layer, the shape): the layer list goes there and the press runs again, or with Shift
+    /// and something already picked, the shape joins the pick.
+    Switch(String, String),
     /// The topmost thing is a pixel on this pixel layer (maybe the one you are on): Select picks pixels there.
     Pixels(String),
     /// The topmost thing is a tile on this tile map layer: the tile Select picks it.
@@ -204,7 +205,7 @@ impl Draw {
     /// Does the selection tool show the Transform handles right now: the option is on, it is a vector layer, and whole shapes are picked
     /// (picked points of a shape keep the select tool's own handles, which move just those points).
     pub fn sel_xf_shown(&mut self, store: &Store) -> bool {
-        if !self.sel.prefs.handles || !in_select_tool(store) {
+        if !self.sel.prefs.handles || !in_select_tool(store) || super::many::spans(store).is_some() {
             return false;
         }
         let Some(d) = vector_drawing(store) else { return false };
@@ -288,7 +289,7 @@ impl Draw {
                 let _ = layer_id;
                 Plan::Normal
             }
-            Seen::Pick { layer_id, .. } => Plan::Switch(layer_id),
+            Seen::Pick { layer_id, shape_id } => Plan::Switch(layer_id, shape_id),
             Seen::Pixels { layer_id } => Plan::Pixels(layer_id),
             Seen::Tiles { layer_id } => Plan::Tiles(layer_id),
         }
@@ -307,7 +308,7 @@ impl Draw {
                 return true;
             }
             // The same way of selecting where there is one: a lasso stays a lasso. The wand is only for pixels.
-            Plan::Switch(id) => (id, if way == "-wand" { "select".to_string() } else { format!("select{way}") }),
+            Plan::Switch(id, _) => (id, if way == "-wand" { "select".to_string() } else { format!("select{way}") }),
             Plan::Pixels(id) => (id, if tool.starts_with("pixel-select") { tool } else { "pixel-select".to_string() }),
             Plan::Tiles(id) => (id, TILE_SELECT.to_string()),
         };
@@ -338,7 +339,7 @@ impl Draw {
                 self.hints.push(format!("That's on \"{name}\", which is locked. Unlock it in the timeline to select it."));
                 true
             }
-            Plan::Switch(layer_id) => {
+            Plan::Switch(layer_id, _) => {
                 self.set_pixel_selection(None, cx);
                 set_selection(cx.store, Vec::new());
                 cx.store.set_ui(UiPatch { active_layer_id: Some(Some(layer_id)), tool: Some("select".into()), ..Default::default() });
@@ -414,7 +415,12 @@ impl Draw {
                 self.live_changed = true;
                 false
             }
-            Plan::Switch(layer_id) => {
+            // Shift with something picked: the shape joins the pick, which now spans layers.
+            Plan::Switch(layer_id, shape_id) if e.shift && (!cx.store.ui().selection.is_empty() || !cx.store.ui().elsewhere.is_empty()) => {
+                self.span_toggle(&layer_id, &shape_id, cx);
+                false
+            }
+            Plan::Switch(layer_id, _) => {
                 // What was picked on the other layer does not carry over, so the click starts a pick of its own.
                 set_selection(cx.store, Vec::new());
                 cx.store.set_ui(UiPatch { active_layer_id: Some(Some(layer_id.clone())), ..Default::default() });

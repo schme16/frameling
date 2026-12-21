@@ -1,6 +1,6 @@
 With the **Select** tool, a click picks whatever you can see under the pointer, on whichever layer it's on. The layer list moves to that layer for you, so you never have to hunt for the right layer first. It's on to begin with.
 
-**Try it:** draw on two layers, then click each shape in turn. The picked layer lights up in the layer list as you go.
+**Pick on several layers at once:** **Shift+click** adds a shape from another layer to what you've picked, and a box or lasso picks the shapes it covers on every layer. Then drag any of them, press the arrow keys, or press **Delete**, and they all go together. See [Moving picked layers together](help:layers-move-together).
 
 **On pixel layers and tile maps too:** with the pixel **Select**, a click (not a drag) picks the pixels you can see there and moves the layer list to their layer, so you can drag them straight away. The first time, Frameling asks whether a click should pick **everything on that layer** or **just the piece you clicked** (the pixels touching it, corners included). A drag still draws a box as it always did. A click on a tile in a tile map goes to that tile map and picks the tile with its own **Select**.
 
@@ -14,7 +14,6 @@ With the **Select** tool, a click picks whatever you can see under the pointer, 
 **Good to know:**
 - It looks at the frame you're on.
 - A click on empty page lets go of what you picked, as it always did.
-- A pick is on one layer at a time, so clicking something on another layer starts a new pick there, even with **Shift** held.
 - With the [Transform handles](help:select-handles) on, you can click something on any layer and turn or stretch it straight away.
 
 See [Select](help:tool-select) for picking in general.

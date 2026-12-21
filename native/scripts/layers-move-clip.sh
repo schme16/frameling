@@ -4,6 +4,9 @@
 # Needs xdotool, ffmpeg, ImageMagick.
 #
 #   native/scripts/layers-move-clip.sh <dark|light> <outDir>
+#
+# MODE=span uses Select: a box across the left of the art picks shapes on every layer, a drag moves them, the arrows nudge, Undo twice.
+# MODE=stretch drags the box's bottom right corner (SX, SY) out, then turns the lot by its knob (KX, KY), then Undo twice.
 set -u
 theme=${1:-dark}; out=${2:-brand/ab/layers-move}
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -21,7 +24,7 @@ mkdir -p "$work/cfg"
 python3 "$root/native/help-media/make-docs.py" "$work/docs" >/dev/null || exit 1
 export FRAMELING_CONFIG_DIR=$work/cfg
 printf '{"theme":"%s","look":"cosy","showWelcome":false,"firstDrawn":true}\n' "$theme" > "$FRAMELING_CONFIG_DIR/shell.json"
-printf '{"workspace.follow":"never","draw.heldFrame":"edit-held"}\n' > "$FRAMELING_CONFIG_DIR/choices.json"
+printf '{"workspace.follow":"never","draw.heldFrame":"edit-held","select.vectorScope":"whole"}\n' > "$FRAMELING_CONFIG_DIR/choices.json"
 FRAMELING_WINDOW=${W}x${H} FRAMELING_AUDIO=null "$BIN" "$work/docs/explosion-fx.frameling" --workspace animate >"$work/app.log" 2>&1 & pids+=($!)
 for _ in $(seq 1 120); do WIN=$(xdotool search --onlyvisible --name 'Frameling$' 2>/dev/null | head -1 || true); [ -n "${WIN:-}" ] && break; sleep 0.25; done
 [ -n "${WIN:-}" ] || { echo "no window; see $work/app.log" >&2; exit 1; }
@@ -40,6 +43,46 @@ glide 1000 181 1000 253 10; sleep 0.3; xdotool keydown ctrl; sleep 0.3; xdotool 
 # Transform: one box round both. Drag in it.
 xdotool key q; sleep 1.2
 import -window root "$work/box.png"
+if [ "${MODE:-move}" = span ]; then
+  # Just Fireball picked in the list, as you'd usually be.
+  xdotool mousemove 1000 253; sleep 0.2; xdotool click 1; sleep 0.6; xdotool key v; sleep 0.8
+  glide 1000 253 ${BX0:-430} ${BY0:-170} 16; sleep 0.4; xdotool mousedown 1; sleep 0.2; glide ${BX0:-430} ${BY0:-170} ${BX1:-575} ${BY1:-405} 30; sleep 0.4
+  import -window root "$work/boxing.png"
+  xdotool mouseup 1; sleep 1.2
+  import -window root "$work/picked.png"
+  glide ${BX1:-575} ${BY1:-405} ${GX:-520} ${GY:-330} 12; sleep 0.4; xdotool mousedown 1; sleep 0.2; glide ${GX:-520} ${GY:-330} $((${GX:-520} - 60)) $((${GY:-330} - 20)) 30; sleep 0.5
+  import -window root "$work/dragging.png"
+  xdotool mouseup 1; sleep 1.2
+  import -window root "$work/moved.png"
+  for _ in 1 2 3; do xdotool key shift+Down; sleep 0.35; done; sleep 0.8
+  import -window root "$work/nudged.png"
+  xdotool key ctrl+z; sleep 1.0; xdotool key ctrl+z; sleep 1.2
+  import -window root "$work/undone.png"
+  kill -INT $rec 2>/dev/null; wait $rec 2>/dev/null
+  ffmpeg -y -loglevel error -i "$work/raw.mp4" -c:v libx264 -profile:v main -preset slow -crf 22 -pix_fmt yuv420p -vf "crop=${CROP:-1280:560:0:0}" -movflags +faststart -an "$out/layers-span-$theme.mp4"
+  for f in picked dragging moved nudged undone; do convert "$work/$f.png" -crop ${CROPI:-1280x560+0+0} +repage "$out/$f-$theme.png"; done
+  echo "wrote $out/layers-span-$theme.mp4"; exit 0
+fi
+if [ "${MODE:-move}" = stretch ]; then
+  SX=${SX:-607}; SY=${SY:-348}; KX=${KX:-541}; KY=${KY:-194}
+  glide 1000 253 $SX $SY 16; sleep 0.5; xdotool mousedown 1; sleep 0.2; glide $SX $SY $((SX + 90)) $((SY + 60)) 30; sleep 0.5
+  import -window root "$work/stretching.png"
+  xdotool mouseup 1; sleep 1.2
+  import -window root "$work/stretched.png"
+  # The knob has moved up with the stretch: it sits above the middle, 30 further up than the box's top went.
+  KY2=$((KY - 0)); KX2=$((KX + 45))
+  glide $SX $SY $KX2 $KY2 16; sleep 0.5; xdotool mousedown 1; sleep 0.2
+  for i in $(seq 1 30); do a=$(echo "s($i*3.14159/2/30)" | bc -l); b=$(echo "c($i*3.14159/2/30)" | bc -l); xdotool mousemove $(printf %.0f "$(echo "$KX2 + 140*$a" | bc -l)") $(printf %.0f "$(echo "$KY2 + 140 - 140*$b" | bc -l)"); sleep 0.03; done
+  sleep 0.5; import -window root "$work/turning.png"
+  xdotool mouseup 1; sleep 1.2
+  import -window root "$work/turned.png"
+  xdotool key ctrl+z; sleep 1.0; xdotool key ctrl+z; sleep 1.2
+  import -window root "$work/undone.png"
+  kill -INT $rec 2>/dev/null; wait $rec 2>/dev/null
+  ffmpeg -y -loglevel error -i "$work/raw.mp4" -c:v libx264 -profile:v main -preset slow -crf 22 -pix_fmt yuv420p -vf "crop=${CROP:-1280:560:0:0}" -movflags +faststart -an "$out/layers-stretch-$theme.mp4"
+  for f in box stretching stretched turning turned undone; do convert "$work/$f.png" -crop ${CROPI:-1280x560+0+0} +repage "$out/$f-$theme.png"; done
+  echo "wrote $out/layers-stretch-$theme.mp4"; exit 0
+fi
 X=${X:-548}; Y=${Y:-312}
 glide 1000 253 $X $Y 16; sleep 0.4; xdotool mousedown 1; sleep 0.2; glide $X $Y $((X + 50)) $((Y + 46)) 30; sleep 0.5
 import -window root "$work/dragging.png"

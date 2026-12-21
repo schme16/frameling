@@ -5559,7 +5559,10 @@
    "rotate several layers",
    "resize layers together",
    "turn layers together",
-   "transform multiple layers"
+   "transform multiple layers",
+   "select across layers",
+   "select shapes on several layers",
+   "shift click another layer"
   ],
   "media": "layers-move-together.png"
  },
