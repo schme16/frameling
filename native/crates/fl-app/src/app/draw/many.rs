@@ -5,11 +5,16 @@
 //! - Select moves them when the press lands on the art of any of them. A press on an empty spot, or a click that goes nowhere, does what it
 //!   always did, so a box can still be dragged and one shape can still be picked.
 //!
+//! - Transform's box has handles too: a corner or side stretches the lot, the knob turns it. Pixel layers are picked again the way the
+//!   Transform tool picks them (`transform.resample`), and tile layers only ever move, by whole tiles.
+//!
 //! While the pointer is down the document is only lent the move, as offsets on the keys of this frame (cheap, whatever is on the layers) in an
 //! undo group that is thrown away. Letting go moves the real shapes and pixels, layer by layer, in one undo step: the same edit the tools make,
 //! so a held or shared drawing does what was answered for those.
 
 use super::dab::{block_of, pixel_grid};
+use super::transform::maths::{angle_from_pivot, corners, frame_of, hit_box, stretch_box, turn_box, BoxHit, Frame, Handle};
+use super::transform::{arrow_for, RESAMPLE_CHOICE};
 use super::edit::{edit_active_drawing, next_question, prepare, Answers, EditCx, EditOpts, EditResult};
 use super::hit::HitIndex;
 use super::pick::{transform_picked, PartMap};
@@ -27,13 +32,18 @@ use fl_doc::shape_geom::{carry_repeat, shapes_bounds};
 use fl_doc::shape_kinds::ShapeBox;
 use fl_doc::store::{GroupMark, Store, UiPatch};
 use fl_doc::tl::ops::{Behave, Ops};
-use fl_geom::matrix::translate;
+use fl_doc::edit_ops::Rect;
+use fl_doc::store::UpdateOpts;
+use fl_geom::matrix::{apply, multiply, translate, Matrix, IDENTITY};
+use fl_pixel::mask::Box4;
+use fl_pixel::resample::{resample_pixels, Img, Resample};
 use fl_pen::stream::ToolPointer;
 use fl_pixel::px::doc_to_pixel;
 use serde_json::{json, Value};
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// A drag shorter than this (screen pixels) is still a click.
 const DRAG_PX: f64 = 3.0;
@@ -42,12 +52,23 @@ const LABEL: &str = "Move layers";
 /// Said when Transform is pressed outside the box.
 const OUTSIDE: &str = "Drag inside the box to move the picked layers together. To work on one layer, click it in the layer list.";
 
+/// What a picked layer holds.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Holds {
+    Shapes,
+    Pixels,
+    /// A tile map: it only ever moves, by whole tiles.
+    Tiles,
+}
+
 /// One picked layer that moves.
 struct Item {
     id: String,
-    pixel: bool,
-    /// Document pixels to an art pixel (1 on a vector layer).
-    step: f64,
+    holds: Holds,
+    /// The smallest move that keeps it on its grid, across and down, in document pixels: an art pixel, a tile, or 1 for shapes.
+    step: (f64, f64),
+    /// A tile map's first tile corner on the page.
+    origin: (f64, f64),
     /// The box round its art on this frame, where it shows.
     b: ShapeBox,
     /// Where its key already sits.
@@ -64,7 +85,30 @@ pub(super) struct Picked {
 
 type Key = (u64, u64, u64, Option<String>, Vec<String>);
 
+/// What a drag on the box does.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum How {
+    Move,
+    Stretch(Handle),
+    /// Turning, from this angle round the middle.
+    Turn(f64),
+}
+
+/// What lands: a move, or a stretch or a turn (a matrix on the page).
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Change {
+    By(f64, f64),
+    Matrix(Matrix),
+}
+
 struct Drag {
+    how: How,
+    /// The box as it was when the pointer went down.
+    f0: Frame,
+    /// The stretch or turn so far.
+    m: Matrix,
+    /// What the layers held when the drag began, to show the change on (drawing id, its shapes or tiles, the layer's offset).
+    was: Vec<(String, Holds, Value, (f64, f64))>,
     tool: Tool,
     press: ToolPointer,
     picked: Rc<Picked>,
@@ -80,7 +124,7 @@ struct Drag {
 /// the answer is in, the same answer for every layer.
 struct Waiting {
     picked: Rc<Picked>,
-    by: (f64, f64),
+    change: Change,
     coalesce: Option<&'static str>,
     /// What the document was, so a move whose ground has changed is dropped.
     at: (u64, u64, u64),
@@ -113,14 +157,14 @@ fn union(boxes: impl Iterator<Item = ShapeBox>) -> Option<ShapeBox> {
 
 /// How far the layers go for a pointer that went (dx, dy): straight with `straight`, and in whole art pixels of the coarsest pixel layer, so
 /// they all keep their places next to each other.
-pub fn whole_steps(dx: f64, dy: f64, step: Option<f64>, straight: bool) -> (f64, f64) {
+pub fn whole_steps(dx: f64, dy: f64, step: Option<(f64, f64)>, straight: bool) -> (f64, f64) {
     let (dx, dy) = match straight {
         true if dx.abs() > dy.abs() => (dx, 0.0),
         true => (0.0, dy),
         false => (dx, dy),
     };
     match step {
-        Some(k) => ((dx / k + 0.5).floor() * k, (dy / k + 0.5).floor() * k),
+        Some((kx, ky)) => ((dx / kx + 0.5).floor() * kx, (dy / ky + 0.5).floor() * ky),
         None => (dx, dy),
     }
 }
@@ -132,8 +176,12 @@ pub fn takes_arrows(store: &Store) -> bool {
 }
 
 impl Picked {
-    fn step(&self) -> Option<f64> {
-        self.items.iter().filter(|i| i.pixel).map(|i| i.step).reduce(f64::max)
+    fn step(&self) -> Option<(f64, f64)> {
+        self.items.iter().filter(|i| i.holds != Holds::Shapes).map(|i| i.step).reduce(|a, b| (a.0.max(b.0), a.1.max(b.1)))
+    }
+
+    fn frame(&self) -> Option<Frame> {
+        self.bounds().map(|b| frame_of(Rect { x: b.x, y: b.y, w: b.w, h: b.h }))
     }
 
     fn bounds(&self) -> Option<ShapeBox> {
@@ -166,12 +214,9 @@ impl Draw {
         for l in list(doc, "layers").iter().filter(|l| ids.iter().any(|i| s(l, "id") == Some(i))) {
             let name = s(l, "name").unwrap_or("");
             let hidden = !jv::has(l, "visible") || (jv::has(l, "folder") && folder_chain(doc.get("folders"), s(l, "folder")).iter().any(|fo| !jv::has(fo, "visible")));
-            if !can_offset(l) {
-                let what = match s(l, "kind") {
-                    Some("camera") => "a camera",
-                    Some("tilemap") => "tiles",
-                    _ => "bones",
-                };
+            let tiles = s(l, "kind") == Some("tilemap");
+            if !can_offset(l) && !tiles {
+                let what = if s(l, "kind") == Some("camera") { "a camera" } else { "bones" };
                 out.left.push(format!("\"{name}\" ({what})"));
                 continue;
             }
@@ -185,18 +230,32 @@ impl Draw {
             }
             // A layer with nothing on this frame has nothing to move, which needs no words.
             let Some(d) = shown_drawing(doc, l, frame) else { continue };
-            let pixel = s(l, "kind") == Some("pixel");
-            let step = if pixel { f_or(l, "pixelSize", 1.0).max(1.0) } else { 1.0 };
-            let b = if pixel {
-                let (w, h) = (f_or(&d, "width", 0.0), f_or(&d, "height", 0.0));
-                (w > 0.0 && h > 0.0).then(|| ShapeBox { x: f_or(&d, "x", 0.0) * step, y: f_or(&d, "y", 0.0) * step, w: w * step, h: h * step })
-            } else {
-                shapes_bounds(doc, &self.kinds, list(&d, "shapes"))
+            let ps = f_or(l, "pixelSize", 1.0).max(1.0);
+            let holds = match s(l, "kind") {
+                Some("pixel") => Holds::Pixels,
+                Some("tilemap") => Holds::Tiles,
+                _ => Holds::Shapes,
+            };
+            let (step, origin) = match holds {
+                Holds::Pixels => ((ps, ps), (0.0, 0.0)),
+                Holds::Tiles => {
+                    let (tw, th) = fl_doc::tiles::model::tile_size(doc);
+                    ((tw * ps, th * ps), fl_doc::doc::tile_origin(doc, ps))
+                }
+                Holds::Shapes => ((1.0, 1.0), (0.0, 0.0)),
+            };
+            let b = match holds {
+                Holds::Pixels => {
+                    let (w, h) = (f_or(&d, "width", 0.0), f_or(&d, "height", 0.0));
+                    (w > 0.0 && h > 0.0).then(|| ShapeBox { x: f_or(&d, "x", 0.0) * ps, y: f_or(&d, "y", 0.0) * ps, w: w * ps, h: h * ps })
+                }
+                Holds::Tiles => tiles_box(&d, step, origin),
+                Holds::Shapes => shapes_bounds(doc, &self.kinds, list(&d, "shapes")),
             };
             let Some(b) = b else { continue };
             let offset = cel_offset_at(l, frame);
             let (ox, oy) = offset.map_or((0.0, 0.0), |o| (o.x, o.y));
-            out.items.push(Item { id: s(l, "id").unwrap_or("").to_string(), pixel, step, b: ShapeBox { x: b.x + ox, y: b.y + oy, ..b }, offset, hits: OnceCell::new() });
+            out.items.push(Item { id: s(l, "id").unwrap_or("").to_string(), holds, step, origin, b: ShapeBox { x: b.x + ox, y: b.y + oy, ..b }, offset, hits: OnceCell::new() });
         }
         out
     }
@@ -211,9 +270,13 @@ impl Draw {
             let Some(l) = fl_doc::doc::find_layer(doc, Some(&i.id)).filter(|l| layer_shows(doc, l)) else { return false };
             let Some(d) = shown_drawing(doc, l, frame) else { return false };
             let (x, y) = i.offset.map_or((x, y), |o| (x - o.x, y - o.y));
-            if i.pixel {
-                let c = doc_to_pixel(x, y, i.step);
-                return block_seen(&block_of(Some(&d), &store.blobs, false).0, c.x, c.y);
+            match i.holds {
+                Holds::Pixels => {
+                    let c = doc_to_pixel(x, y, i.step.0);
+                    return block_seen(&block_of(Some(&d), &store.blobs, false).0, c.x, c.y);
+                }
+                Holds::Tiles => return tile_at(&d, i.step, i.origin, x, y).is_some_and(|c| c != 0),
+                Holds::Shapes => {}
             }
             let shapes = list(&d, "shapes");
             i.hits.get_or_init(|| HitIndex::new(doc, &self.kinds, shapes)).top_at(shapes, doc, &self.kinds, x, y, tol).is_some()
@@ -229,7 +292,7 @@ impl Draw {
         let b = p.bounds()?;
         let tol = HIT_TOL / zoom;
         let hit = match t {
-            Tool::Transform => e.x >= b.x - tol && e.y >= b.y - tol && e.x <= b.x + b.w + tol && e.y <= b.y + b.h + tol,
+            Tool::Transform => p.frame().is_some_and(|f| hit_box(&f, e.x, e.y, zoom).is_some()),
             // With a key held Select is adding to a pick or drawing a lasso.
             _ => !e.shift && !e.alt && !e.modifier && self.many_hit(store, &p, e.x, e.y, tol),
         };
@@ -246,10 +309,39 @@ impl Draw {
             }
             return false;
         };
-        let pulls = picked.step().is_none().then(|| self.many_pulls(cx.store, &picked));
-        self.many.drag = Some(Drag { tool: t, press: *e, picked, frame: cx.store.ui().frame, bounds, pulls, mark: None, by: (0.0, 0.0) });
+        let f0 = picked.frame().unwrap_or_else(|| frame_of(Rect { x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h }));
+        // Select only ever moves; Transform's handles stretch and turn.
+        let how = match (t, hit_box(&f0, e.x, e.y, cx.zoom)) {
+            (Tool::Transform, Some(BoxHit::Rotate)) => How::Turn(angle_from_pivot(&f0, (e.x, e.y))),
+            (Tool::Transform, Some(h)) => h.handle().map_or(How::Move, How::Stretch),
+            _ => How::Move,
+        };
+        let pulls = (how == How::Move && picked.step().is_none()).then(|| self.many_pulls(cx.store, &picked));
+        let was = self.many_was(cx.store, &picked, how);
+        self.many.drag = Some(Drag { how, f0, m: IDENTITY, was, tool: t, press: *e, picked, frame: cx.store.ui().frame, bounds, pulls, mark: None, by: (0.0, 0.0) });
         self.live_changed = true;
         true
+    }
+
+    /// What the layers hold that a drag shows changing as it goes: the tile maps for a move (their keys can't be lent a place), and the shapes
+    /// for a stretch or a turn. Each drawing once. Pixel layers show their box until the pointer lets go.
+    fn many_was(&self, store: &Store, picked: &Picked, how: How) -> Vec<(String, Holds, Value, (f64, f64))> {
+        let (doc, frame) = (store.doc(), store.ui().frame);
+        let mut out: Vec<(String, Holds, Value, (f64, f64))> = Vec::new();
+        for i in &picked.items {
+            let wanted = match how {
+                How::Move => i.holds == Holds::Tiles,
+                _ => i.holds == Holds::Shapes,
+            };
+            let Some(d) = wanted.then(|| fl_doc::doc::find_layer(doc, Some(&i.id)).and_then(|l| shown_drawing(doc, l, frame))).flatten() else { continue };
+            let id = s(&d, "id").unwrap_or("").to_string();
+            if out.iter().any(|w| w.0 == id) {
+                continue;
+            }
+            let o = i.offset.map_or((0.0, 0.0), |o| (o.x, o.y));
+            out.push((id, i.holds, d.into_owned(), o));
+        }
+        out
     }
 
     /// What the box pulls onto: the page, guides and grid, and (with All layers on) the shapes of the layers that stay behind.
@@ -286,6 +378,26 @@ impl Draw {
             }
             g.mark = Some(cx.store.start_group());
         }
+        if g.how != How::Move {
+            let p = (e.x, e.y);
+            let m = match g.how {
+                How::Stretch(h) => stretch_box(&g.f0, h, p, e.shift, e.alt),
+                How::Turn(start) => turn_box(&g.f0, start, p, e.shift),
+                How::Move => IDENTITY,
+            };
+            self.live_changed = true;
+            if m == g.m {
+                return;
+            }
+            g.m = m;
+            let next: Vec<(String, Value)> = g.was.iter().map(|(id, _, d, o)| (id.clone(), Value::Array(shapes_through(cx.store.doc(), &self.kinds, d, &on_art(&m, *o))))).collect();
+            cx.store.update(LABEL, |d| {
+                for (id, shapes) in next {
+                    d.put_key(&path!["drawings", &id], "shapes", Some(shapes));
+                }
+            }, UpdateOpts { coalesce: Some("move-layers-live".into()), ..Default::default() });
+            return;
+        }
         let mut by = whole_steps(dx, dy, g.picked.step(), e.shift);
         let mut show = SnapShow::default();
         if let Some(p) = g.pulls.as_ref().filter(|_| !e.modifier) {
@@ -309,7 +421,25 @@ impl Draw {
             })
             .collect();
         Ops::new(cx.store, Behave::default()).lend_layer_offsets(&to, g.frame, LABEL, Some("move-layers-live".into()));
+        // Tile maps can't be lent a place, so they are moved by whole tiles as they go.
+        let tiles: Vec<(String, Value)> = g
+            .was
+            .iter()
+            .map(|(id, _, d, _)| {
+                let step = g.picked.items.iter().find(|i| i.holds == Holds::Tiles).map_or((1.0, 1.0), |i| i.step);
+                (id.clone(), moved_tiles(d, by, step)["cells"].clone())
+            })
+            .collect();
+        if !tiles.is_empty() {
+            cx.store.update(LABEL, |d| {
+                for (id, cells) in tiles {
+                    d.put_key(&path!["drawings", &id], "cells", Some(cells));
+                }
+            }, UpdateOpts { coalesce: Some("move-layers-live".into()), ..Default::default() });
+        }
     }
+
+
 
     pub(super) fn many_up(&mut self, e: &ToolPointer, cx: &mut Cx) {
         self.many_move(e, cx);
@@ -328,8 +458,12 @@ impl Draw {
             return;
         };
         cx.store.abort_group(mark);
-        if g.by != (0.0, 0.0) {
-            self.many_ask(g.picked, g.by, None, cx);
+        let change = match g.how {
+            How::Move => Change::By(g.by.0, g.by.1),
+            _ => Change::Matrix(g.m),
+        };
+        if change != Change::By(0.0, 0.0) && change != Change::Matrix(IDENTITY) {
+            self.many_ask(g.picked, change, None, cx);
         }
     }
 
@@ -347,14 +481,14 @@ impl Draw {
     /// undo step.
     pub(super) fn many_nudge(&mut self, dx: f64, dy: f64, cx: &mut Cx) -> bool {
         let Some(p) = self.many_picked(cx.store) else { return false };
-        let k = p.step().unwrap_or(1.0);
-        self.many_ask(p, (dx * k, dy * k), Some("move-layers"), cx);
+        let k = p.step().unwrap_or((1.0, 1.0));
+        self.many_ask(p, Change::By(dx * k.0, dy * k.1), Some("move-layers"), cx);
         true
     }
 
-    fn many_ask(&mut self, picked: Rc<Picked>, by: (f64, f64), coalesce: Option<&'static str>, cx: &mut Cx) {
+    fn many_ask(&mut self, picked: Rc<Picked>, change: Change, coalesce: Option<&'static str>, cx: &mut Cx) {
         let at = (cx.store.doc_version, cx.store.loads, cx.store.ui().frame.to_bits());
-        self.many.waiting = Some(Waiting { picked, by, coalesce, at, got: Answers::new(), asking: None });
+        self.many.waiting = Some(Waiting { picked, change, coalesce, at, got: Answers::new(), asking: None });
         self.many_pump(cx);
     }
 
@@ -371,7 +505,7 @@ impl Draw {
                 w.asking = None;
             }
             let Some(q) = self.many_question(&w, cx.store) else {
-                return self.many_land(&w.picked, w.by, w.coalesce, &w.got, cx);
+                return self.many_land(&w.picked, w.change, w.coalesce, &w.got, cx);
             };
             let slot: Rc<RefCell<Option<String>>> = Rc::default();
             let s = slot.clone();
@@ -387,55 +521,35 @@ impl Draw {
     /// The first question any of the layers has that is not answered yet.
     fn many_question(&self, w: &Waiting, store: &mut Store) -> Option<&'static str> {
         let was = store.ui().clone();
-        let q = w.picked.items.iter().find_map(|i| {
+        let q = w.picked.items.iter().filter(|i| lands(i, w.change)).find_map(|i| {
             store.set_ui(UiPatch { active_layer_id: Some(Some(i.id.clone())), ..Default::default() });
-            let prep = prepare(store, &EditOpts { pixel: i.pixel, ..Default::default() }).ok()?;
+            let prep = prepare(store, &opts_for(i, None)).ok()?;
             next_question(store, &prep, &w.got)
         });
         store.set_ui(UiPatch { active_layer_id: Some(was.active_layer_id), layer_picks: Some(was.layer_picks), selection: Some(was.selection), ..Default::default() });
         q
     }
 
-    /// Moves the art of every layer by `by` document pixels, as one undo step.
-    fn many_land(&mut self, p: &Picked, by: (f64, f64), coalesce: Option<&str>, got: &Answers, cx: &mut Cx) {
+    /// Moves (or stretches or turns) the art of every layer, as one undo step.
+    fn many_land(&mut self, p: &Picked, change: Change, coalesce: Option<&str>, got: &Answers, cx: &mut Cx) {
         let before = cx.store.ui().clone();
         let mark = coalesce.is_none().then(|| cx.store.start_group());
-        let m = translate(by.0, by.1);
-        // Two of the layers may show one drawing: it moves once.
+        let how = Resample::of(cx.choices.current_choice(RESAMPLE_CHOICE).as_deref().unwrap_or("crisp"));
+        // Two of the layers may show one drawing: it changes once.
         let moved: Rc<RefCell<HashSet<String>>> = Rc::default();
         let mut why: Option<EditResult> = None;
+        let mut stayed: Vec<String> = Vec::new();
         for i in &p.items {
-            let next: Vec<(&str, Option<Value>)> = {
-                let doc = cx.store.doc();
-                let Some(l) = fl_doc::doc::find_layer(doc, Some(&i.id)) else { continue };
-                let Some(d) = shown_drawing(doc, l, before.frame) else { continue };
-                if i.pixel {
-                    let (w, h) = pixel_grid(doc, l);
-                    let (ox, oy) = ((by.0 / i.step).round() as i64, (by.1 / i.step).round() as i64);
-                    let mut copies = Vec::new();
-                    let mut out = fl_doc::page_resize::regrid_pixels(&d, &cx.store.blobs, w as i64, h as i64, ox, oy, &mut copies);
-                    // Words kept as words go along: they are placed on the layer, not on the block.
-                    if let Some(words) = out.get_mut("texts").and_then(Value::as_array_mut) {
-                        for t in words {
-                            t["x"] = json!(f_or(t, "x", 0.0) as i64 + ox);
-                            t["y"] = json!(f_or(t, "y", 0.0) as i64 + oy);
-                        }
-                    }
-                    let next = ["x", "y", "width", "height", "pixels", "texts"].map(|k| (k, out.get(k).cloned())).to_vec();
-                    drop(d);
-                    for c in copies {
-                        c.apply(&mut cx.store.blobs);
-                    }
-                    next
-                } else {
-                    let shapes = list(&d, "shapes").iter().map(|sh| carry_repeat(&transform_picked(doc, &self.kinds, sh, &m, &PartMap::new()), &m)).collect();
-                    vec![("shapes", Some(Value::Array(shapes)))]
-                }
-            };
+            if !lands(i, change) {
+                let name = fl_doc::doc::find_layer(cx.store.doc(), Some(&i.id)).and_then(|l| s(l, "name")).unwrap_or("").to_string();
+                stayed.push(format!("\"{name}\" (tiles only move)"));
+                continue;
+            }
+            let Some(next) = self.landed(cx, i, change, how, before.frame) else { continue };
             cx.store.set_ui(UiPatch { active_layer_id: Some(Some(i.id.clone())), ..Default::default() });
             let once = moved.clone();
             let mut ecx = EditCx { choices: cx.choices, tracing: &mut self.tracing, answers: Some(got) };
-            let r = edit_active_drawing(cx.store, &mut ecx, LABEL, EditOpts { coalesce, pixel: i.pixel, ..Default::default() }, move |d, t| {
+            let r = edit_active_drawing(cx.store, &mut ecx, LABEL, opts_for(i, coalesce), move |d, t| {
                 if once.borrow_mut().insert(t.drawing_id.clone()) {
                     for (k, v) in next {
                         d.put_key(&path!["drawings", &t.drawing_id], k, v);
@@ -451,16 +565,101 @@ impl Draw {
             cx.store.end_group(&mark, LABEL);
         }
         self.live_changed = true;
+        stayed.extend(p.left.iter().cloned());
         if let Some(w) = why.and_then(EditResult::hint) {
             self.hints.push(w.into());
-        } else if !p.left.is_empty() {
-            self.hints.push(format!("Stayed where they were: {}.", p.left.join(", ")));
+        } else if !stayed.is_empty() {
+            self.hints.push(format!("Stayed where they were: {}.", stayed.join(", ")));
         }
+    }
+
+    /// The fields of a layer's drawing after the change, worked out before the edit (pixels go in as a new blob first).
+    fn landed(&self, cx: &mut Cx, i: &Item, change: Change, how: Resample, frame: f64) -> Option<Vec<(&'static str, Option<Value>)>> {
+        let doc = cx.store.doc();
+        let l = fl_doc::doc::find_layer(doc, Some(&i.id))?;
+        let d = shown_drawing(doc, l, frame)?;
+        let o = i.offset.map_or((0.0, 0.0), |o| (o.x, o.y));
+        Some(match (i.holds, change) {
+            (Holds::Shapes, Change::By(dx, dy)) => vec![("shapes", Some(Value::Array(shapes_through(doc, &self.kinds, &d, &translate(dx, dy)))))],
+            (Holds::Shapes, Change::Matrix(m)) => vec![("shapes", Some(Value::Array(shapes_through(doc, &self.kinds, &d, &on_art(&m, o)))))],
+            (Holds::Tiles, Change::By(dx, dy)) => vec![("cells", moved_tiles(&d, (dx, dy), i.step).get("cells").cloned())],
+            (Holds::Tiles, Change::Matrix(_)) => return None,
+            (Holds::Pixels, Change::By(dx, dy)) => {
+                let (w, h) = pixel_grid(doc, l);
+                let (ox, oy) = ((dx / i.step.0).round() as i64, (dy / i.step.1).round() as i64);
+                let mut copies = Vec::new();
+                let mut out = fl_doc::page_resize::regrid_pixels(&d, &cx.store.blobs, w as i64, h as i64, ox, oy, &mut copies);
+                // Words kept as words go along: they are placed on the layer, not on the block.
+                if let Some(words) = out.get_mut("texts").and_then(Value::as_array_mut) {
+                    for t in words {
+                        t["x"] = json!(f_or(t, "x", 0.0) as i64 + ox);
+                        t["y"] = json!(f_or(t, "y", 0.0) as i64 + oy);
+                    }
+                }
+                let next = ["x", "y", "width", "height", "pixels", "texts"].map(|k| (k, out.get(k).cloned())).to_vec();
+                drop(d);
+                for c in copies {
+                    c.apply(&mut cx.store.blobs);
+                }
+                next
+            }
+            (Holds::Pixels, Change::Matrix(m)) => {
+                let (gw, gh) = pixel_grid(doc, l);
+                let block = super::pixel::block_placed(&d, &cx.store.blobs);
+                if block.width == 0 || block.height == 0 {
+                    return None;
+                }
+                let grid = super::pixel::fill::place_on_grid(&block, gw, gh);
+                let b = Box4 { x0: block.x, y0: block.y, x1: block.x + block.width as i64 - 1, y1: block.y + block.height as i64 - 1 };
+                let art = super::transform::maths::to_art(&on_art(&m, o), i.step.0);
+                let pixels = resample_pixels(&Img { width: gw, height: gh, pixels: grid }, b, &art, how, None);
+                let placed = super::dab::session::trim_pixels(pixels, gw, gh, 0, 0);
+                // Words kept as words go where their anchor is carried.
+                let words = d.get("texts").and_then(Value::as_array).map(|ws| {
+                    let ws: Vec<Value> = ws
+                        .iter()
+                        .map(|t| {
+                            let (x, y) = apply(&art, f_or(t, "x", 0.0), f_or(t, "y", 0.0));
+                            let mut t = t.clone();
+                            t["x"] = json!(x.round() as i64);
+                            t["y"] = json!(y.round() as i64);
+                            t
+                        })
+                        .collect();
+                    Value::Array(ws)
+                });
+                drop(d);
+                let key = format!("stroke:{}", fl_doc::doc::uid("s"));
+                let (x, y, w, h) = (placed.x, placed.y, placed.width, placed.height);
+                cx.store.blobs.insert(key.clone(), Arc::new(placed.pixels));
+                vec![
+                    ("x", (x != 0).then(|| json!(x))),
+                    ("y", (y != 0).then(|| json!(y))),
+                    ("width", Some(json!(w))),
+                    ("height", Some(json!(h))),
+                    ("pixels", Some(json!({"$blob": key}))),
+                    ("texts", words),
+                ]
+            }
+        })
     }
 
     /// The arrow over the layers, when a press would pick them up.
     pub(super) fn many_hover(&self, t: Tool, e: &ToolPointer, cx: &Cx) -> Option<Cursor> {
-        self.many_grabs(t, e, cx.store, cx.zoom).map(|_| Cursor::Move)
+        let (p, _) = self.many_grabs(t, e, cx.store, cx.zoom)?;
+        if t != Tool::Transform {
+            return Some(Cursor::Move);
+        }
+        let f = p.frame()?;
+        Some(match hit_box(&f, e.x, e.y, cx.zoom)? {
+            BoxHit::Rotate => Cursor::Grab,
+            h => h.handle().map_or(Cursor::Move, |h| arrow_for(&f, h, false)),
+        })
+    }
+
+    /// Is the tool in hand working on several layers at once (so on the page, not on the picked layer's own art)?
+    pub fn works_on_page(&self, store: &Store) -> bool {
+        self.many.busy() || self.many.waiting.is_some() || self.many_picked(store).is_some()
     }
 
     /// How many layers the Transform tool's box is round (0 when it is not round layers).
@@ -468,30 +667,80 @@ impl Draw {
         self.many_picked(store).map_or(0, |p| p.items.len())
     }
 
-    /// One box round the lot and a thin one round each layer: always with Transform, and while they are dragged with Select.
-    pub fn many_paint(&self, painter: &egui::Painter, to_win: &dyn Fn((f64, f64)) -> Pos2, store: &Store, ink: Color32, tool: &str) {
-        let (picked, by) = match &self.many.drag {
-            Some(g) if g.mark.is_some() => (g.picked.clone(), g.by),
+    /// One box round the lot and a thin one round each layer: always with Transform, with its handles, and while they are dragged with Select.
+    pub fn many_paint(&self, painter: &egui::Painter, to_win: &dyn Fn((f64, f64)) -> Pos2, zoom: f64, store: &Store, ink: Color32, tool: &str) {
+        let (picked, m) = match &self.many.drag {
+            Some(g) if g.mark.is_some() => (g.picked.clone(), if g.how == How::Move { translate(g.by.0, g.by.1) } else { g.m }),
             _ if tool == "transform" => match self.many_picked(store) {
-                Some(p) => (p, (0.0, 0.0)),
+                Some(p) => (p, IDENTITY),
                 None => return,
             },
             _ => return,
         };
         let quad = |b: &ShapeBox| {
-            let (x, y) = (b.x + by.0, b.y + by.1);
-            vec![to_win((x, y)), to_win((x + b.w, y)), to_win((x + b.w, y + b.h)), to_win((x, y + b.h))]
+            let f = frame_of(Rect { x: b.x, y: b.y, w: b.w, h: b.h });
+            corners(&Frame { m, ..f }).iter().map(|p| to_win(*p)).collect::<Vec<Pos2>>()
         };
         if picked.items.len() > 1 {
             for i in &picked.items {
                 painter.add(Shape::closed_line(quad(&i.b), Stroke::new(1.0, ink.gamma_multiply(0.5))));
             }
         }
-        if let Some(b) = picked.bounds() {
-            painter.add(Shape::closed_line(quad(&b), Stroke::new(3.0, Color32::from_white_alpha(204))));
-            painter.add(Shape::closed_line(quad(&b), Stroke::new(1.25, ink)));
+        let Some(f) = picked.frame() else { return };
+        let f = Frame { m, ..f };
+        if tool == "transform" {
+            super::transform::paint::paint_box(painter, to_win, &f, zoom, ink, false);
+        } else {
+            let q: Vec<Pos2> = corners(&f).iter().map(|p| to_win(*p)).collect();
+            painter.add(Shape::closed_line(q.clone(), Stroke::new(3.0, Color32::from_white_alpha(204))));
+            painter.add(Shape::closed_line(q, Stroke::new(1.25, ink)));
         }
     }
+}
+
+/// Shapes put through a matrix, the way the Transform tool puts them.
+fn shapes_through(doc: &Value, kinds: &fl_doc::shape_kinds::ShapeKinds, d: &Value, m: &Matrix) -> Vec<Value> {
+    list(d, "shapes").iter().map(|sh| carry_repeat(&transform_picked(doc, kinds, sh, m, &PartMap::new()), m)).collect()
+}
+
+/// Does this layer take this change? Tile maps only move.
+fn lands(i: &Item, change: Change) -> bool {
+    i.holds != Holds::Tiles || matches!(change, Change::By(..))
+}
+
+/// The edit's options for a layer of this kind.
+fn opts_for<'a>(i: &Item, coalesce: Option<&'a str>) -> EditOpts<'a> {
+    EditOpts { coalesce, pixel: i.holds == Holds::Pixels, tilemap: i.holds == Holds::Tiles, ..Default::default() }
+}
+
+/// A matrix on the page as it works on a layer's own art, for a layer whose key is moved by `o`.
+fn on_art(m: &Matrix, o: (f64, f64)) -> Matrix {
+    if o == (0.0, 0.0) {
+        return *m;
+    }
+    multiply(&translate(-o.0, -o.1), &multiply(m, &translate(o.0, o.1)))
+}
+
+/// The box round a tile map's tiles, on the page.
+fn tiles_box(d: &Value, step: (f64, f64), origin: (f64, f64)) -> Option<ShapeBox> {
+    let cols = f_or(d, "columns", 0.0).max(1.0) as usize;
+    let at: Vec<(usize, usize)> = list(d, "cells").iter().enumerate().filter(|(_, c)| c.as_f64().unwrap_or(0.0) != 0.0).map(|(i, _)| (i % cols, i / cols)).collect();
+    let (c0, c1) = (at.iter().map(|a| a.0).min()?, at.iter().map(|a| a.0).max()?);
+    let (r0, r1) = (at.iter().map(|a| a.1).min()?, at.iter().map(|a| a.1).max()?);
+    Some(ShapeBox { x: origin.0 + c0 as f64 * step.0, y: origin.1 + r0 as f64 * step.1, w: (c1 - c0 + 1) as f64 * step.0, h: (r1 - r0 + 1) as f64 * step.1 })
+}
+
+/// The tile under a point on the page (0 for an empty cell), or none off the map.
+fn tile_at(d: &Value, step: (f64, f64), origin: (f64, f64), x: f64, y: f64) -> Option<u64> {
+    let (cols, rows) = (f_or(d, "columns", 0.0) as i64, f_or(d, "rows", 0.0) as i64);
+    let (c, r) = (((x - origin.0) / step.0).floor() as i64, ((y - origin.1) / step.1).floor() as i64);
+    (c >= 0 && r >= 0 && c < cols && r < rows).then(|| list(d, "cells").get((r * cols + c) as usize).and_then(Value::as_f64).unwrap_or(0.0) as u64)
+}
+
+/// A tile map moved by `by` (document pixels), in whole tiles; tiles pushed off the map are dropped.
+fn moved_tiles(d: &Value, by: (f64, f64), step: (f64, f64)) -> Value {
+    let (ox, oy) = ((by.0 / step.0).round() as i64, (by.1 / step.1).round() as i64);
+    fl_doc::page_resize::regrid_tiles(d, f_or(d, "columns", 0.0) as i64, f_or(d, "rows", 0.0) as i64, ox, oy)
 }
 
 #[cfg(test)]
@@ -710,6 +959,92 @@ mod tests {
     }
 
     #[test]
+    fn a_new_key_cut_from_a_hold_carries_its_emitters_on() {
+        let mut d = doc();
+        for i in 0..3 {
+            d["layers"][i]["cels"][0]["length"] = json!(24);
+        }
+        d["length"] = json!(24);
+        // Only "a" has an emitter, so only its new key says how far it had run.
+        d["drawings"]["d1"]["shapes"].as_array_mut().unwrap().push(json!({"id": "e1", "type": "particles", "x": 20, "y": 20}));
+        let mut r = Run::new(d, "transform", &["a", "b"]);
+        r.choices.set_choice("draw.heldFrame", Some("new-key"));
+        r.store.set_ui(UiPatch { frame: Some(9.0), ..Default::default() });
+        r.drag((45.0, 45.0), (65.0, 45.0));
+        let cels = r.store.doc()["layers"][0]["cels"].clone();
+        assert_eq!((cels[1]["start"].clone(), cels[1]["runFrom"].clone()), (json!(9), json!(9)), "{cels}");
+        assert!(cels[0].get("runFrom").is_none());
+        let plain = r.store.doc()["layers"][1]["cels"].clone();
+        assert!(plain[1].get("runFrom").is_none(), "{plain}");
+    }
+
+    fn near(a: (f64, f64), b: (f64, f64)) -> bool {
+        (a.0 - b.0).abs() < 0.01 && (a.1 - b.1).abs() < 0.01
+    }
+
+    #[test]
+    fn a_corner_of_the_box_stretches_every_layer_from_the_far_corner() {
+        let mut r = Run::new(doc(), "transform", &["a", "b"]);
+        // The box is 10,10 to 80,80: the bottom right corner, dragged twice as far out.
+        r.drag((80.0, 80.0), (150.0, 150.0));
+        assert!(near(r.corner("d1"), (10.0, 10.0)) && near(r.corner("d2"), (110.0, 110.0)), "{:?} {:?}", r.corner("d1"), r.corner("d2"));
+        assert_eq!(r.steps(), 1);
+        r.store.undo();
+        assert_eq!((r.corner("d1"), r.corner("d2")), ((10.0, 10.0), (60.0, 60.0)));
+    }
+
+    #[test]
+    fn the_knob_turns_every_layer_round_the_middle_of_the_box() {
+        let mut r = Run::new(doc(), "transform", &["a", "b"]);
+        let f = r.draw.many_picked(&r.store).unwrap().frame().unwrap();
+        let knob = super::super::transform::maths::rotate_knob(&f, 1.0).1;
+        // From straight above the middle (45, 45) to straight right of it: a quarter turn clockwise.
+        let reach = 45.0 - knob.1;
+        r.drag(knob, (45.0 + reach, 45.0));
+        assert!(near(r.corner("d1"), (80.0, 10.0)), "{:?}", r.corner("d1"));
+        assert!(near(r.corner("d2"), (30.0, 60.0)), "{:?}", r.corner("d2"));
+    }
+
+    #[test]
+    fn pixels_are_stretched_with_the_shapes() {
+        let mut d = doc();
+        // On the art pixel grid (4), so twice the size is exactly twice the pixels.
+        d["drawings"]["d1"]["shapes"][0] = rect("r1", 8.0, 8.0);
+        d["width"] = json!(400);
+        let mut r = Run::new(d, "transform", &["a", "p"]);
+        // The box is 8,8 to 108,28.
+        r.drag((108.0, 28.0), (208.0, 48.0));
+        let p = &r.store.doc()["drawings"]["p1"];
+        assert_eq!((&p["width"], &p["height"]), (&json!(4), &json!(4)), "{p}");
+        assert!(near(r.corner("d1"), (8.0, 8.0)));
+        assert_eq!((&p["x"], &p["y"]), (&json!(48), &json!(8)));
+    }
+
+    #[test]
+    fn tiles_move_with_the_others_by_whole_tiles_and_stay_put_for_a_stretch() {
+        let mut d = doc();
+        d["tileset"] = json!({"tileWidth": 16, "tileHeight": 16, "tiles": []});
+        d["drawings"]["t1"] = json!({"id": "t1", "kind": "tilemap", "columns": 12, "rows": 12, "cells": (0..144).map(|i| if i == 0 { 1 } else { 0 }).collect::<Vec<i32>>()});
+        let mut l = layer("t", "tilemap", "t1");
+        l["pixelSize"] = json!(1);
+        d["layers"].as_array_mut().unwrap().push(l);
+        let mut r = Run::new(d, "select", &["a", "t"]);
+        r.drag((20.0, 20.0), (40.0, 20.0));
+        // 20 across is nearer one tile (16) than two.
+        assert_eq!(r.corner("d1"), (26.0, 10.0));
+        let cells = r.store.doc()["drawings"]["t1"]["cells"].clone();
+        assert_eq!((cells[0].clone(), cells[1].clone()), (json!(0), json!(1)));
+        r.store.set_ui(UiPatch { tool: Some("transform".into()), ..Default::default() });
+        r.draw.hints.clear();
+        // The box is 16,0 to 46,30 now: its bottom right corner.
+        let f = r.draw.many_picked(&r.store).unwrap().frame().unwrap();
+        let se = super::super::transform::maths::corners(&f)[2];
+        r.drag(se, (se.0 + 30.0, se.1 + 30.0));
+        assert_eq!(r.store.doc()["drawings"]["t1"]["cells"][1], json!(1), "tiles don't stretch");
+        assert_eq!(r.draw.hints, ["Stayed where they were: \"t\" (tiles only move)."]);
+    }
+
+    #[test]
     fn locked_and_hidden_layers_stay_and_it_says_so() {
         let mut d = doc();
         d["layers"][1]["locked"] = json!(true);
@@ -744,12 +1079,60 @@ mod tests {
         }
     }
 
+    /// The pen's point on the page, as the canvas hands it to the tool (through `canvas::tool_lens`).
+    fn on_page(r: &Run, x: f64, y: f64) -> (f64, f64) {
+        let lens = crate::app::canvas::tool_lens(&r.store, false, r.draw.works_on_page(&r.store));
+        crate::app::canvas::art_of_page(lens.as_ref(), (x, y))
+    }
+
+    #[test]
+    fn a_drawing_moved_with_its_key_is_picked_and_drawn_on_where_you_see_it() {
+        let mut d = doc();
+        d["layers"][0]["cels"][0]["offset"] = json!({"x": 50, "y": 0});
+        let mut r = Run::new(d, "select", &["a"]);
+        let p = on_page(&r, 70.0, 15.0);
+        r.drag(p, p);
+        assert_eq!(r.store.ui().selection, ["r1"], "picked where it shows");
+        r.store.set_ui(UiPatch { selection: Some(Vec::new()), ..Default::default() });
+        let p = on_page(&r, 20.0, 15.0);
+        r.drag(p, p);
+        assert!(r.store.ui().selection.is_empty(), "nothing where it was drawn");
+        // Dragging it 10 across moves the art 10 across, from where it shows.
+        let (a, b) = (on_page(&r, 70.0, 15.0), on_page(&r, 80.0, 15.0));
+        r.drag(a, b);
+        assert_eq!(r.corner("d1"), (20.0, 10.0));
+    }
+
+    #[test]
+    fn several_layers_work_on_the_page_whatever_the_active_one_is_moved_by() {
+        let mut d = doc();
+        d["layers"][0]["cels"][0]["offset"] = json!({"x": 50, "y": 0});
+        let mut r = Run::new(d, "transform", &["a", "b"]);
+        assert_eq!(on_page(&r, 70.0, 45.0), (70.0, 45.0));
+        let (a, b) = (on_page(&r, 70.0, 45.0), on_page(&r, 75.0, 45.0));
+        r.drag(a, b);
+        assert_eq!((r.corner("d1"), r.corner("d2")), ((15.0, 10.0), (65.0, 60.0)));
+    }
+
     #[test]
     fn one_layer_picked_is_the_tools_as_it_was() {
         let mut r = Run::new(doc(), "transform", &["a"]);
         assert!(r.draw.many_picked(&r.store).is_none());
         r.drag((20.0, 20.0), (25.0, 20.0));
         assert_eq!(r.corner("d2"), (60.0, 60.0));
+    }
+
+    #[test]
+    fn moving_a_held_drawing_without_redrawing_carries_its_emitters_on() {
+        let mut d = doc();
+        d["layers"][0]["cels"][0]["length"] = json!(24);
+        d["length"] = json!(24);
+        d["drawings"]["d1"]["shapes"].as_array_mut().unwrap().push(json!({"id": "e1", "type": "particles", "x": 20, "y": 20}));
+        let mut r = Run::new(d, "brush", &["a"]);
+        r.store.set_ui(UiPatch { frame: Some(9.0), ..Default::default() });
+        Ops::new(&mut r.store, Behave::default()).nudge_picked(1.0, 0.0);
+        let cels = r.store.doc()["layers"][0]["cels"].clone();
+        assert_eq!(cels[1]["runFrom"], json!(9), "{cels}");
     }
 
     #[test]

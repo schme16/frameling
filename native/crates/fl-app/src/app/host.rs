@@ -1831,6 +1831,7 @@ impl App {
     /// speed, or the plain camera for the stage tools). The canvas holds that matrix so the pen's points and the tools' marks go through it.
     fn sync_lens(&mut self) {
         let store = self.store.borrow();
+        self.canvas.stage = self.draw.works_on_page(&store);
         self.canvas.sync_lens(&store);
     }
 

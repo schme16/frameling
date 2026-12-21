@@ -19,7 +19,7 @@ impl super::ToolOptionsPanel {
         let info = self.state.borrow().xf_info;
         let words = match info.readout {
             Some(r) => format!("Width {}, height {}, turned {}\u{b0}, slanted {}\u{b0}.", num(r.w), num(r.h), num(r.turn), num(r.slant)),
-            None if info.layers > 0 => format!("{} picked. Drag anywhere in the box to move {} together, or use the arrow keys.", if info.layers == 1 { "1 layer".to_string() } else { format!("{} layers", info.layers) }, if info.layers == 1 { "it" } else { "them" }),
+            None if info.layers > 0 => format!("{} picked. Drag in the box to move {} together, a corner or side to stretch, the knob to turn. Arrow keys nudge.", if info.layers == 1 { "1 layer".to_string() } else { format!("{} layers", info.layers) }, if info.layers == 1 { "it" } else { "them" }),
             None => "Nothing selected.".to_string(),
         };
         controls::tip(ui, s, &words);

@@ -328,6 +328,10 @@ pub fn edit_active_drawing(store: &mut Store, cx: &mut EditCx, label: &str, opts
                     if let Some(m) = moved {
                         c["offset"] = json!({"x": num(m.x), "y": num(m.y)});
                     }
+                    // The copy's emitters carry on from where the hold had got to (`runFrom`), rather than start again here.
+                    if let Some(r) = fl_doc::pose::run_at_cut(&layer_now["cels"][ci], frame, Some(&src)) {
+                        c["runFrom"] = r;
+                    }
                     new_drawings.push((cid, copy));
                     cels.push(c);
                     sort_cels(&mut cels);

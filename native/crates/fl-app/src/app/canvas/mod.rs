@@ -106,6 +106,25 @@ fn live_trace() -> bool {
     *ON.get_or_init(|| std::env::var_os("FRAMELING_LIVE_TRACE").is_some())
 }
 
+/// The matrix the tool in hand works through (`CanvasView::lens`): the camera's, when the canvas looks through one, after the picked
+/// layer's placement, unless the tool works on the page as a whole (`stage`).
+pub fn tool_lens(store: &Store, through: bool, stage: bool) -> Option<fl_doc::symbols::Mat> {
+    let ui = store.ui();
+    let layer = ui.active_layer_id.as_deref();
+    let camera = fl_doc::camera::tool_camera(store.doc(), ui.frame, layer, &ui.tool, through);
+    with_placement(camera, if stage { None } else { fl_doc::rig::overlay_matrix(store.doc(), layer, ui.frame, &ui.tool) })
+}
+
+/// The tool's matrix with the picked layer's placement (a drawing moved with Ctrl+Alt+arrows, or carried by a bone) taken in first, so the
+/// pen lands on the art where you see it and the tool's marks sit on it (`overlayMatrix` in the old app).
+pub fn with_placement(camera: Option<fl_doc::symbols::Mat>, placement: Option<fl_doc::symbols::Mat>) -> Option<fl_doc::symbols::Mat> {
+    match (camera, placement) {
+        (Some(c), Some(p)) => Some(fl_doc::symbols::mul(&c, &p)),
+        (None, p) => p,
+        (c, None) => c,
+    }
+}
+
 pub struct CanvasView {
     pub ctl: ViewCtl,
     pub turn: Turn,
@@ -113,12 +132,16 @@ pub struct CanvasView {
     pub colours: CanvasColours,
     /// Layers a drawing is being started on over the ghost (the empty frame ghost stays for them).
     pub traced: HashSet<String>,
-    /// Looking through the camera: the matrix that carries the picked layer's art to where the page shows it (`camera::tool_camera`).
+    /// The matrix that carries the picked layer's art to where the page shows it: the layer's own placement (moved with Ctrl+Alt+arrows, or
+    /// carried by a bone), then the camera when the canvas looks through one (`tool_lens`).
     /// The pen's points go back through it (`window_to_art`) and the tools' marks forward (`art_to_window`). The host sets it each frame.
     pub lens: Option<fl_doc::symbols::Mat>,
     /// The picked layer's own camera (`camera::canvas_layer_camera`), which the pixel grid goes through: the same as `lens` except for the
     /// stage tools, which take the plain camera for their marks while the grid stays on the layer.
     pub layer_lens: Option<fl_doc::symbols::Mat>,
+    /// The tool in hand works on the page as a whole this frame, not on the picked layer's art (several layers moved together), so a
+    /// moved layer's placement stays out of `lens`. The host sets it each frame.
+    pub stage: bool,
     /// Left drag moves the page (the Hand tool). Until the tools are here there is nothing else for it to do.
     pub hand_tool: bool,
     pub wheel_mode: WheelMode,
@@ -232,6 +255,7 @@ impl CanvasView {
             traced: HashSet::new(),
             lens: None,
             layer_lens: None,
+            stage: false,
             hand_tool: true,
             wheel_mode: WheelMode::Zoom,
             wheel_ctrl: WheelCtrl::Same,
@@ -533,7 +557,7 @@ impl CanvasView {
         let ui = store.ui();
         let through = compose::through_camera(&self.settings, ui.playing);
         let layer = ui.active_layer_id.as_deref();
-        self.lens = fl_doc::camera::tool_camera(store.doc(), ui.frame, layer, &ui.tool, through);
+        self.lens = tool_lens(store, through, self.stage);
         self.layer_lens = fl_doc::camera::canvas_layer_camera(store.doc(), ui.frame, layer, through);
     }
 

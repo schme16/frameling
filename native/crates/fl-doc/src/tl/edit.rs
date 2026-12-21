@@ -232,6 +232,10 @@ pub fn new_blank_key(d: &mut Draft, cx: &mut Cx, layer_id: &str, frame: f64, mut
             if let (true, Some(o)) = (copy, offset.filter(|o| !o.is_null())) {
                 set_val(&mut c, "offset", o);
             }
+            // A copy carries on from where the hold had got to, so its emitters don't start again.
+            if let Some(r) = copy.then(|| crate::pose::run_at_cut(&cels_of(&layer)[ci], frame, src.as_ref())).flatten() {
+                set_val(&mut c, "runFrom", r);
+            }
             id = id_of(&c).to_string();
             let cels = cels_mut(&mut layer);
             cels.push(c);

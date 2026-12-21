@@ -5534,11 +5534,9 @@
  {
   "id": "layers-pick-several",
   "title": "Picking several layers",
-  "summary": "Ctrl+click or Shift+click layers to pick several, then move what is on them together, or hide, lock, restack, duplicate, delete, merge or folder them all in one step.",
+  "summary": "Ctrl+click or Shift+click layers to pick several, then move, stretch or turn what is on them together, or hide, lock, restack, duplicate, delete, merge or folder them all in one step.",
   "section": "Animating",
   "keywords": [
-   "move several layers",
-   "move layers together",
    "select several layers",
    "multiple layers",
    "multi select",
@@ -5548,6 +5546,22 @@
    "select all layers"
   ],
   "media": "layers-pick-several.png"
+ },
+ {
+  "id": "layers-move-together",
+  "title": "Moving picked layers together",
+  "summary": "With several layers picked, move, stretch or turn everything on them as one, with the Transform box, a drag in Select, or the arrow keys.",
+  "section": "Animating",
+  "keywords": [
+   "move several layers",
+   "move layers together",
+   "scale several layers",
+   "rotate several layers",
+   "resize layers together",
+   "turn layers together",
+   "transform multiple layers"
+  ],
+  "media": "layers-move-together.png"
  },
  {
   "id": "layers-merge",

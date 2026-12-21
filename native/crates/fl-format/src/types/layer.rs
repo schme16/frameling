@@ -239,6 +239,9 @@ pub struct Cel {
     /// Where the drawing sits on this key, in document pixels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offset: Option<Vec2>,
+    /// How many frames its emitters had already run when it began (a key cut out of a hold carries on). Missing = 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_from: Option<f64>,
     #[serde(flatten)]
     pub rest: Rest,
 }

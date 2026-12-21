@@ -370,6 +370,22 @@ impl PoseEnv for Env<'_> {
     }
 }
 
+/// How many frames a key's emitters (and other moving shapes) had already run when it began: a key cut out of a hold carries on
+/// from where the hold had got to (`runFrom`, missing = 0).
+pub fn run_from(cel: &Value) -> f64 {
+    cel.get("runFrom").and_then(Value::as_f64).filter(|v| v.is_finite()).map_or(0.0, |v| v.max(0.0))
+}
+
+/// `runFrom` for a key cut out of `cel` at `frame`, showing `drawing`: what `cel` had run by then. None when that is nothing, or when
+/// nothing in the drawing runs by itself (only particles do), so files without them don't gain the field.
+pub fn run_at_cut(cel: &Value, frame: f64, drawing: Option<&Value>) -> Option<Value> {
+    fn runs(shapes: &[Value]) -> bool {
+        shapes.iter().any(|sh| s(sh, "type") == Some("particles") || runs(list(sh, "children")))
+    }
+    let r = run_from(cel) + (frame - f(cel, "start")).max(0.0);
+    (r > 0.0 && drawing.is_some_and(|d| runs(list(d, "shapes")))).then(|| crate::jv::num(r))
+}
+
 /// `poseMovingShape`: a shape of a registered kind (text, particles) posed `local` frames after its key began; anything else as it is.
 pub fn pose_moving_shape(k: &Kinds, doc: &Value, sh: &Value, local: f64, depth: u32) -> Value {
     let Some(kind) = k.shapes.kind_of(sh) else { return sh.clone() };
@@ -504,6 +520,8 @@ fn pose_cel<'a>(k: &Kinds, doc: &'a Value, layer: &'a Value, frame: f64, depth: 
     let blended: Option<Value> = if tween.is_some_and(|t| s(t, "kind") != Some("shape")) { trim_blend(doc, layer, ci, d, frame) } else { None };
     let src: &Value = blended.as_ref().unwrap_or(d);
     let local = frame - f(cel, "start");
+    // Emitters and other moving shapes run on from where a hold they were cut from had got to.
+    let run = local + run_from(cel);
     if !has_instances(Some(src)) {
         if !has_moving(k, Some(src)) {
             return Some(match blended {
@@ -512,10 +530,10 @@ fn pose_cel<'a>(k: &Kinds, doc: &'a Value, layer: &'a Value, frame: f64, depth: 
             });
         }
         if blended.is_none() {
-            return Some(Drawing::Owned(pose_moving(k, doc, d, local, depth)));
+            return Some(Drawing::Owned(pose_moving(k, doc, d, run, depth)));
         }
-        let shapes: Vec<Value> = list(src, "shapes").iter().map(|sh| pose_moving_shape(k, doc, sh, local, depth)).collect();
-        let id = format!("{}@moving{}", s_or_empty(src, "id"), num_to_string(local));
+        let shapes: Vec<Value> = list(src, "shapes").iter().map(|sh| pose_moving_shape(k, doc, sh, run, depth)).collect();
+        let id = format!("{}@moving{}", s_or_empty(src, "id"), num_to_string(run));
         return Some(Drawing::Owned(with(&with(src, "id", Value::String(id)), "shapes", Value::Array(shapes))));
     }
     if depth > MAX_DEPTH {
@@ -540,14 +558,14 @@ fn pose_cel<'a>(k: &Kinds, doc: &'a Value, layer: &'a Value, frame: f64, depth: 
         }
         None => "-|".to_string(),
     } + &join_frames(&frames)
-        + &if has_moving(k, Some(src)) { format!("|@{}", num_to_string(local)) } else { String::new() };
+        + &if has_moving(k, Some(src)) { format!("|@{}", num_to_string(run)) } else { String::new() };
 
     let mut n = 0usize;
     let shapes: Vec<Value> = list(src, "shapes")
         .iter()
         .map(|sh| {
             if !is_instance(sh) {
-                return pose_moving_shape(k, doc, sh, local, depth);
+                return pose_moving_shape(k, doc, sh, run, depth);
             }
             let i = n;
             n += 1;
@@ -593,9 +611,10 @@ fn morph_at(k: &Kinds, doc: &Value, layer: &Value, ci: usize, d: &Value, frame: 
     }
     let cel = &list(layer, "cels")[ci];
     let local = frame - f(cel, "start");
+    let run = local + run_from(cel);
     let frames = frames_of(doc, list(d, "shapes"), local);
     // Moving shapes on either key (a spare emitter fading in from the end key counts) change with every frame.
-    let key = format!("shape|{}|{}|{}|", to_fixed(t, 5), s_or_empty(nc, "id"), s_or_empty(nc, "drawingId")) + &join_frames(&frames) + &if has_moving(k, Some(d)) || has_moving(k, Some(to)) { format!("|@{}", num_to_string(local)) } else { String::new() };
+    let key = format!("shape|{}|{}|{}|", to_fixed(t, 5), s_or_empty(nc, "id"), s_or_empty(nc, "drawingId")) + &join_frames(&frames) + &if has_moving(k, Some(d)) || has_moving(k, Some(to)) { format!("|@{}", num_to_string(run)) } else { String::new() };
     let tw = cel.get("tween").unwrap();
     let hints = Hint::list_of(tw.get("hints"));
     let blend = |a: &Value, b: Option<&Value>, tt: f64| tween_instance(a, b, tw, tt);
@@ -605,7 +624,7 @@ fn morph_at(k: &Kinds, doc: &Value, layer: &Value, ci: usize, d: &Value, frame: 
         .iter()
         .map(|sh| {
             if !is_instance(sh) {
-                return pose_moving_shape(k, doc, sh, local, depth);
+                return pose_moving_shape(k, doc, sh, run, depth);
             }
             let c = symbol_content(doc, s_or_empty(sh, "symbolId"));
             // Spare copies that grow in from the end key play from its start.
@@ -718,13 +737,14 @@ fn pose_live_cel(k: &Kinds, doc: &Value, layer: &Value, frame: f64, live: &Value
             }
         }
     }
-    let start = cel_index(layer, frame).map_or(frame, |i| f(&list(layer, "cels")[i], "start"));
+    let (start, ran) = cel_index(layer, frame).map_or((frame, 0.0), |i| (f(&list(layer, "cels")[i], "start"), run_from(&list(layer, "cels")[i])));
     let local = frame - start;
+    let run = local + ran;
     let shapes: Vec<Value> = list(live, "shapes")
         .iter()
         .map(|sh| {
             if k.shapes.kind_of(sh).is_some() {
-                return pose_moving_shape(k, doc, sh, local, 0);
+                return pose_moving_shape(k, doc, sh, run, 0);
             }
             if !is_instance(sh) {
                 return sh.clone();

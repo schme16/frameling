@@ -242,6 +242,9 @@ impl<'a> Ctx<'a> {
                 if let Some(o) = clean_offset(c.get("offset")) {
                     cel.insert("offset".into(), o);
                 }
+                if let Some(r) = c.get("runFrom").and_then(Value::as_f64).filter(|r| r.is_finite() && *r > 0.0) {
+                    cel.insert("runFrom".into(), n(r.min(1.0e6)));
+                }
                 cels.push(cel);
             }
             cels.sort_by(|a, b| num(a.get("start"), 0.0).partial_cmp(&num(b.get("start"), 0.0)).unwrap_or(std::cmp::Ordering::Equal));
