@@ -53,6 +53,10 @@ pub enum ToolCmd {
     Copy,
     Cut,
     Paste,
+    /// The picture from another app that Paste is holding, shrunk to fit when it is too big, or cut at the edges with `crop`.
+    PastePicture { crop: bool },
+    /// Takes that picture back, so the other answer to the big picture question can be tried.
+    UndoPastePicture,
     Flip { horizontal: bool },
     /// Turn the pixel drawing (or its selected pixels), or give it an outline.
     PixelOp(PixelOp),
@@ -88,7 +92,7 @@ pub enum ToolCmd {
 
 #[derive(Default)]
 pub struct Clipboard {
-    shapes: Vec<Value>,
+    pub(super) shapes: Vec<Value>,
     /// The drawing they were copied from.
     from: Option<String>,
     /// How many times they've been pasted into each drawing since the copy (so repeated pastes step across instead of stacking).
@@ -230,6 +234,13 @@ impl Draw {
                 }
             }
         }
+        // A picture from another app goes in before anything copied in Frameling: it was copied last.
+        match c {
+            ToolCmd::Paste if self.paste_outside_first(cx) => return,
+            ToolCmd::PastePicture { crop } => return self.paste_picture_now(crop, cx),
+            ToolCmd::UndoPastePicture => return self.undo_paste_picture(cx),
+            _ => {}
+        }
         // On a tilemap layer the Select tool's pick has the shared commands.
         if self.tile_cmd(&c, cx) {
             return;
@@ -249,6 +260,7 @@ impl Draw {
             return;
         }
         match c {
+            ToolCmd::PastePicture { .. } | ToolCmd::UndoPastePicture => {}
             ToolCmd::SelectAll => {
                 let ui = cx.store.ui();
                 let ids = active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame).as_deref().filter(|d| s(d, "kind") == Some("vector")).map(|d| list(d, "shapes").iter().filter_map(|v| s(v, "id").map(String::from)).collect()).unwrap_or_default();
@@ -357,6 +369,9 @@ impl Draw {
         self.copied = super::copy_out::shapes_picture(store.doc(), &store.blobs, &self.kinds, &sel);
         let shapes = sel.iter().map(|sh| clone_shape(store.doc(), &self.kinds, sh, s(sh, "id").unwrap_or(""))).collect();
         self.clip = Clipboard { shapes, from: drawing_id(store), pastes: HashMap::new() };
+        if self.clip.has_shapes() {
+            self.last_copied = Some(super::paste_in::Copied::Shapes);
+        }
         self.set_clip_flag(super::commands::HAS_SHAPES, self.clip.has_shapes());
     }
 
@@ -423,6 +438,11 @@ impl Draw {
         // Onto a frame that's only carrying the last drawing along, the paste starts a new drawing, so it lands in place.
         let adds_new = li.is_some_and(|i| super::edit::auto_held_at_frame(&list(cx.store.doc(), "layers")[i], cx.store.ui().frame));
         let target = if adds_new { None } else { drawing_id(cx.store) };
+        // Pixels copied after the shapes paste as a picture.
+        if super::paste_in::decide(self.last_copied, self.clip.has_shapes(), self.px.clip.is_some()) == super::paste_in::PasteUse::Pixels {
+            self.paste_pixels_as_picture(cx);
+            return;
+        }
         if self.clip.shapes.is_empty() {
             return;
         }

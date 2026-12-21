@@ -729,6 +729,14 @@ mod driven {
         assert_eq!(pasted.get(), 1);
         frame(&ctx, &mut shell, vec![pic(9)]);
         assert_eq!(pasted.get(), 1, "a picture from another app doesn't paste the old copy");
+        // On a vector or pixel layer, it is pasted in itself: Paste runs and finds it waiting.
+        shell.key_layer = Some("pixel".into());
+        frame(&ctx, &mut shell, vec![pic(9)]);
+        assert_eq!(pasted.get(), 2);
+        assert!(crate::app::draw::paste_in::outside_waiting());
+        // Frameling's own copy is newer again: the waiting picture is let go.
+        frame(&ctx, &mut shell, vec![pic(6)]);
+        assert!(!crate::app::draw::paste_in::outside_waiting());
     }
 
     #[test]

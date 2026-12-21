@@ -88,6 +88,8 @@ pub struct PixelClip {
     pub words: Vec<KeptText>,
     /// The selection was only words, not the pixels under them.
     pub only_words: bool,
+    /// Page units to an art pixel on the layer they came from, so they paste on a vector layer at the size they were.
+    pub pixel_size: f64,
 }
 
 /// Pixels lifted off the drawing while they are moved.
@@ -122,6 +124,11 @@ pub struct Floating {
 }
 
 impl Floating {
+    /// The undo label the lifted pixels will land with ("Paste", "Paste picture").
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
     pub(super) fn has_words(&self) -> bool {
         !self.words.is_empty()
     }
@@ -734,7 +741,13 @@ impl Draw {
                 }
             }
             ToolCmd::Paste => {
-                self.paste_pixels(cx);
+                // Shapes copied after the pixels paste as pixels.
+                use crate::app::draw::paste_in::{decide, PasteUse};
+                if decide(self.last_copied, self.clip.has_shapes(), self.px.clip.is_some()) == PasteUse::Shapes {
+                    self.paste_shapes_as_pixels(cx);
+                } else {
+                    self.paste_pixels(cx);
+                }
             }
             ToolCmd::Duplicate => {
                 self.duplicate_pixels(cx);
@@ -1065,8 +1078,9 @@ impl Draw {
             let pixels = overlay_pixels(&empty, &f.src, f.width, f.height, f.dx, f.dy);
             let size = grid_of(cx).map_or(1.0, |(l, ..)| f_or(&l, "pixelSize", 1.0));
             self.copied = crate::app::draw::copy_out::pixels_picture(pixels.clone(), f.width, f.height, size);
-            self.px.clip = Some(PixelClip { width: f.width, height: f.height, pixels, mask: f.mask_now(), words: f.words.iter().map(|k| KeptText { x: k.x + f.dx, y: k.y + f.dy, ..k.clone() }).collect(), only_words: f.only_words });
+            self.px.clip = Some(PixelClip { width: f.width, height: f.height, pixels, mask: f.mask_now(), words: f.words.iter().map(|k| KeptText { x: k.x + f.dx, y: k.y + f.dy, ..k.clone() }).collect(), only_words: f.only_words, pixel_size: size });
             self.px.clip_set = true;
+            self.last_copied = Some(crate::app::draw::paste_in::Copied::Pixels);
             return true;
         }
         let Some((layer, w, h)) = grid_of(cx) else { return false };
@@ -1077,8 +1091,9 @@ impl Draw {
         let (words, part) = self.picked_words(cx.store, &m);
         let only_words = !words.is_empty() && mask_empty(Some(&part));
         let pixels = if drawing.is_some() { extract_pixels(&grid, &part) } else { vec![0; w * h * 4] };
-        self.px.clip = Some(PixelClip { width: w, height: h, pixels, mask: m, words, only_words });
+        self.px.clip = Some(PixelClip { width: w, height: h, pixels, mask: m, words, only_words, pixel_size: f_or(&layer, "pixelSize", 1.0) });
         self.px.clip_set = true;
+        self.last_copied = Some(crate::app::draw::paste_in::Copied::Pixels);
         true
     }
 

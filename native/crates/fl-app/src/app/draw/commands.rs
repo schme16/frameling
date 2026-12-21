@@ -76,7 +76,7 @@ fn enabled(cmd: &ToolCmd, store: &Store, flags: u8) -> bool {
     if super::on_pixel_layer(store) {
         return match cmd {
             ToolCmd::Copy | ToolCmd::Cut | ToolCmd::Duplicate => flags & HAS_PIXEL_SELECTION != 0,
-            ToolCmd::Paste => flags & HAS_PIXELS != 0,
+            ToolCmd::Paste => flags & (HAS_PIXELS | HAS_SHAPES) != 0 || super::paste_in::outside_waiting(),
             _ => matches!(cmd, ToolCmd::SelectAll | ToolCmd::SelectNone | ToolCmd::Delete | ToolCmd::Flip { .. } | ToolCmd::Nudge { .. } | ToolCmd::Invert),
         };
     }
@@ -87,7 +87,7 @@ fn enabled(cmd: &ToolCmd, store: &Store, flags: u8) -> bool {
         ToolCmd::SelectNone => !ui.selection.is_empty(),
         ToolCmd::Paste => {
             let (li, _) = super::active_layer(store.doc(), ui.active_layer_id.as_deref());
-            clip_has && li.is_some_and(|i| s(&list(store.doc(), "layers")[i], "kind") == Some("vector"))
+            (clip_has || flags & HAS_PIXELS != 0 || super::paste_in::outside_waiting()) && li.is_some_and(|i| s(&list(store.doc(), "layers")[i], "kind") == Some("vector"))
         }
         _ => has_selection,
     }

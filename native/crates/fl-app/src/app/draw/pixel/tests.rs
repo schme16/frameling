@@ -1336,3 +1336,81 @@ fn numbers_on_a_locked_pixel_layer_say_why_and_change_nothing() {
     run.settle();
     assert_eq!(run.store.doc_version, v);
 }
+
+
+// ---------------------------------------------------------------- pasting across kinds, and pictures from other apps
+
+fn two_kinds_doc() -> Value {
+    json!({"format": "frameling", "version": 5, "id": "d", "name": "T", "width": 40, "height": 30, "fps": 12, "length": 4, "background": "#ffffff",
+        "layers": [
+            {"id": "lp", "name": "Pixels", "kind": "pixel", "pixelSize": 1, "visible": true, "locked": false, "opacity": 1, "cels": []},
+            {"id": "lv", "name": "Shapes", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": [{"id": "cv", "start": 0, "length": 4, "drawingId": "dv"}]}
+        ],
+        "drawings": {"dv": {"id": "dv", "kind": "vector", "shapes": []}}, "clips": [], "markers": [], "swatches": []})
+}
+
+fn on_layer(run: &mut Run, id: &str) {
+    run.store.set_ui(fl_doc::store::UiPatch { active_layer_id: Some(Some(id.into())), ..Default::default() });
+}
+
+fn picked_instance(run: &Run) -> Value {
+    let shapes = crate::app::draw::active_shapes(&run.store);
+    let inst = shapes.last().cloned().expect("something was pasted");
+    assert_eq!(inst["type"], "instance");
+    assert_eq!(run.store.ui().selection, vec![inst["id"].as_str().unwrap().to_string()], "the picture is picked, ready to move");
+    inst
+}
+
+#[test]
+fn a_picture_from_another_app_pastes_as_pixels_on_a_pixel_layer_and_as_a_picture_on_a_vector_one() {
+    use crate::app::draw::clip::ToolCmd;
+    use crate::app::draw::paste_in::{offer_outside, outside_waiting};
+    let img = std::sync::Arc::new(egui::ColorImage::new([6, 4], vec![egui::Color32::from_rgb(200, 30, 30); 24]));
+    let mut run = Run::new(&two_kinds_doc());
+    on_layer(&mut run, "lp");
+    offer_outside(Some(img.clone()));
+    assert!(outside_waiting());
+    run.draw.cmds.borrow_mut().push(ToolCmd::Paste);
+    run.settle();
+    assert!(!outside_waiting(), "Paste took the picture");
+    assert!(run.draw.px.is_floating(), "it lands lifted, ready to drag");
+    assert!(run.draw.says.iter().any(|s| s.contains("6 x 4 picture at its own size")), "{:?}", run.draw.says);
+    on_layer(&mut run, "lv");
+    offer_outside(Some(img));
+    run.draw.cmds.borrow_mut().push(ToolCmd::Paste);
+    run.settle();
+    let inst = picked_instance(&run);
+    let sym = &run.store.doc()["symbols"][inst["symbolId"].as_str().unwrap()];
+    assert_eq!(sym["layers"][0]["kind"], "pixel", "a symbol made of pixels");
+    assert_eq!(run.store.undo_label(), Some("Paste picture"));
+    assert_eq!(run.store.ui().tool, "select");
+}
+
+#[test]
+fn shapes_paste_on_a_pixel_layer_as_pixels_and_pixels_paste_on_a_vector_layer_as_a_picture() {
+    use crate::app::draw::clip::ToolCmd;
+    let mut run = Run::new(&two_kinds_doc());
+    on_layer(&mut run, "lv");
+    run.stroke("rect", &[at(5.0, 5.0, 0.0), at(15.0, 12.0, 8.0), at(15.0, 12.0, 12.0)], false);
+    let push = |run: &mut Run, c: ToolCmd| {
+        run.draw.cmds.borrow_mut().push(c);
+        run.settle();
+    };
+    push(&mut run, ToolCmd::SelectAll);
+    push(&mut run, ToolCmd::Copy);
+    on_layer(&mut run, "lp");
+    push(&mut run, ToolCmd::Paste);
+    assert!(run.draw.px.is_floating(), "the shapes came in as lifted pixels");
+    assert!(run.draw.says.iter().any(|s| s.starts_with("Pasted shape as pixels")), "{:?}", run.draw.says);
+    push(&mut run, ToolCmd::SelectNone);
+    assert_eq!(run.store.undo_label(), Some("Paste shapes as pixels"));
+    // Now the pixels are the newest copy: on the vector layer they become a picture.
+    push(&mut run, ToolCmd::SelectAll);
+    push(&mut run, ToolCmd::Copy);
+    on_layer(&mut run, "lv");
+    let before = crate::app::draw::active_shapes(&run.store).len();
+    push(&mut run, ToolCmd::Paste);
+    assert_eq!(crate::app::draw::active_shapes(&run.store).len(), before + 1);
+    picked_instance(&run);
+    assert_eq!(run.store.undo_label(), Some("Paste pixels as a picture"));
+}

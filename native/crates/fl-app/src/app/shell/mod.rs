@@ -698,9 +698,20 @@ impl Shell {
                 }
                 Event::Copy if !typing => Some(clipboard_key("c", "KeyC", self.mac)),
                 Event::Cut if !typing => Some(clipboard_key("x", "KeyX", self.mac)),
-                Event::Paste(_) if !typing => Some(clipboard_key("v", "KeyV", self.mac)),
-                // A picture: the one Copy left there stands for Frameling's own copy. One from another app has a command of its own.
-                Event::PasteImage(img) if !typing && self.copied_picture == Some(img.size) => Some(clipboard_key("v", "KeyV", self.mac)),
+                Event::Paste(_) if !typing => {
+                    crate::app::draw::paste_in::offer_outside(None);
+                    Some(clipboard_key("v", "KeyV", self.mac))
+                }
+                // A picture: the one Copy left there stands for Frameling's own copy.
+                Event::PasteImage(img) if !typing && self.copied_picture == Some(img.size) => {
+                    crate::app::draw::paste_in::offer_outside(None);
+                    Some(clipboard_key("v", "KeyV", self.mac))
+                }
+                // One from another app pastes in on a vector or pixel layer: as a picture you can move and resize, or as pixels.
+                Event::PasteImage(img) if !typing && !cx.overlay && matches!(self.key_layer.as_deref(), Some("vector" | "pixel")) => {
+                    crate::app::draw::paste_in::offer_outside(Some(img.clone()));
+                    Some(clipboard_key("v", "KeyV", self.mac))
+                }
                 Event::PasteImage(_) if !typing && !cx.overlay => {
                     self.asks.toast("That's a picture from another app. \"Paste a picture as a reference\" (press Ctrl+K to find it) puts it behind your drawing.", crate::app::ask::ToastOpts { duration_ms: Some(9000), ..Default::default() });
                     None

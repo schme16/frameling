@@ -59,6 +59,7 @@ pub mod tile;
 pub mod transform;
 pub mod turned;
 pub mod many;
+pub mod paste_in;
 
 #[cfg(test)]
 mod tests;
@@ -392,6 +393,10 @@ pub struct Draw {
     clip: Clipboard,
     /// A picture of what was just copied, for the host to put on the computer's clipboard.
     pub copied: Option<egui::ColorImage>,
+    /// A picture from another app, held while the big picture question is answered.
+    outside: Option<std::sync::Arc<egui::ColorImage>>,
+    /// What Frameling copied last, so Paste takes the newer of shapes and pixels.
+    last_copied: Option<paste_in::Copied>,
     kinds: ShapeKinds,
     /// Commands for the tools to run on the next frame (the shell's table puts them here).
     pub cmds: Rc<RefCell<Vec<ToolCmd>>>,
@@ -481,6 +486,8 @@ impl Default for Draw {
             sel: SelectState::default(),
             clip: Clipboard::default(),
             copied: None,
+            outside: None,
+            last_copied: None,
             kinds: kinds::kinds(),
             cmds: Rc::default(),
             clip_has: Rc::default(),
