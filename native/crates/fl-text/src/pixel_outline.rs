@@ -18,7 +18,7 @@ use crate::shape::{measure, FontSpec};
 const TOLERANCE: f64 = 0.05;
 
 fn spec_of(st: &PixelTextStyle) -> FontSpec {
-    FontSpec { font: st.font.id().to_string(), size: st.size as f64, weight: if st.bold { 700.0 } else { 400.0 }, italic: st.italic }
+    FontSpec { font: st.font.id().to_string(), size: st.size as f64, weight: if st.bold { 700.0 } else { 400.0 }, italic: st.italic, stretch: 100.0 }
 }
 
 /// Rows above the baseline a tall letter takes, and rows below it a tail hangs: from the font's own letters, so the caret is as tall as

@@ -34,7 +34,7 @@ pub enum FontLook {
 /// smaller). None when nothing of it can be shown: it is not here, its file can't be read, or it has no outlines (an emoji font).
 pub fn font_look(family: &str, size: f64, max_width: u32, height: u32) -> Option<FontLook> {
     let name = family.trim();
-    let spec = FontSpec { font: name.to_string(), size, weight: 400.0, italic: false };
+    let spec = FontSpec { font: name.to_string(), size, weight: 400.0, italic: false, stretch: 100.0 };
     if height < 4 || max_width < 4 {
         return None;
     }

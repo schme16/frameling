@@ -47,7 +47,7 @@ pub fn text_to_svg_with(shape: &Value, p: &Prepared) -> String {
         num_to_string(weight),
         if style.italic { " font-style=\"italic\"" } else { "" },
         fill
-    );
+    ) + &if style.stretch != 100.0 { format!(" font-stretch=\"{}%\"", n2(style.stretch)) } else { String::new() };
     // What a stretch with a look of its own says over the group's font (nothing for the text's own).
     let (specs, colours) = (style.specs(), style.colours());
     let own = |st: usize| -> String {
@@ -71,6 +71,9 @@ pub fn text_to_svg_with(shape: &Value, p: &Prepared) -> String {
         }
         if a.italic != b.italic {
             out.push_str(if b.italic { " font-style=\"italic\"" } else { " font-style=\"normal\"" });
+        }
+        if a.stretch != b.stretch {
+            out.push_str(&format!(" font-stretch=\"{}%\"", n2(b.stretch)));
         }
         out
     };

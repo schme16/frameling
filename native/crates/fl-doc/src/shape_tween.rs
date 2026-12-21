@@ -865,6 +865,7 @@ fn blend_text(a: &Value, b: &Value, t: f64, tf: TransformBlend) -> Value {
     let mut out = with(a, "size", num(max(1.0, lerp(f(a, "size"), f(b, "size"), t))));
     out = with(&out, "weight", num(round(lerp(f(a, "weight"), f(b, "weight"), t) / 100.0) * 100.0));
     out = put(&out, "italic", pick("italic"));
+    out = put(&out, "stretch", pick("stretch"));
     out = put(&out, "align", pick("align"));
     out = with(&out, "lineHeight", num(lerp(f_or(a, "lineHeight", 1.2), f_or(b, "lineHeight", 1.2), t)));
     out = with(&out, "letterSpacing", num(lerp(f_or(a, "letterSpacing", 0.0), f_or(b, "letterSpacing", 0.0), t)));

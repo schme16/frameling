@@ -749,7 +749,7 @@ pub fn read_text_parts(v: Option<&Value>) -> Option<Value> {
         if let Some(f) = string(p.get("font")).filter(|f| !trim(f).is_empty()) {
             o.insert("font".into(), Value::String(slice(f, 120)));
         }
-        for (k, lo, hi) in [("size", 0.5, 5000.0), ("weight", 100.0, 900.0), ("scale", 1.0, 64.0)] {
+        for (k, lo, hi) in [("size", 0.5, 5000.0), ("weight", 100.0, 900.0), ("scale", 1.0, 64.0), ("stretch", 50.0, 200.0)] {
             if let Some(x) = fin(p.get(k)) {
                 o.insert(k.into(), n(x.clamp(lo, hi)));
             }
@@ -793,6 +793,11 @@ pub fn read_text_shape(s: &Obj) -> Option<Obj> {
     out.insert("weight".into(), n(round(clampv(s.get("weight"), 400.0, 100.0, 900.0))));
     if is_true(s.get("italic")) {
         out.insert("italic".into(), Value::Bool(true));
+    }
+    // How wide a face of the family (optional: missing is normal, 100).
+    let stretch = clampv(s.get("stretch"), 100.0, 50.0, 200.0);
+    if stretch != 100.0 {
+        out.insert("stretch".into(), n(stretch));
     }
     out.insert("color".into(), Value::String(colour(s.get("color"), "#000000")));
     out.insert("align".into(), match string(s.get("align")) { Some(a @ ("center" | "right")) => a.into(), _ => "left".into() });

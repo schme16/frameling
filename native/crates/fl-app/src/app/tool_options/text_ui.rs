@@ -70,6 +70,11 @@ pub(super) mod apply {
         look(cx, "Text weight", None, picked, Look { weight: Some(w), ..Default::default() }, |t| t.weight = w);
     }
 
+    /// A narrower or wider face of the family (condensed, expanded), where it has one.
+    pub fn width(cx: &mut PanelCx<'_>, picked: Option<&Value>, w: f64) {
+        look(cx, "Text width", None, picked, Look { stretch: Some(w), ..Default::default() }, |_| {});
+    }
+
     pub fn italic(cx: &mut PanelCx<'_>, picked: Option<&Value>, on: bool) {
         look(cx, "Text italic", None, picked, Look { italic: Some(on), ..Default::default() }, |_| {});
     }
@@ -78,6 +83,16 @@ pub(super) mod apply {
         set_defaults(|t| t.align = a.clone());
         say(cx, ops::update_texts(&mut cx.store.borrow_mut(), "Text alignment", None, None, move |t| t["align"] = json!(a)));
     }
+}
+
+/// The widths the Width box offers for a family: those it has here, and the one the text has now even when the family lacks it.
+pub(super) fn width_choices(font: &str, now: f64) -> Vec<f64> {
+    let mut list = fl_text::fonts::widths(font);
+    if !list.contains(&now) {
+        list.push(now);
+        list.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    }
+    list
 }
 
 /// What a size says when the letters have more than one.
@@ -228,6 +243,20 @@ impl super::ToolOptionsPanel {
             apply::weight(cx, one.as_ref(), WEIGHTS[i].0);
         }
         ui.add_space(GAP);
+        // Width: only for a family that comes in more than one (or text already set to another).
+        if one.is_some() {
+            let stretch = now.stretch.unwrap_or(100.0);
+            let list = width_choices(&font, stretch);
+            if list.len() > 1 {
+                let labels: Vec<String> = list.iter().map(|w| fl_text::fonts::width_name(*w)).collect();
+                let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+                let at = list.iter().position(|w| *w == stretch).unwrap_or(0);
+                if let Some(i) = controls::choice(ui, sk, "text-width", "Width", &labels, at, true) {
+                    apply::width(cx, one.as_ref(), list[i]);
+                }
+                ui.add_space(GAP);
+            }
+        }
         if one.is_some() {
             let italic = now.italic.unwrap_or(false);
             if controls::toggle(ui, sk, "text-italic", "Italic", italic, true) {

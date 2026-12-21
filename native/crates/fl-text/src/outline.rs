@@ -230,7 +230,7 @@ fn run_path(shaped: &Shaped, size: f64) -> BezPath {
 
 /// The outline of a line of text in a font, at its own origin (the left end of the baseline). Kept by what it says.
 pub fn text_path(text: &str, spec: &FontSpec) -> Arc<BezPath> {
-    let key = format!("{}\u{0}{}", spec.css(), text);
+    let key = format!("{}\u{0}{}", spec.cache_key(), text);
     if let Some(p) = RUNS.with(|c| c.borrow().get(&key).cloned()) {
         return p;
     }
@@ -304,7 +304,7 @@ pub fn colour_glyphs(text: &str, spec: &FontSpec) -> Arc<Vec<ColourGlyph>> {
 
 /// The same, with the text's own colour `fg` for the layers of a colour font that ask for it.
 pub fn colour_glyphs_in(text: &str, spec: &FontSpec, fg: [u8; 3]) -> Arc<Vec<ColourGlyph>> {
-    let key = format!("{}\u{0}{}\u{0}{:02x}{:02x}{:02x}", spec.css(), text, fg[0], fg[1], fg[2]);
+    let key = format!("{}\u{0}{}\u{0}{:02x}{:02x}{:02x}", spec.cache_key(), text, fg[0], fg[1], fg[2]);
     if let Some(p) = COLOURS.with(|c| c.borrow().get(&key).cloned()) {
         return p;
     }

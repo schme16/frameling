@@ -40,7 +40,7 @@ pub fn prepared(shape: &Value) -> Arc<Prepared> {
         shape.get("lineHeight").and_then(Value::as_f64).map(|v| v.to_string()).unwrap_or_default(),
         f_or(shape, "letterSpacing", 0.0),
         on_path
-    );
+    ) + &format!("|{}", f_or(shape, "stretch", 100.0));
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Some(p) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return p.clone();

@@ -17,7 +17,7 @@ Select the text and open the **Text** panel. Change the font, weight, size, colo
 **See a font before you pick it:** open the font list and move the mouse down it: your words show each font as you pass. With the font button picked, **Up** and **Down** go to the previous and next font without opening the list. The arrow keys work on the **Size** slider too, and in its number box.
 
 **Outline** puts a line round the letters (a stroke): drag it for how thick, then pick its colour. Colour B in the **Colours** panel sets it too, and **None** there takes it off.
-**Find a font:** click the font's name. Every font on your computer is in the list, each name written in the font itself. Type a few letters in the search box at the top, then press **Enter** for the best match or pick one with the arrow keys. A font for another script shows its name plainly with a few of its letters beside it. Bold, light and the other styles of a font are under **Weight**. Just installed one? Restart Frameling.
+**Find a font:** click the font's name. Every font on your computer is in the list, each name written in the font itself. Type a few letters to search, then press **Enter** for the best match. A font for another script shows its name plainly with a few of its letters beside it. Bold and light styles are under **Weight**; narrow (condensed) and wide (expanded) ones under **Width**, when the font has them. Just installed one? Restart Frameling.
 
 **Nunito** and **Inter** come with Frameling, so they look the same on every computer and in every export. A file that uses any other font shows a stand-in on a computer that doesn't have it, so **convert it to shapes** before sending the file to someone else.
 

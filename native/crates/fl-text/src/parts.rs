@@ -19,6 +19,8 @@ pub struct Look {
     pub bold: Option<bool>,
     /// Its own colour, as `#rrggbb` (or `#rrggbbaa`).
     pub color: Option<String>,
+    /// How wide a face of the family, in percent (100 is normal; vector text).
+    pub stretch: Option<f64>,
 }
 
 impl Look {
@@ -36,6 +38,7 @@ impl Look {
             scale: over.scale.or(self.scale),
             bold: over.bold.or(self.bold),
             color: over.color.clone().or_else(|| self.color.clone()),
+            stretch: over.stretch.or(self.stretch),
         }
     }
 
@@ -49,13 +52,14 @@ impl Look {
             scale: self.scale.filter(|_| of.scale.is_none()),
             bold: self.bold.filter(|_| of.bold.is_none()),
             color: self.color.clone().filter(|_| of.color.is_none()),
+            stretch: self.stretch.filter(|_| of.stretch.is_none()),
         }
     }
 
     fn from_json(v: &Value) -> Look {
         let n = |k: &str| v.get(k).and_then(Value::as_f64).filter(|x| x.is_finite() && *x > 0.0);
         let b = |k: &str| v.get(k).and_then(Value::as_bool);
-        Look { font: v.get("font").and_then(Value::as_str).filter(|f| !f.trim().is_empty()).map(String::from), size: n("size"), weight: n("weight"), italic: b("italic"), scale: n("scale"), bold: b("bold"), color: v.get("color").and_then(Value::as_str).filter(|c| c.starts_with('#')).map(String::from) }
+        Look { font: v.get("font").and_then(Value::as_str).filter(|f| !f.trim().is_empty()).map(String::from), size: n("size"), weight: n("weight"), italic: b("italic"), scale: n("scale"), bold: b("bold"), color: v.get("color").and_then(Value::as_str).filter(|c| c.starts_with('#')).map(String::from), stretch: n("stretch") }
     }
 
     fn put(&self, o: &mut Map<String, Value>) {
@@ -71,6 +75,7 @@ impl Look {
         set("scale", self.scale.map(fl_doc::jv::num));
         set("bold", self.bold.map(Value::Bool));
         set("color", self.color.clone().map(Value::String));
+        set("stretch", self.stretch.map(fl_doc::jv::num));
     }
 }
 
@@ -152,6 +157,7 @@ pub fn set(parts: &[Part], n: usize, a: usize, b: usize, look: &Look, base: &Loo
         scale: look.scale.filter(|_| look.scale == base.scale),
         bold: look.bold.filter(|_| look.bold == base.bold),
         color: look.color.clone().filter(|c| base.color.as_ref().is_some_and(|d| d.eq_ignore_ascii_case(c))),
+        stretch: look.stretch.filter(|_| look.stretch == base.stretch),
     };
     for l in all.iter_mut().take(a.max(b).min(n)).skip(a.min(b)) {
         *l = l.and(look).without(&same);
@@ -225,7 +231,7 @@ pub fn put_on(sh: &mut Value, parts: &[Part]) {
 pub fn base_of(sh: &Value) -> Look {
     let st = crate::style::TextStyle::from_value(sh);
     let color = sh.get("color").and_then(Value::as_str).map(String::from);
-    Look { font: Some(st.font), size: Some(st.size), weight: Some(st.weight), italic: Some(st.italic), scale: None, bold: None, color }
+    Look { font: Some(st.font), size: Some(st.size), weight: Some(st.weight), italic: Some(st.italic), scale: None, bold: None, color, stretch: Some(st.stretch) }
 }
 
 /// Changes the look of a vector text: the letters from `a` to `b` when some are given, else all of it.
@@ -245,6 +251,9 @@ pub fn change(sh: &mut Value, range: Option<(usize, usize)>, look: &Look) {
                 look.put(o);
                 if look.italic == Some(false) {
                     o.shift_remove("italic");
+                }
+                if look.stretch == Some(100.0) {
+                    o.shift_remove("stretch");
                 }
             }
         }

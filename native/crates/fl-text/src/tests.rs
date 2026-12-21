@@ -112,7 +112,7 @@ fn debug_scripts() {
 fn debug_weights() {
     for (t, f) in [("न", "Nunito"), ("ש", "Inter"), ("م", "Inter"), ("ส", "Nunito")] {
         for w in [400.0, 700.0] {
-            let spec = crate::shape::FontSpec { font: f.into(), size: 30.0, weight: w, italic: false };
+            let spec = crate::shape::FontSpec { font: f.into(), size: 30.0, weight: w, italic: false, stretch: 100.0 };
             println!("{t} {w}: {:.2}", crate::shape::measure(t, &spec));
         }
     }
@@ -440,4 +440,32 @@ mod parts_of_text {
         store.update("Swap", |d| n = apply_font_swap(d, &plan, &["d".to_string()]), Default::default());
         assert_eq!((n, store.doc()["drawings"]["d"]["shapes"][0]["parts"][0]["font"].as_str()), (1, Some("Inter")));
     }
+}
+
+#[test]
+fn a_family_s_condensed_and_wide_faces_can_be_picked_by_width() {
+    use crate::fonts::{width_name, widths};
+    assert_eq!((width_name(75.0), width_name(87.5), width_name(100.0), width_name(90.0)), ("Condensed".into(), "Semi-condensed".into(), "Normal".into(), "90%".into()));
+    assert_eq!(widths("No such family here"), vec![100.0]);
+    // The width is kept, read back and written to SVG; normal is left out.
+    let v = serde_json::json!({"type": "text", "text": "Hi", "font": "Nunito", "size": 40, "stretch": 75, "transform": {}});
+    let st = crate::style::TextStyle::from_value(&v);
+    assert_eq!((st.stretch, st.spec().stretch), (75.0, 75.0));
+    assert_eq!(crate::style::TextStyle::from_value(&serde_json::json!({"text": "Hi"})).stretch, 100.0);
+    // Where a family here has a narrower face, text in it is narrower.
+    for fam in ["DejaVu Sans", "Liberation Sans", "Noto Sans", "Arial"] {
+        let w = widths(fam);
+        let Some(&narrow) = w.iter().find(|w| **w < 100.0) else { continue };
+        for weight in [400.0, 700.0] {
+            let at = |stretch: f64| crate::shape::measure("Hamburgefonstiv", &crate::shape::FontSpec { font: fam.into(), size: 40.0, weight, italic: false, stretch });
+            assert!(at(narrow) < at(100.0) * 0.97, "{fam} {weight} at {narrow}%: {} against {}", at(narrow), at(100.0));
+        }
+        // And drawn: a text shape that asks for it is narrower on the page.
+        let shape = |stretch: f64| serde_json::json!({"type": "text", "text": "Hamburger Shack", "font": fam, "size": 56, "weight": 700, "stretch": stretch, "lineHeight": 1.2, "letterSpacing": 0, "align": "left", "transform": {"x": 0, "y": 0, "scaleX": 1, "scaleY": 1, "rotation": 0, "skew": 0}});
+        let wide = |v: serde_json::Value| crate::draw::bounds(&v).w;
+        assert!(wide(shape(narrow)) < wide(shape(100.0)) * 0.97, "drawn {} against {}", wide(shape(narrow)), wide(shape(100.0)));
+        eprintln!("{fam}: {w:?}");
+        return;
+    }
+    eprintln!("no family here with a narrower face");
 }

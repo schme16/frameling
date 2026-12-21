@@ -271,3 +271,36 @@ mod tests {
         assert_eq!(offered(names.into_iter()), ["arial", "Bodoni", "Zapf"]);
     }
 }
+
+/// The widths a family comes in here, in percent (100 is normal, 75 condensed, 125 expanded), narrowest first: one for each width of
+/// face installed, and the named widths a variable font's `wdth` axis reaches. Only normal for a family with one width, or none found.
+pub fn widths(family: &str) -> Vec<f64> {
+    const NAMED: [f64; 9] = [50.0, 62.5, 75.0, 87.5, 100.0, 112.5, 125.0, 150.0, 200.0];
+    let mut out: Vec<f64> = with_ctx(|c| {
+        let Some(fam) = c.font.collection.family_by_name(family.trim()) else { return Vec::new() };
+        let mut v = Vec::new();
+        for f in fam.fonts() {
+            v.push((f.width().percentage() as f64 * 10.0).round() / 10.0);
+            if let Some(a) = f.axes().iter().find(|a| a.tag.to_be_bytes() == *b"wdth") {
+                v.extend(NAMED.iter().copied().filter(|w| *w >= a.min as f64 && *w <= a.max as f64));
+            }
+        }
+        v
+    });
+    out.push(100.0);
+    out.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    out.dedup();
+    out
+}
+
+/// The word for a width, as font makers name them.
+pub fn width_name(w: f64) -> String {
+    const NAMES: [(f64, &str); 9] = [
+        (50.0, "Ultra condensed"), (62.5, "Extra condensed"), (75.0, "Condensed"), (87.5, "Semi-condensed"), (100.0, "Normal"),
+        (112.5, "Semi-expanded"), (125.0, "Expanded"), (150.0, "Extra expanded"), (200.0, "Ultra expanded"),
+    ];
+    match NAMES.iter().find(|(n, _)| (n - w).abs() < 0.01) {
+        Some((_, s)) => s.to_string(),
+        None => format!("{}%", fl_geom::js::num_to_string(w)),
+    }
+}

@@ -446,7 +446,7 @@ pub fn style_with(base: &PixelTextStyle, look: &Look) -> PixelTextStyle {
 
 /// The look a style has, as a part's is measured against it.
 pub fn look_of(st: &PixelTextStyle) -> Look {
-    Look { font: Some(st.font.id().to_string()), size: Some(st.size as f64), scale: Some(st.scale as f64), bold: Some(st.bold), italic: Some(st.italic), weight: None, color: None }
+    Look { font: Some(st.font.id().to_string()), size: Some(st.size as f64), scale: Some(st.scale as f64), bold: Some(st.bold), italic: Some(st.italic), weight: None, color: None, stretch: None }
 }
 
 /// Lays out text whose parts have looks of their own. Each stretch is laid out by itself, then they sit side by side on one baseline, and a

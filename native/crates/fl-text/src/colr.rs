@@ -355,7 +355,7 @@ mod tests {
     const V1: &[u8] = include_bytes!("../assets/test-fonts/colr-v1-test-glyphs.ttf");
 
     fn spec(font: &str, size: f64) -> FontSpec {
-        FontSpec { font: font.into(), size, weight: 400.0, italic: false }
+        FontSpec { font: font.into(), size, weight: 400.0, italic: false, stretch: 100.0 }
     }
 
     fn opaque_colours(d: &Drawn) -> std::collections::HashSet<[u8; 3]> {

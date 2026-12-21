@@ -32,6 +32,8 @@ pub struct TextStyle {
     pub size: f64,
     pub weight: f64,
     pub italic: bool,
+    /// How wide a face of the family, in percent (100 is normal).
+    pub stretch: f64,
     pub align: Align,
     /// Missing in the file = None (read as 1.2).
     pub line_height: Option<f64>,
@@ -50,6 +52,7 @@ impl TextStyle {
             size: f_or(v, "size", 48.0),
             weight: f_or(v, "weight", 400.0),
             italic: v.get("italic").and_then(Value::as_bool).unwrap_or(false),
+            stretch: f_or(v, "stretch", 100.0),
             align: match s(v, "align") {
                 Some("center") => Align::Center,
                 Some("right") => Align::Right,
@@ -71,13 +74,13 @@ impl TextStyle {
     }
 
     pub fn spec(&self) -> FontSpec {
-        FontSpec { font: self.font.clone(), size: self.size, weight: self.weight, italic: self.italic }
+        FontSpec { font: self.font.clone(), size: self.size, weight: self.weight, italic: self.italic, stretch: self.stretch }
     }
 
     /// The font each letter style is set in: the text's own first, then one for each part. A glyph's `style` is its place in this list.
     pub fn specs(&self) -> Vec<FontSpec> {
         let base = self.spec();
-        let part = |p: &crate::parts::Part| FontSpec { font: p.look.font.clone().unwrap_or_else(|| base.font.clone()), size: p.look.size.unwrap_or(base.size), weight: p.look.weight.unwrap_or(base.weight), italic: p.look.italic.unwrap_or(base.italic) };
+        let part = |p: &crate::parts::Part| FontSpec { font: p.look.font.clone().unwrap_or_else(|| base.font.clone()), size: p.look.size.unwrap_or(base.size), weight: p.look.weight.unwrap_or(base.weight), italic: p.look.italic.unwrap_or(base.italic), stretch: p.look.stretch.unwrap_or(base.stretch) };
         std::iter::once(base.clone()).chain(self.parts.iter().map(part)).collect()
     }
 
