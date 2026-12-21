@@ -193,7 +193,8 @@ fn the_bitmap_font_says_where_every_letter_is() {
     info.family = "A \"b\" & c".into();
     info.set_pair('T', 'o', -1);
     for (scale, xml, colours) in [(1, false, false), (3, true, true)] {
-        let (list, png) = bmfont::write_bmfont(&info, &letters, bmfont::Options { scale, xml, colours }, "t.png").unwrap();
+        let name = if xml { "xml" } else { "text" };
+        let (list, png) = bmfont::write_bmfont(&info, &letters, bmfont::Options { scale, xml, colours }, &format!("{name}.png")).unwrap();
         let img = fl_export::pngio::decode_png(&png).unwrap();
         let fact = |line: &str, k: &str| -> i32 { line.split([' ', '/']).find_map(|w| w.strip_prefix(&format!("{k}="))).unwrap().trim_matches('"').parse().unwrap() };
         let rows: Vec<&str> = list.lines().filter(|l| l.contains("char id=")).collect();
@@ -214,9 +215,10 @@ fn the_bitmap_font_says_where_every_letter_is() {
         assert_eq!(list.contains("<font>"), xml);
         assert!(list.contains(if xml { "face=\"A &quot;b&quot; &amp; c\"" } else { "face=\"A 'b' & c\"" }), "{}", &list[..200]);
         assert!(list.contains(if xml { "<kernings count=\"1\">" } else { "kernings count=1\nkerning first=84 second=111 amount=-1" }));
+        // Leave the list and its picture for a game engine to open (native/scripts/font-godot-check.sh).
         if let Some(dir) = std::env::var_os("FL_FONT_OUT") {
-            let name = if xml { "xml" } else { "text" };
             std::fs::write(std::path::Path::new(&dir).join(format!("{name}.fnt")), &list).unwrap();
+            std::fs::write(std::path::Path::new(&dir).join(format!("{name}.png")), &png).unwrap();
         }
     }
 }

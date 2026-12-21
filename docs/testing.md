@@ -69,6 +69,7 @@ The code is in `fl-app/src/app/bless.rs` and the `bless_*` tests next to the tes
 | `native/scripts/keys-test.sh` | Types real keys at the window with xdotool and checks which commands ran. |
 | `native/scripts/command-coverage.sh` | Fails if a command has no handler or a panel is still a stand-in. |
 | `native/scripts/draw-measure.sh`, `pen-measure.sh`, `move-measure.sh`, `effects-measure.sh` | Frame times for drawing, the pen path, moving strokes and effects. |
+| `native/scripts/font-godot-check.sh [out.png]` | Opens a Frameling bitmap font in real Godot 4 (`GODOT=`), checks every letter, the advances and kerning against the .fnt, and draws words with it. |
 | `native/scripts/perf-docs.py` | Makes the heavy documents the performance runs open. |
 | `native/scripts/*-clip.sh`, `*-shots.sh` | One-off clips and shots made for board looks; read the header before reusing one. |
 
