@@ -8,6 +8,7 @@ use crate::plan::{file_safe, sheet_name, MAX_SHEET_SIDE};
 use crate::pngio::encode_png;
 use crate::run::{draw_frames, is_crisp, Progress, RunCtx, Stop};
 use crate::settings::{Content, ExportSettings, RangeKind, SheetSettings};
+use crate::slices::{self as sl, ExportSlice};
 use crate::sheet::{build_atlas, build_cells_boxed, compose_sheet, layout_cells, layout_packed, playing, Animation, AtlasInput, Cell, GridOpts, Rect};
 use fl_doc::boards::{artboard_doc, export_name_of};
 use fl_doc::jv::{f_or, list, s_or_empty};
@@ -26,6 +27,32 @@ pub struct ArtboardFrames {
     pub fps: Option<f64>,
     /// The box to cut each frame to when trimming, worked out from the art alone (None = from the frame's own see-through edges).
     pub boxes: Option<Vec<Rect>>,
+    /// Its slices, measured on its own frames (`slices::slices_for_export`).
+    pub slices: Vec<ExportSlice>,
+}
+
+/// Every artboard's slices, moved to where its frames start on the sheet and named after it.
+fn sheet_slices(sets: &[ArtboardFrames]) -> Vec<ExportSlice> {
+    let mut first = 0;
+    let mut out = Vec::new();
+    for set in sets {
+        out.extend(set.slices.iter().map(|s| sl::onto_artboard(s, &set.name, first, set.frames.len())));
+        first += set.frames.len();
+    }
+    out
+}
+
+/// Slices are measured on whole frames, so the frame each slice's key sits on stays whole on the sheet, as for one drawing.
+fn keep_whole(slices: &[ExportSlice], sets: &[ArtboardFrames], cells: &mut [Cell], cell_of_frame: &[usize]) {
+    let frames: Vec<&Image> = sets.iter().flat_map(|s| s.frames.iter()).collect();
+    for f in slices.iter().flat_map(|s| sl::slice_keys(s).into_iter().map(|k| k.frame.max(0.0) as usize)) {
+        if let (Some(&ci), Some(img)) = (cell_of_frame.get(f), frames.get(f)) {
+            if let Some(cell) = cells.get_mut(ci) {
+                cell.image = (*img).clone();
+                cell.trim = Rect { x: 0, y: 0, w: img.width, h: img.height };
+            }
+        }
+    }
 }
 
 pub struct PackOptions {
@@ -107,7 +134,15 @@ pub fn pack_artboard_atlas(sets: &[ArtboardFrames], o: &PackOptions) -> Result<P
         return Err(too_big());
     }
     let image = compose_sheet(&cells, &layout);
-    let json = build_atlas(&AtlasInput { image: &o.image, layout: &layout, cells: &cells, cell_of_frame: &cell_of_frame, animations: &animations, fps: o.fps, scale: o.scale, frame_count: cell_of_frame.len(), names: &names, hash: true, cell_fps: Some(&cell_fps) });
+    let mut json = build_atlas(&AtlasInput { image: &o.image, layout: &layout, cells: &cells, cell_of_frame: &cell_of_frame, animations: &animations, fps: o.fps, scale: o.scale, frame_count: cell_of_frame.len(), names: &names, hash: true, cell_fps: Some(&cell_fps) });
+    // Slices in Aseprite's own shape: bounds on the frame, so trimmed frames need nothing kept whole.
+    let slices = sheet_slices(sets);
+    if !slices.is_empty() {
+        let s_names = sl::slice_names(&slices, &names, &|n| safe_name(n, "slice"));
+        if let Some(m) = json.get_mut("meta").and_then(Value::as_object_mut) {
+            m.insert("slices".into(), sl::slice_meta(&slices, &s_names));
+        }
+    }
     Ok(Packed { image, json, names })
 }
 
@@ -169,9 +204,11 @@ pub fn engine_files(sets: &[ArtboardFrames], markers: &[Vec<Value>], o: &EngineO
     if !separate {
         names = animation_cell_names(&animations, &cell_of_frame, cells.len());
     }
+    let slices = sheet_slices(sets);
+    keep_whole(&slices, sets, &mut cells, &cell_of_frame);
     let doc = json!({"name": o.title, "fps": o.fps});
     let frames = cell_of_frame.len();
-    let job = SheetJob { doc: &doc, sheet: &sheet, frames: Vec::new(), range: (0, frames.saturating_sub(1)), whole: true, clip_id: None, scale: o.scale, name: o.base, typed_name: true, max_side: o.max_side, pixel_art: o.pixel_art, native_bounce: false, boxes: None, slices: &[] };
+    let job = SheetJob { doc: &doc, sheet: &sheet, frames: Vec::new(), range: (0, frames.saturating_sub(1)), whole: true, clip_id: None, scale: o.scale, name: o.base, typed_name: true, max_side: o.max_side, pixel_art: o.pixel_art, native_bounce: false, boxes: None, slices: &slices };
     let out = write_sheet(&job, Ready { cells, cell_of_frame, animations, names, cell_fps: Some(cell_fps), godot_files: separate.then_some(files), too_big: too_big(o.max_side) }).map_err(|e| e.to_string())?;
     Ok((out.files, out.main))
 }
@@ -226,15 +263,18 @@ pub fn atlas_files(job: &AtlasJob) -> Result<(Vec<(String, Vec<u8>)>, String), S
         let report = |p: Progress| (job.progress)(Progress { done: base + p.done, total, label: format!("Drawing {name}, frame {} of {}", p.done + 1, p.total) });
         let (_, frames) = draw_frames(&RunCtx { doc: &doc, blobs: job.blobs, settings: &st, current_frame: 0, cancel: job.cancel, progress: &report, threads: job.threads })?;
         done += frames.len();
+        let frames_len = frames.len();
         let art: Vec<Rect> = frames.iter().map(|f| f.art.unwrap_or(crate::visible::CORNER)).collect();
         pixel_art &= is_crisp(&doc);
         markers.push(list(&doc, "markers").to_vec());
+        let slices = sl::slices_for_export(list(&doc, "layers"), job.scale, Some((0, frames_len.saturating_sub(1))));
         sets.push(ArtboardFrames {
             name,
             frames: frames.into_iter().map(|f| Image { width: f.width, height: f.height, rgba: f.rgba }).collect(),
             clips: list(&doc, "clips").to_vec(),
             fps: Some(f_or(&doc, "fps", 12.0)),
             boxes: boxes.then_some(art),
+            slices,
         });
     }
     (job.progress)(Progress { done: total, total, label: "Packing the sheet".into() });
@@ -260,7 +300,7 @@ mod tests {
 
     #[test]
     fn packed_artboards_say_where_a_cut_frame_sat_when_the_boxes_are_given() {
-        let set = ArtboardFrames { name: "coin".into(), frames: vec![solid(30, 20, [255, 0, 0, 255])], clips: vec![], fps: Some(12.0), boxes: Some(vec![Rect { x: 7, y: 3, w: 10, h: 12 }]) };
+        let set = ArtboardFrames { name: "coin".into(), frames: vec![solid(30, 20, [255, 0, 0, 255])], clips: vec![], fps: Some(12.0), boxes: Some(vec![Rect { x: 7, y: 3, w: 10, h: 12 }]), slices: vec![] };
         let o = PackOptions { fps: 12.0, scale: 1.0, trim: None, padding: None, pot: false, max_side: 4096, image: "a.png".into() };
         let packed = pack_artboard_atlas(&[set], &o).unwrap();
         let f = packed.json["frames"].as_object().map(|m| m.values().next().unwrap().clone()).unwrap_or_else(|| packed.json["frames"][0].clone());
@@ -270,12 +310,12 @@ mod tests {
 
     /// Two still sprites and one with a clip, all different sizes, the last at its own speed.
     fn cast() -> Vec<ArtboardFrames> {
-        let one = |name: &str, w, c| ArtboardFrames { name: name.into(), frames: vec![solid(w, 16, c)], clips: vec![], fps: Some(12.0), boxes: None };
+        let one = |name: &str, w, c| ArtboardFrames { name: name.into(), frames: vec![solid(w, 16, c)], clips: vec![], fps: Some(12.0), boxes: None, slices: vec![] };
         let hero = (0..4).map(|i| solid(24, 32, [i * 50, 0, 200, 255])).collect();
         vec![
             one("toast", 16, [200, 0, 0, 255]),
             one("Ham_Bun", 20, [0, 200, 0, 255]),
-            ArtboardFrames { name: "Hero".into(), frames: hero, clips: vec![json!({"id": "r", "name": "run", "start": 1, "end": 2, "loop": true})], fps: Some(8.0), boxes: None },
+            ArtboardFrames { name: "Hero".into(), frames: hero, clips: vec![json!({"id": "r", "name": "run", "start": 1, "end": 2, "loop": true})], fps: Some(8.0), boxes: None, slices: vec![] },
         ]
     }
 
@@ -290,6 +330,55 @@ mod tests {
 
     fn names(files: &[(String, String)]) -> Vec<&str> {
         files.iter().map(|f| f.0.as_str()).collect()
+    }
+
+    /// The cast, with a slice on the hero that moves on its third frame, and a 9-patch on the bun.
+    fn sliced() -> Vec<ArtboardFrames> {
+        let mut c = cast();
+        let key = |frame: f64, x: f64| sl::Key { frame, x, y: 2.0, w: 6.0, h: 5.0, center: None, pivot: None };
+        c[2].slices = vec![ExportSlice { name: "hand".into(), x: 1.0, y: 2.0, w: 6.0, h: 5.0, keys: Some(vec![key(0.0, 1.0), key(2.0, 9.0)]), ..Default::default() }];
+        c[1].slices = vec![ExportSlice { name: "box".into(), x: 0.0, y: 0.0, w: 20.0, h: 16.0, center: Some(sl::R4 { x: 4.0, y: 4.0, w: 12.0, h: 8.0 }), ..Default::default() }];
+        c
+    }
+
+    fn made_sliced(engine: &str) -> Vec<(String, String)> {
+        let sheet = SheetSettings { engine: Some(engine.into()), json: false, dedupe: false, ..Default::default() };
+        let o = EngineOptions { sheet: &sheet, base: "meals", title: "Meals", fps: 12.0, scale: 1.0, max_side: 4096, pixel_art: true };
+        let (files, _) = engine_files(&sliced(), &[], &o).unwrap();
+        files.into_iter().map(|(n, b)| (n, String::from_utf8_lossy(&b).into_owned())).collect()
+    }
+
+    #[test]
+    fn packed_artboards_bring_their_slices_named_after_their_artboard() {
+        // The bun is frame 1 on the sheet, the hero frames 2 to 5: each slice is cut from its own artboard's frames.
+        let phaser = made_sliced("phaser");
+        let v: Value = serde_json::from_str(&phaser[1].1).unwrap();
+        let at = |f: &str| v["frames"][f]["frame"].clone();
+        let cell = |name: &str| v["frames"][name]["frame"].clone();
+        let hero0 = cell("Hero_0");
+        let hero2 = cell("Hero_2");
+        assert_eq!(at("Hero_hand")["x"].as_f64(), Some(hero0["x"].as_f64().unwrap() + 1.0), "{v}");
+        assert_eq!(at("Hero_hand_f3")["x"].as_f64(), Some(hero2["x"].as_f64().unwrap() + 9.0), "the later key counts frames from the hero's own start: {v}");
+        assert_eq!(at("Ham_Bun_box")["w"], json!(20));
+        // The moving slice plays along the hero's animations only.
+        let anims = &phaser[2].1;
+        assert!(anims.contains("slice_Hero_hand_Hero") && !anims.contains("slice_Hero_hand_toast"), "{anims}");
+        let godot = made_sliced("godot");
+        assert!(names(&godot).contains(&"meals-slices.tscn"), "{:?}", names(&godot));
+        let css = made_sliced("css");
+        assert!(names(&css).contains(&"meals-ham-bun-box.png"), "a 9-patch picture of its own: {:?}", names(&css));
+        let unity = made_sliced("unity");
+        assert!(unity[1].1.contains("\"Hero_hand\""), "{}", unity[1].1);
+    }
+
+    #[test]
+    fn the_plain_atlas_carries_slices_in_asepritess_shape() {
+        let o = PackOptions { fps: 12.0, scale: 1.0, trim: None, padding: None, pot: false, max_side: 4096, image: "a.png".into() };
+        let packed = pack_artboard_atlas(&sliced(), &o).unwrap();
+        let s = &packed.json["meta"]["slices"];
+        assert_eq!(s[0]["name"], json!("Ham_Bun_box"), "{s}");
+        assert_eq!(s[1]["keys"][0]["frame"], json!(2), "the hero starts on frame 2: {s}");
+        assert_eq!(s[1]["keys"][1]["frame"], json!(4));
     }
 
     #[test]

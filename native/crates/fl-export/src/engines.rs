@@ -325,6 +325,8 @@ pub(crate) fn write_sheet(job: &SheetJob, ready: Ready) -> Result<SheetFiles> {
                 let idx = sl::key_index_per_frame(sx, frame_count);
                 let key_of = |a: &Animation| sl::slice_animation_name(&s_names[i], &a.name);
                 let frame_name = |f: usize| key_names[i][idx[f.min(frame_count.saturating_sub(1))]].clone();
+                let own: Vec<Animation> = animations.iter().filter(|a| sl::belongs(sx, &a.frames)).cloned().collect();
+                let d = SheetData { animations: &own, ..d };
                 anims.extend(phaser_animations(&d, &base, job.native_bounce, Some((&key_of, &frame_name))));
             }
             if !anims.is_empty() {
@@ -345,7 +347,7 @@ pub(crate) fn write_sheet(job: &SheetJob, ready: Ready) -> Result<SheetFiles> {
             let mut tracks = Map::new();
             let mut info = Map::new();
             for (i, sx) in slices.iter().enumerate().filter(|(_, x)| sl::moves(x)) {
-                for a in &animations {
+                for a in animations.iter().filter(|a| sl::belongs(sx, &a.frames)) {
                     let key = sl::slice_animation_name(&s_names[i], &a.name);
                     tracks.insert(key.clone(), json!(sl::slice_track(sx, &key_names[i], frame_count, Some(&a.frames))));
                     let mut m = Map::new();
@@ -376,7 +378,7 @@ pub(crate) fn write_sheet(job: &SheetJob, ready: Ready) -> Result<SheetFiles> {
                 // sprite on each step of the clip, in the clip's order, held as long as the key lasts.
                 let mut clips_out: Vec<Value> = Vec::new();
                 for (i, sx) in slices.iter().enumerate().filter(|(_, x)| sl::moves(x)) {
-                    for a in &animations {
+                    for a in animations.iter().filter(|a| sl::belongs(sx, &a.frames)) {
                         let (frames, holds) = sl::slice_runs(sx, &key_names[i], frame_count, Some(&a.frames));
                         let mut m = Map::new();
                         m.insert("name".into(), json!(sl::slice_animation_name(&s_names[i], &a.name)));
@@ -407,12 +409,14 @@ pub(crate) fn write_sheet(job: &SheetJob, ready: Ready) -> Result<SheetFiles> {
             let md = MoreData { image: &image, layout: &layout, cells: &cells, cell_of_frame: &cell_of_frame, animations: &animations, names: &names };
             let mut css = css_sprites(&md, &base, job.pixel_art, separate);
             if !slices.is_empty() {
-                css += &sl::css_slice_rules(&css_prefix(&base), &image, &base, slices, &s_names, at0, job.pixel_art, &css_id);
-                // A 9-patch is its own small picture, cut from the first frame, because border-image takes a whole picture.
+                css += &sl::css_slice_rules(&css_prefix(&base), &image, &base, slices, &s_names, &at_frame, job.pixel_art, &css_id);
+                // A 9-patch is its own small picture, cut from the slice's first frame (kept whole on the sheet), because border-image
+                // takes a whole picture.
                 for (i, sx) in slices.iter().enumerate() {
-                    if sx.center.is_some() {
+                    let whole = cell_of_frame.get(sx.home).and_then(|&c| cells.get(c)).map(|c| &c.image);
+                    if let (true, Some(frame)) = (sx.center.is_some(), whole) {
                         let r = Rect { x: sx.x as u32, y: sx.y as u32, w: sx.w as u32, h: sx.h as u32 };
-                        files.push((sl::css_nine_file(&base, &s_names[i]), encode_png(&crop_image(&job.frames[0], r))?));
+                        files.push((sl::css_nine_file(&base, &s_names[i]), encode_png(&crop_image(frame, r))?));
                     }
                 }
             }

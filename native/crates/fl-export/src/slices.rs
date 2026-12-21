@@ -63,6 +63,12 @@ pub struct ExportSlice {
     /// The layer it sits on, for naming a clash.
     #[serde(default)]
     pub layer_name: String,
+    /// The exported frame its first key is measured on: 0, except on packed artboards, where each artboard's frames start further on.
+    #[serde(skip)]
+    pub home: usize,
+    /// The exported frames it belongs to (None: all of them). On packed artboards, its own artboard's.
+    #[serde(skip)]
+    pub span: Option<(usize, usize)>,
 }
 
 /// Where an exported frame sits on the sheet.
@@ -87,6 +93,18 @@ pub fn slice_keys(s: &ExportSlice) -> Vec<Key> {
         Some(k) if !k.is_empty() => k.clone(),
         _ => vec![own_key(s)],
     }
+}
+
+/// True when every frame of an animation belongs to the slice, so the slice gets a track for it.
+pub fn belongs(s: &ExportSlice, frames: &[usize]) -> bool {
+    s.span.is_none_or(|(a, b)| frames.iter().all(|f| (a..=b).contains(f)))
+}
+
+/// Moves a slice of one artboard onto packed artboards: its keys counted from `first`, the artboard's first frame on the sheet,
+/// `count` frames long, and its name after the artboard's.
+pub fn onto_artboard(s: &ExportSlice, board: &str, first: usize, count: usize) -> ExportSlice {
+    let keys: Vec<Key> = slice_keys(s).into_iter().map(|k| Key { frame: k.frame + first as f64, ..k }).collect();
+    ExportSlice { name: format!("{board} {}", s.name), keys: Some(keys), home: first, span: Some((first, first + count.max(1) - 1)), ..s.clone() }
 }
 
 /// True for a slice that goes somewhere else on a later frame.
@@ -134,7 +152,7 @@ pub fn slice_key_names(slices: &[ExportSlice], names: &[String], taken: &[String
                     if j == 0 {
                         return names[i].clone();
                     }
-                    let base = format!("{}_f{}", names[i], num(k.frame + 1.0));
+                    let base = format!("{}_f{}", names[i], num(k.frame - s.home as f64 + 1.0));
                     let mut n = base.clone();
                     let mut m = 2;
                     while used.contains(&n) {
@@ -217,7 +235,7 @@ pub fn slice_frames(slices: &[ExportSlice], names: &[String], at: AtFn, key: &st
     let mut out = Map::new();
     for (i, s) in slices.iter().enumerate() {
         for (j, k) in slice_keys(s).iter().enumerate() {
-            let p = place_at(at, if j == 0 { 0 } else { k.frame as usize });
+            let p = place_at(at, if j == 0 { s.home } else { k.frame as usize });
             let mut m = Map::new();
             m.insert("frame".into(), json!({"x": jn(p.x as f64 + k.x), "y": jn(p.y as f64 + k.y), "w": jn(k.w), "h": jn(k.h)}));
             m.insert("rotated".into(), json!(false));
@@ -280,7 +298,7 @@ pub fn unity_slices(slices: &[ExportSlice], names: &[String], at: AtFn, sheet_he
     let mut out = Vec::new();
     for (i, s) in slices.iter().enumerate() {
         for (j, k) in slice_keys(s).iter().enumerate() {
-            let p = place_at(at, if j == 0 { 0 } else { k.frame as usize });
+            let p = place_at(at, if j == 0 { s.home } else { k.frame as usize });
             let mut m = Map::new();
             let name = if j == 0 { names[i].clone() } else { key_names.get(i).and_then(|v| v.get(j)).cloned().unwrap_or_else(|| format!("{}_f{}", names[i], num(k.frame + 1.0))) };
             m.insert("name".into(), json!(name));
@@ -373,7 +391,6 @@ struct Prop {
 /// region for any other, positioned so the node's origin is the slice's pivot (its top left when there is none). A slice that moves
 /// between frames gets an AnimationPlayer ("SlicePlayer") with one animation per clip.
 pub fn godot_slices_scene(texture_path: &str, slices: &[ExportSlice], names: &[String], at: AtFn, pixel_art: bool, track: Option<&SliceTrack>) -> String {
-    let first = place_at(at, 0);
     let nine = |s: &ExportSlice| s.center.is_some() || slice_keys(s).iter().any(|k| k.center.is_some());
     let plain: Vec<usize> = (0..slices.len()).filter(|&i| !nine(&slices[i]) && !moves(&slices[i])).collect();
     let moving: Vec<usize> = (0..slices.len()).filter(|&i| moves(&slices[i])).collect();
@@ -388,6 +405,7 @@ pub fn godot_slices_scene(texture_path: &str, slices: &[ExportSlice], names: &[S
     let mut subs: Vec<String> = Vec::new();
     for (k, &i) in plain.iter().enumerate() {
         let s = &slices[i];
+        let first = place_at(at, s.home);
         subs.push(format!("[sub_resource type=\"AtlasTexture\" id=\"Atlas_{}\"]", k + 1));
         subs.push("atlas = ExtResource(\"1_sheet\")".into());
         subs.push(format!("region = Rect2({}, {}, {}, {})", num(first.x as f64 + s.x), num(first.y as f64 + s.y), num(s.w), num(s.h)));
@@ -419,6 +437,7 @@ pub fn godot_slices_scene(texture_path: &str, slices: &[ExportSlice], names: &[S
             let bord = |key: &Key| nine_borders(key).unwrap_or([0.0; 4]);
             let off = |key: &Key| (key.pivot.map_or(0.0, |p| -(p.x - key.x)), key.pivot.map_or(0.0, |p| -(p.y - key.y)));
             let k0 = &ks[0];
+            let first = place_at(at, s.home);
             let b = bord(k0);
             let o = off(k0);
             body.push(format!("[node name={} type=\"NinePatchRect\" parent=\".\"]", gd(&node)));
@@ -551,10 +570,11 @@ pub fn css_nine_file(base: &str, name: &str) -> String {
 /// CSS for slices. A plain slice is a box showing its region of the sheet. A 9-patch is its own small picture (the file the caller
 /// writes, named by `css_nine_file`) used as a border-image that stretches the middle and keeps the borders. CSS has no way to
 /// follow a slice from frame to frame, so one that moves is written where it is on the first frame, with a comment saying so.
-pub fn css_slice_rules(prefix: &str, image: &str, base: &str, slices: &[ExportSlice], names: &[String], at: At, pixel_art: bool, class_of: &dyn Fn(&str) -> String) -> String {
+pub fn css_slice_rules(prefix: &str, image: &str, base: &str, slices: &[ExportSlice], names: &[String], at_frame: AtFn, pixel_art: bool, class_of: &dyn Fn(&str) -> String) -> String {
     let mut out: Vec<String> = vec![String::new(), "/* Slices */".into()];
     for (i, s) in slices.iter().enumerate() {
         let cls = format!(".{prefix}-slice-{}", class_of(&names[i]));
+        let at = at_frame(s.home);
         let b = nine_borders(&own_key(s));
         if moves(s) {
             out.push(format!("/* \"{}\" moves between frames; CSS can only show where it is on the first one. */", names[i]));
@@ -676,6 +696,8 @@ pub fn slices_for_export(layers: &[Value], scale: f64, range: Option<(usize, usi
                 color: colour,
                 keys: if keys.len() > 1 { Some(keys.iter().map(&place).collect()) } else { None },
                 layer_name: layer_name.clone(),
+                home: 0,
+                span: None,
             });
         }
     }
