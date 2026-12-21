@@ -146,6 +146,8 @@ def clip_steps(e, rect, feed="$FEED"):
             out.append(f"xdotool mousemove {s[1][0]} {s[1][1]}; sleep 0.15; xdotool mousedown 1; sleep {s[2]}; xdotool mouseup 1; sleep 0.3")
         elif k == "move_abs":
             out.append(f"xdotool mousemove {s[1][0]} {s[1][1]}; sleep {s[2] if len(s) > 2 else 0.3}")
+        elif k == "release":  # let go of a press_abs
+            out.append("xdotool mouseup 1; sleep 0.3")
         elif k in ("keydown", "keyup"):
             out.append(f"xdotool {k} {s[1]}; sleep 0.1")
         elif k == "type":
@@ -159,13 +161,13 @@ def clip_steps(e, rect, feed="$FEED"):
         elif k == "scroll":  # scroll wheel at a point: ("scroll", pt, steps) negative = down
             x, y = pt(s[1]) if isinstance(s[1][0], float) else s[1]
             out.append(f"xdotool mousemove {x} {y}; sleep 0.1; xdotool click --repeat {abs(s[2])} --delay 80 {4 if s[2] > 0 else 5}; sleep 0.3")
-        elif k == "adrag":  # a drag between window pixels, steps in between: ("adrag", (x0, y0), (x1, y1))
+        elif k == "adrag":  # a drag between window pixels, steps in between: ("adrag", (x0, y0), (x1, y1)[, seconds held still before letting go])
             (x0, y0), (x1, y1) = s[1], s[2]
             out.append(f"xdotool mousemove {x0} {y0}; sleep 0.15; xdotool mousedown 1")
             n = 14
             for i in range(1, n + 1):
                 out.append(f"xdotool mousemove {x0 + (x1 - x0) * i // n} {y0 + (y1 - y0) * i // n}; sleep 0.04")
-            out.append("xdotool mouseup 1; sleep 0.2")
+            out.append(f"sleep {s[3] if len(s) > 3 else 0}; xdotool mouseup 1; sleep 0.2")
         elif k == "drag":
             pts = [pt(p) for p in densify(s[1])]
             out.append(f"xdotool mousemove {pts[0][0]} {pts[0][1]}; sleep 0.15; xdotool mousedown 1")
