@@ -65,6 +65,8 @@ pub struct Info {
     pub dirty: bool,
     pub boxed: bool,
     pub pixel: bool,
+    /// How many picked layers the box is round, when it is round layers and not a selection.
+    pub layers: usize,
     pub readout: Option<super::maths::Readout>,
 }
 
@@ -77,7 +79,7 @@ impl Draw {
         }
         let frame = self.xf_current_frame(store);
         let pixel = self.xf.session().map(|s| s.is_pixel()).or_else(|| self.xf_selection_box(store).map(|b| b.pixel)).unwrap_or(false);
-        Info { dirty: self.xf_dirty(), boxed: frame.is_some(), pixel, readout: frame.as_ref().map(super::maths::readout) }
+        Info { dirty: self.xf_dirty(), boxed: frame.is_some(), pixel, layers: if frame.is_none() && store.ui().tool == "transform" { self.many_count(store) } else { 0 }, readout: frame.as_ref().map(super::maths::readout) }
     }
 
     /// The commands, run in the frame after they were asked for. True when this took the command.

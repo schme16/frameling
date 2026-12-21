@@ -5534,9 +5534,11 @@
  {
   "id": "layers-pick-several",
   "title": "Picking several layers",
-  "summary": "Ctrl+click or Shift+click layers to pick several, then hide, lock, move, drag, duplicate, delete, merge or folder them all in one step.",
+  "summary": "Ctrl+click or Shift+click layers to pick several, then move what is on them together, or hide, lock, restack, duplicate, delete, merge or folder them all in one step.",
   "section": "Animating",
   "keywords": [
+   "move several layers",
+   "move layers together",
    "select several layers",
    "multiple layers",
    "multi select",

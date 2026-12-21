@@ -58,6 +58,7 @@ pub mod swap_ui;
 pub mod tile;
 pub mod transform;
 pub mod turned;
+pub mod many;
 
 #[cfg(test)]
 mod tests;
@@ -359,6 +360,8 @@ pub struct Draw {
     pub gest: gestures::Gestures,
     /// The Transform tool's box and what it has done so far (`transform/`).
     pub xf: transform::Xform,
+    /// Several picked layers being moved together (`many.rs`).
+    pub many: many::Many,
     /// The page on screen is the camera's picture, as the last frame had it (for the pictures of half-made things).
     camera_now: bool,
     /// A button a message offers (its words and the command it runs), for the host to put on the toast.
@@ -460,6 +463,7 @@ impl Default for Draw {
             slice: Default::default(),
             gest: Default::default(),
             xf: Default::default(),
+            many: Default::default(),
             camera_now: false,
             offers: Vec::new(),
             view_acts: Vec::new(),
@@ -534,7 +538,7 @@ impl Draw {
 
     /// True while a gesture is open.
     pub fn busy(&self) -> bool {
-        self.stroke.is_some() || self.erase.is_some() || self.drag.is_some() || self.sel.busy() || self.dab.gesture.is_some() || self.media.gesture.is_some() || self.px.busy() || self.tile.busy() || self.slice.drag.is_some() || self.gest_pressed() || self.xf_pressed()
+        self.stroke.is_some() || self.erase.is_some() || self.drag.is_some() || self.sel.busy() || self.dab.gesture.is_some() || self.media.gesture.is_some() || self.px.busy() || self.tile.busy() || self.slice.drag.is_some() || self.gest_pressed() || self.xf_pressed() || self.many.busy()
     }
 
     fn snap_cx<'a>(&'a self, store: &'a Store) -> SnapCx<'a> {
@@ -664,6 +668,7 @@ impl Draw {
             self.live_changed = true;
             self.finish(d, cx.store);
         }
+        self.many_pump(cx);
         self.pump_select(cx);
         self.text_look_take();
         self.text_frame(cx);
@@ -796,6 +801,10 @@ impl Draw {
                 if way == select::Way::Box && self.select_double_text(e, cx) {
                     return;
                 }
+                // With several layers picked, a press on the art of any of them picks them all up.
+                if self.many_down(t, e, cx) {
+                    return;
+                }
                 // A press on a Transform handle is the Transform code's (the options of the selection tool).
                 if self.select_xf_down(e, cx) {
                     return;
@@ -822,7 +831,12 @@ impl Draw {
             // The pen and the other point tools say their own reasons too.
             Tool::Gesture(k) => return self.gest_down(k, e, cx),
             // Transform says its own reasons too.
-            Tool::Transform => return self.xf_down(e, cx),
+            Tool::Transform => {
+                if !self.many_down(t, e, cx) {
+                    self.xf_down(e, cx);
+                }
+                return;
+            }
             Tool::Soften(k) => return self.soften_down(k, e, cx),
             _ => {}
         }
@@ -883,7 +897,9 @@ impl Draw {
 
     pub fn move_to(&mut self, e: &ToolPointer, cx: &mut Cx) {
         self.hover = Some((e.x, e.y));
-        if self.xf_pressed() {
+        if self.many.busy() {
+            self.many_move(e, cx);
+        } else if self.xf_pressed() {
             self.xf_move(e, cx);
         } else if self.gest_pressed() {
             self.gest_move(e, cx);
@@ -921,7 +937,9 @@ impl Draw {
     pub fn up(&mut self, e: &ToolPointer, cx: &mut Cx) {
         self.hover = Some((e.x, e.y));
         self.live_changed = true;
-        if self.xf_pressed() {
+        if self.many.busy() {
+            self.many_up(e, cx);
+        } else if self.xf_pressed() {
             self.xf_up(e, cx);
         } else if self.gest_pressed() {
             self.gest_up(e, cx);
@@ -974,6 +992,7 @@ impl Draw {
             self.live_changed = true;
         }
         self.gest_cancel();
+        self.many_cancel(cx);
         if self.xf_pressed() {
             self.xf_cancel_drag();
         }
@@ -1020,11 +1039,11 @@ impl Draw {
                 self.cursor = Cursor::Crosshair;
                 self.gest_hover(k, e, cx);
             }
-            Some(Tool::Transform) => self.cursor = self.xf_hover(e, cx),
+            Some(t @ Tool::Transform) => self.cursor = self.many_hover(t, e, cx).unwrap_or_else(|| self.xf_hover(e, cx)),
             Some(Tool::Eraser | Tool::Dab | Tool::Clone | Tool::Soften(_)) => self.cursor = Cursor::Crosshair,
-            Some(Tool::Select(_)) => {
+            Some(t @ Tool::Select(_)) => {
                 self.sync_select_prefs(cx.choices);
-                self.cursor = match self.select_xf_hover(e, cx) {
+                self.cursor = match self.many_hover(t, e, cx).or_else(|| self.select_xf_hover(e, cx)) {
                     Some(c) => c,
                     None => self.select_hover(e, cx),
                 };

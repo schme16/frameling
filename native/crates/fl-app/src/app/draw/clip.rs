@@ -234,6 +234,12 @@ impl Draw {
         if self.tile_cmd(&c, cx) {
             return;
         }
+        // Several layers picked and nothing selected on them: the arrow keys move the lot.
+        if let ToolCmd::Nudge { dx, dy } = c {
+            if self.many_nudge(dx, dy, cx) {
+                return;
+            }
+        }
         // The Transform tool takes Escape and the arrow keys while it is in hand.
         if self.xf_intercept(&c, cx) {
             return;

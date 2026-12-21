@@ -329,7 +329,7 @@ pub fn register(table: &mut CommandTable, store: &Sto, panel: &Pan, hubp: &Rc<Hu
         add(id, Handler::new(move || {
             let folder = pan.try_borrow().map(|p| p.tl.move_folder).unwrap_or(false);
             let Ok(mut s) = st.try_borrow_mut() else { return };
-            hub.run_say(&mut s, |ops| if folder { ops.nudge_folder(dx, dy, None) } else { ops.nudge_key(dx, dy, None, None) });
+            hub.run_say(&mut s, |ops| if folder { ops.nudge_folder(dx, dy, None) } else { ops.nudge_picked(dx, dy) });
         }).repeats());
     }
     {
@@ -354,7 +354,7 @@ pub fn register(table: &mut CommandTable, store: &Sto, panel: &Pan, hubp: &Rc<Hu
         add("timeline.offsetReset", Handler::new(move || {
             let folder = pan.try_borrow().map(|p| p.tl.move_folder).unwrap_or(false);
             let Ok(mut s) = st.try_borrow_mut() else { return };
-            hub.run_say(&mut s, |ops| if folder { ops.reset_folder_offset(None) } else { ops.reset_key_offset(None, None) });
+            hub.run_say(&mut s, |ops| if folder { ops.reset_folder_offset(None) } else { ops.reset_picked_offsets() });
         })
         .enabled(on(store, |s| active(s).is_some_and(|l| fl_doc::pose::cel_offset_at(l, s.ui().frame).is_some()))));
     }
@@ -613,6 +613,13 @@ pub fn register(table: &mut CommandTable, store: &Sto, panel: &Pan, hubp: &Rc<Hu
                 s.set_ui(fl_doc::store::UiPatch { layer_picks: Some(all), ..Default::default() });
             }
         }));
+        let st = store.clone();
+        add("layers.moveTogether", Handler::new(move || {
+            if let Ok(mut s) = st.try_borrow_mut() {
+                s.set_ui(fl_doc::store::UiPatch { tool: Some("transform".into()), selection: Some(Vec::new()), ..Default::default() });
+            }
+        })
+        .enabled(on(store, |s| fl_doc::layer_picks::several(s.doc(), s.ui()))));
         let (st, hub) = (store.clone(), hubp.clone());
         add("layers.ungroupFolder", Handler::new(move || {
             let Ok(mut s) = st.try_borrow_mut() else { return };

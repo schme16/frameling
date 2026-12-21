@@ -1259,6 +1259,60 @@ impl<'a> Ops<'a> {
         if moved > 0 { Outcome::ok(None) } else { Outcome::no(Reason::NoChange) }
     }
 
+    /// Sets where the drawings of several layers sit at `frame`, as one step.
+    pub fn set_layer_offsets(&mut self, to: &[(String, Option<Offset>)], frame: f64, label: &str, coalesce: Option<String>) -> usize {
+        self.plain(label, coalesce, |d, cx| to.iter().filter(|(id, o)| offset_core::set_offset(d, cx, id, frame, *o)).count())
+    }
+
+    /// `set_layer_offsets` for a move still under the pointer, which is thrown away when it ends: a held key is moved whole instead of being
+    /// cut at `frame`, so particles on it keep going. A key that glides to the next one is cut as usual, or it would lag behind.
+    pub fn lend_layer_offsets(&mut self, to: &[(String, Offset)], frame: f64, label: &str, coalesce: Option<String>) -> usize {
+        self.plain(label, coalesce, |d, cx| {
+            let mut n = 0;
+            for (id, o) in to {
+                let Some(li) = list(d.doc(), "layers").iter().position(|l| s(l, "id") == Some(id)) else { continue };
+                let l = &d.doc()["layers"][li];
+                let whole = cel_at(l, frame).filter(|&ci| l["cels"][ci].get("tween").is_none_or(Value::is_null));
+                match whole {
+                    Some(ci) => {
+                        d.put_key(&crate::path!["layers", li, "cels", ci], "offset", Some(serde_json::json!({"x": o.x, "y": o.y})));
+                        n += 1;
+                    }
+                    None => n += offset_core::set_offset(d, cx, id, frame, Some(*o)) as usize,
+                }
+            }
+            n
+        })
+    }
+
+    /// The picked layers whose drawing at `frame` can be moved without redrawing it.
+    fn movable_picks(&self, frame: f64) -> Vec<String> {
+        let doc = self.store.doc();
+        self.picked_layers().into_iter().filter(|id| find_layer(doc, Some(id)).is_some_and(|l| can_offset(l) && !has(l, "locked") && cel_at(l, frame).is_some())).collect()
+    }
+
+    /// `nudge_key` for every picked layer, as one step (just the layer you draw on when one is picked).
+    pub fn nudge_picked(&mut self, dx: f64, dy: f64) -> Outcome {
+        if self.picked_layers().len() < 2 {
+            return self.nudge_key(dx, dy, None, None);
+        }
+        let at = self.store.ui().frame;
+        let ids = self.movable_picks(at);
+        let key = format!("offset-picked:{}:{}", ids.join(","), fl_geom::js::num_to_string(at));
+        let n = self.plain("Move drawings", Some(key), |d, cx| ids.iter().filter(|id| offset_core::nudge(d, cx, id, at, dx, dy)).count());
+        if n > 0 { Outcome::ok(None) } else { Outcome::no(Reason::NothingHere) }
+    }
+
+    /// `reset_key_offset` for every picked layer, as one step.
+    pub fn reset_picked_offsets(&mut self) -> Outcome {
+        if self.picked_layers().len() < 2 {
+            return self.reset_key_offset(None, None);
+        }
+        let at = self.store.ui().frame;
+        let to: Vec<(String, Option<Offset>)> = self.movable_picks(at).into_iter().map(|id| (id, None)).collect();
+        if self.set_layer_offsets(&to, at, "Put drawings back", None) > 0 { Outcome::ok(None) } else { Outcome::no(Reason::NoChange) }
+    }
+
     // ------------------------------------------------------------ copy and paste
 
     /// `pasteKeys`'s edit: pastes the clip with its first key at `at`, on `layers` (ids, one per clip layer), as one undo step.

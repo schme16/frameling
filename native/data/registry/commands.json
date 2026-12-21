@@ -8684,6 +8684,23 @@
   "hasChecked": false
  },
  {
+  "id": "layers.moveTogether",
+  "label": "Move picked layers on the canvas",
+  "category": "Layers",
+  "description": "Puts one box round everything on the layers you've picked. Drag in it, or use the arrow keys, to move them all together.",
+  "help": "layers-pick-several",
+  "keywords": [
+   "move layers",
+   "move several layers",
+   "multiple layers",
+   "move together",
+   "transform layers"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
   "id": "layers.duplicate",
   "label": "Duplicate layer",
   "category": "Layers",

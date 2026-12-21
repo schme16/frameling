@@ -70,6 +70,9 @@ fn enabled(cmd: &ToolCmd, store: &Store, flags: u8) -> bool {
         };
     }
     // On a pixel layer the selection is of pixels, which the pixel tools look after.
+    if matches!(cmd, ToolCmd::Nudge { .. }) && super::many::takes_arrows(store) {
+        return true;
+    }
     if super::on_pixel_layer(store) {
         return match cmd {
             ToolCmd::Copy | ToolCmd::Cut | ToolCmd::Duplicate => flags & HAS_PIXEL_SELECTION != 0,

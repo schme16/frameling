@@ -215,7 +215,8 @@ impl<'a> Draft<'a> {
                 o.shift_remove(key);
             }
         }
-        if !inside_saved && !self.keyed.iter().any(|(p, _)| *p == path) {
+        // Inside a key put in earlier (a field of a drawing added in this same step): that key's own patches already say it.
+        if !inside_saved && !self.keyed.iter().any(|(p, _)| starts_with(&path, p)) {
             self.keyed.push((path, old));
         }
         true
@@ -540,6 +541,23 @@ mod tests {
             d.at(&path!["t"]).unwrap()["a"] = json!(5);
         });
         assert_eq!(doc, json!({"t": {"a": 5, "b": 2}}));
+        let mut fwd = start.clone();
+        apply_patches(&mut fwd, &p).unwrap();
+        assert_eq!(fwd, doc);
+        let mut back = doc.clone();
+        apply_patches(&mut back, &inv).unwrap();
+        assert_eq!(back, start);
+    }
+
+    #[test]
+    fn a_key_set_inside_a_key_just_put_in_undoes_whole() {
+        let start = json!({"t": {}, "n": 1});
+        let mut doc = start.clone();
+        let (p, inv) = produce(&mut doc, |d| {
+            d.put_key(&path!["t"], "new", Some(json!({"shapes": [1]})));
+            d.put_key(&path!["t", "new"], "shapes", Some(json!([2])));
+            *d.at(&path!["n"]).unwrap() = json!(2);
+        });
         let mut fwd = start.clone();
         apply_patches(&mut fwd, &p).unwrap();
         assert_eq!(fwd, doc);

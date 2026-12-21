@@ -99,6 +99,7 @@ const CONSTANT: &[(&str, &str)] = &[
     ("layers.intoFolder", "Pick a layer first."),
     ("layers.maskOnOff", "Pick a layer that is a mask first."),
     ("layers.maskSwitch", "Pick a layer that has a mask first."),
+    ("layers.moveTogether", "Pick two or more layers first: hold Ctrl and click them in the layer list."),
     ("layers.newFolder", "Pick a layer first."),
     ("layers.outOfFolder", "Pick a layer inside a folder first."),
     ("layers.removeMask", "Pick a layer that is a mask first."),
@@ -415,7 +416,7 @@ mod tests {
         let g = golden();
         let want: Vec<String> = g["table"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
         // New since the app these answers came from.
-        let new = ["artboards.intoFolder", "artboards.newFolder", "artboards.outOfFolder", "artboards.ungroupFolder", "artboards.wrapFolder", "layers.exportPicked", "layers.wrapFolder"];
+        let new = ["artboards.intoFolder", "artboards.newFolder", "artboards.outOfFolder", "artboards.ungroupFolder", "artboards.wrapFolder", "layers.exportPicked", "layers.moveTogether", "layers.wrapFolder"];
         let (added, kept): (Vec<String>, Vec<String>) = table_ids().into_iter().partition(|id| new.contains(&id.as_str()));
         assert_eq!(kept, want);
         assert_eq!(added, new);
