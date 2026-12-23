@@ -1501,6 +1501,8 @@ impl eframe::App for App {
         }
         // A question or sheet from the file side takes the keys, so Escape closes it and nothing else.
         self.shell.env.modal_up = self.files.dialog_up() || self.pass6.pen_check.is_open();
+        // The canvas reads the keys the shell left, and it is drawn before any sheet: while one is up they are the sheet's.
+        self.canvas.overlay_up = self.shell.overlay_up();
         let loose = self.draw.is_loose();
         self.shell.loose = loose;
         // A press in the layers, the timeline or the artboards is about to change what the moved pixels are on.
@@ -1844,7 +1846,8 @@ impl App {
         self.pen.begin_frame(ctx, frame);
         crate::app::files::picker::note_window(frame);
         self.sync_tool_options();
-        self.draw.enter = ctx.input(|i| i.key_pressed(egui::Key::Enter));
+        // Enter on a question, a dialog or the palette is theirs: it doesn't also finish the lasso or the pen line under them.
+        self.draw.enter = !self.shell.overlay_up() && ctx.input(|i| i.key_pressed(egui::Key::Enter));
         self.draw.enter_down = ctx.input(|i| i.key_down(egui::Key::Enter));
         // Read before the tool finishes its lasso: that same Enter must not also play the animation.
         self.canvas.enter_held = self.draw.holds_enter();

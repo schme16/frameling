@@ -123,12 +123,19 @@ mod typing_tests {
     use fl_doc::store::Store;
 
     fn enter_reaches_the_canvas(typing_at_start: bool) -> bool {
+        key_plays(egui::Key::Enter, typing_at_start, false)
+    }
+
+    /// Whether a press (and, for Space, the letting go) of this key asks the canvas to play.
+    fn key_plays(key: egui::Key, typing_at_start: bool, overlay_up: bool) -> bool {
         let ctx = egui::Context::default();
         let mut canvas = CanvasView::new();
         canvas.typing_at_start = typing_at_start;
+        canvas.overlay_up = overlay_up;
+        canvas.space_tap_plays = true;
         let mut store = Store::new(new_doc(&NewDoc::default()));
-        let key = egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
-        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0))), events: vec![key], ..Default::default() };
+        let ev = |pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Default::default() };
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0))), events: vec![ev(true), ev(false)], ..Default::default() };
         let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
         let mut out = ctx.run_ui(input, |ui| canvas.input(ui, &mut store, rect, true));
         out.textures_delta.clear();
@@ -140,5 +147,15 @@ mod typing_tests {
         // The brush picker's search box lets go of the keyboard on Enter before the canvas looks: the canvas must still leave the key alone.
         assert!(enter_reaches_the_canvas(false), "with no text box, Enter plays");
         assert!(!enter_reaches_the_canvas(true), "with a text box having just had the keyboard, it does not");
+    }
+
+    /// The report: Enter on a question pressed OK and also started the animation. The canvas is drawn before the sheet, so the sheet
+    /// taking the key came too late.
+    #[test]
+    fn a_key_that_answers_a_question_does_not_also_play_the_animation() {
+        assert!(key_plays(egui::Key::Enter, false, false), "with nothing over the page, Enter plays");
+        assert!(!key_plays(egui::Key::Enter, false, true), "with a question up, Enter is the question's");
+        assert!(key_plays(egui::Key::Space, false, false), "a tap of Space plays");
+        assert!(!key_plays(egui::Key::Space, false, true), "and not with a question up");
     }
 }
