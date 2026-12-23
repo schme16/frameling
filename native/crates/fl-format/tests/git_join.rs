@@ -27,6 +27,10 @@ fn joined(base: &[u8], ours: &[u8], theirs: &[u8]) -> (Loaded, Vec<String>) {
     assert!(j.warnings.is_empty(), "the join needed mending: {:?}", j.warnings);
     let l = load_file(&j.file).unwrap();
     assert!(l.warnings.is_empty(), "the joined file needed mending: {:?}", l.warnings);
+    // A save straight after opening it would leave it as it is.
+    let preview = fl_format::git::text::entry(&j.file, "preview.png");
+    let again = save_file(&l.doc, &l.blobs, "test", l.manifest["created"].as_str().unwrap(), &SaveOptions { preview: preview.as_deref(), ..SaveOptions::default() }).unwrap();
+    assert!(again == j.file, "the joined file would change on its first save");
     (l, j.clashes)
 }
 

@@ -1,5 +1,7 @@
 //! Real git, with the real program: `git diff` shows a drawing's changes as text, and `git merge` joins two people's edits to
-//! the same drawing (`frameling --git-text`, `frameling --git-merge`). Skipped, with a line saying so, where there is no git.
+//! the same drawing (`frameling --git-text`, `frameling --git-merge`), and with the filter on (`--git-clean`, `--git-smudge`)
+//! git keeps a small edit small while the file on disk stays the file that was saved. Skipped, with a line saying so, where
+//! there is no git.
 
 use fl_format::load::{load_file, Blobs};
 use fl_format::save::{save_file, SaveOptions};
@@ -82,6 +84,33 @@ impl Repo {
     fn read(&self, file: &str) -> Vec<u8> {
         std::fs::read(self.dir.join(file)).unwrap()
     }
+
+    /// The filter too: git keeps drawings unsqueezed.
+    fn with_filter(self) -> Repo {
+        let exe = env!("CARGO_BIN_EXE_frameling").replace('\\', "/");
+        self.ok(&["config", "filter.frameling.clean", &format!("\"{exe}\" --git-clean")]);
+        self.ok(&["config", "filter.frameling.smudge", &format!("\"{exe}\" --git-smudge")]);
+        std::fs::write(self.dir.join(".gitattributes"), "*.frameling diff=frameling merge=frameling filter=frameling\n").unwrap();
+        self.ok(&["add", ".gitattributes"]);
+        self
+    }
+
+    /// What git has kept of a file at a commit.
+    fn kept(&self, at: &str, file: &str) -> Vec<u8> {
+        let out = self.git(&["cat-file", "blob", &format!("{at}:{file}")]);
+        assert!(out.status.success());
+        out.stdout
+    }
+
+    /// The size of everything git keeps, packed as tightly as git packs.
+    fn packed_bytes(&self) -> u64 {
+        self.ok(&["repack", "-adfq", "--depth=50", "--window=50"]);
+        let said = self.ok(&["count-objects", "-v"]);
+        let kib: u64 = said.lines().find_map(|l| l.strip_prefix("size-pack: ")).unwrap().trim().parse().unwrap();
+        let pack = std::fs::read_dir(self.dir.join(".git/objects/pack")).unwrap().filter_map(|e| e.ok()).find(|e| e.path().extension().is_some_and(|x| x == "pack")).unwrap();
+        assert!(pack.metadata().unwrap().len() / 1024 <= kib + 1);
+        pack.metadata().unwrap().len()
+    }
 }
 
 impl Drop for Repo {
@@ -157,4 +186,55 @@ fn a_true_clash_leaves_a_file_that_opens_with_both_and_git_waiting() {
     repo.ok(&["add", "walk.frameling"]);
     repo.ok(&["commit", "-q", "--no-edit"]);
     assert!(repo.ok(&["status", "--porcelain"]).trim().is_empty());
+}
+
+#[test]
+fn with_the_filter_git_keeps_a_small_edit_small_and_the_file_on_disk_is_the_saved_one() {
+    let base = edited(&golden("template-walk-cycle"), |_, _| {});
+    let doc = load_file(&base).unwrap().doc;
+    let one = walker(&doc)["cels"][0]["drawingId"].as_str().unwrap().to_string();
+    let stroke = edited(&base, |d, _| add_shape(d, &one, "mine"));
+    // What one more stroke costs, with the filter and without.
+    let cost = |filter: bool| -> Option<u64> {
+        let repo = Repo::new(if filter { "small" } else { "plain" })?;
+        let repo = if filter { repo.with_filter() } else { repo };
+        repo.commit("walk.frameling", &base, "the drawing");
+        let before = repo.packed_bytes();
+        repo.commit("walk.frameling", &stroke, "a stroke");
+        let grew = repo.packed_bytes() - before;
+        if filter {
+            // Git keeps it unsqueezed, and it is still a drawing.
+            let kept = repo.kept("HEAD", "walk.frameling");
+            assert!(fl_format::git::store::is_unsqueezed(&kept) && load_file(&kept).unwrap().warnings.is_empty());
+            // Checked out afresh, the file on disk is the file that was saved, and git sees nothing to commit.
+            repo.ok(&["checkout", "-q", "HEAD~1"]);
+            assert!(repo.read("walk.frameling") == base, "the older file came out changed");
+            repo.ok(&["checkout", "-q", "main"]);
+            assert!(repo.read("walk.frameling") == stroke, "the file came out changed");
+            assert!(repo.ok(&["status", "--porcelain"]).trim().is_empty());
+        }
+        Some(grew)
+    };
+    let (Some(small), Some(plain)) = (cost(true), cost(false)) else { return };
+    eprintln!("one more stroke: {small} bytes kept with the filter, {plain} without");
+    assert!(small * 4 < plain, "the filter should keep a stroke at least four times smaller ({small} against {plain})");
+}
+
+#[test]
+fn with_the_filter_a_merge_is_kept_in_gits_form_and_lands_on_disk_as_saved() {
+    let Some(repo) = Repo::new("filtered-join") else { return };
+    let repo = repo.with_filter();
+    let base = edited(&golden("template-walk-cycle"), |_, _| {});
+    let doc = load_file(&base).unwrap().doc;
+    let one = walker(&doc)["cels"][0]["drawingId"].as_str().unwrap().to_string();
+    let ours = edited(&base, |d, _| add_shape(d, &one, "mine"));
+    let theirs = edited(&base, |d, _| add_shape(d, &one, "theirs"));
+    let merged = repo.merge("walk.frameling", &base, &ours, &theirs);
+    assert!(merged.status.success(), "{}{}", String::from_utf8_lossy(&merged.stdout), String::from_utf8_lossy(&merged.stderr));
+    assert!(repo.ok(&["status", "--porcelain"]).trim().is_empty());
+    assert!(fl_format::git::store::is_unsqueezed(&repo.kept("HEAD", "walk.frameling")));
+    let on_disk = repo.read("walk.frameling");
+    assert!(!fl_format::git::store::is_unsqueezed(&on_disk));
+    let l = load_file(&on_disk).unwrap();
+    assert!(l.warnings.is_empty() && has_shape(&l.doc, &one, "mine") && has_shape(&l.doc, &one, "theirs"));
 }

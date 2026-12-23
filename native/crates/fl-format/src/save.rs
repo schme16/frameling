@@ -1060,6 +1060,12 @@ fn variation_diffs(doc: &Obj, blobs: &Blobs, files: &mut Vec<SavedEntry>) -> Res
 
 // ---------------------------------------------------------------- the zip
 
+/// Whether an entry goes into the zip as it is. Pictures and sounds are squeezed already; the words (the manifest, the document,
+/// the undo steps) are squeezed by the zip. `git/store.rs` goes by this to put a file back the way it was saved.
+pub fn stored_by_name(name: &str) -> bool {
+    !(name == "manifest.json" || name == "doc.json" || name.starts_with("history/"))
+}
+
 /// The DOS time for an ISO time like `2026-11-29T00:00:00.000Z` (1980 if it can't be read).
 fn zip_time(iso: &str) -> zip::DateTime {
     let part = |a: usize, b: usize| iso.get(a..b).and_then(|s| s.parse::<u16>().ok());

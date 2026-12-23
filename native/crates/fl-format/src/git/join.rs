@@ -34,7 +34,9 @@ pub fn join_files(base: Option<&[u8]>, ours: &[u8], theirs: &[u8], app: &str) ->
     let o = base.filter(|x| !x.is_empty()).and_then(|x| load_file(x).ok());
     let (doc, blobs, clashes) = join(o.as_ref(), &a, &b);
     let created = [&a, &b].iter().find_map(|l| l.manifest.get("created").and_then(Value::as_str)).unwrap_or("1980-01-01T00:00:00.000Z").to_string();
-    // Written, read back (the reader mends whatever a join left untidy), and written again with ours' little picture.
+    // Written, read back, and written again with ours' little picture. The reader mends whatever a join left untidy and
+    // fills in what a layer made here leaves out, and it knows which pictures are redrawn from which (a variation's), which
+    // the writer stores by. So the second writing is the file a save in the app would leave unchanged.
     let first = save_file(&doc, &blobs, app, &created, &SaveOptions::default())?;
     let back = load_file(&first)?;
     let preview = super::text::entry(ours, "preview.png");
