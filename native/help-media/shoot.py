@@ -48,7 +48,7 @@ def themed_config(work, theme, e):
     prefs = {"theme": theme, "look": "cosy", "showWelcome": False, "firstDrawn": True, "showExplanations": True}
     prefs.update(e.get("prefs", {}))
     json.dump(prefs, open(os.path.join(cfg, "shell.json"), "w"))
-    choices = {"workspace.follow": "never"}
+    choices = {"workspace.follow": "never", "git.setUp": "no"}
     choices.update(e.get("choices", {}))
     json.dump(choices, open(os.path.join(cfg, "choices.json"), "w"))
     # Files the entry wants in the settings folder (a name and its words): a last-crash note, say.

@@ -21,6 +21,7 @@ ENTRIES = [
     P("recent-drawings", args=["--show", "recent"]),
     P("restart", args=["--show", "unsaved", "--dirty"]),
     P("version-history", run=["file.versions"]),
+    P("frameling-and-git", args=["--ask", "git.setUp"]),
     P("aseprite-import", run=["file.importAseprite"]),
     P("stream-safe", run=["view.streamSafe"]),
     P("obs-golive", run=["stream.obsSettings"]),

@@ -11889,6 +11889,30 @@
   "hasChecked": false
  },
  {
+  "id": "file.gitSetUp",
+  "label": "Set this folder up for git",
+  "category": "File",
+  "description": "Tell git to use Frameling for the drawings in this folder: git diff shows what changed in a drawing, a merge joins two people's edits, and a small edit is kept small.",
+  "help": "frameling-and-git",
+  "keywords": [
+   "git",
+   "github",
+   "version control",
+   "source control",
+   "repository",
+   "repo",
+   "diff",
+   "merge conflict",
+   "conflict",
+   "gitattributes",
+   "commit",
+   "team"
+  ],
+  "hasEnabled": true,
+  "hasReason": true,
+  "hasChecked": false
+ },
+ {
   "id": "file.openAseprite",
   "label": "Open Aseprite file...",
   "category": "File",

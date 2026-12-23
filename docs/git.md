@@ -13,7 +13,35 @@ in the repository. Four things put that right. They are measured in the board do
 
 None of them opens a window (`fl-app/src/app/files/git_cli.rs`, called first thing in `main.rs`).
 
-## Setting a folder up by hand
+## Setting a folder up
+
+**File > Set this folder up for git** (`file.gitSetUp`, `fl-app/src/app/files/git_setup.rs`) does it for the git folder
+the open drawing is saved in: it writes the lines below into the folder's own git settings, pointing at the Frameling
+that is running (the AppImage itself when it is one), and puts the `.gitattributes` line in. The help topic is
+`frameling-and-git`.
+
+- **It is offered once.** The first time a drawing is opened or saved in a git folder that isn't set up, the `git.setUp`
+  question asks. A remembered yes sets up every such folder from then on and says so; a remembered no never asks again.
+  Nothing is offered while a script drives the app (`--shot`, `--cmd-file`, a pen script), and `help-media/shoot.py`
+  answers it up front.
+- **A set-up that points at a Frameling that has gone is pointed at this one**, with a message. One that points at
+  another Frameling that is still there is left alone.
+- **`.gitattributes` is only added to.** A plain `*.frameling binary` line is replaced where it stood; a line that
+  already names `diff=frameling` or `merge=frameling` is kept as the folder wrote it (so a folder can leave the filter
+  out); a line that sends drawings through another filter (Git LFS) is left alone and the command says why it can't run.
+- **Looking at a folder runs `git`**, so it happens on a thread of its own, when the drawing in front changes and after
+  a save.
+- **Undo steps kept in the file go into git with it.** The first save that keeps them in a git folder says so once, with
+  **Change**; the folder remembers it was told (`frameling.saidundosteps` in its own git settings).
+
+Straight after a set-up with the filter, git lists drawings that were committed before as changed: their contents are
+the same, git is about to keep them unsqueezed. One commit settles it.
+
+This repository's own line is `*.frameling diff=frameling -merge -text`: the diff view only. Its drawings are frozen
+test answers, so a merge must never write one again, and the filter would have every checkout without the settings
+(the build machines) reading them in git's form.
+
+### By hand
 
 ```bash
 git config diff.frameling.textconv '"/path/to/frameling" --git-text'
@@ -22,7 +50,7 @@ git config merge.frameling.name 'Frameling drawings'
 git config merge.frameling.driver '"/path/to/frameling" --git-merge %O %A %B %P'
 git config filter.frameling.clean '"/path/to/frameling" --git-clean'
 git config filter.frameling.smudge '"/path/to/frameling" --git-smudge'
-echo '*.frameling diff=frameling merge=frameling filter=frameling' >> .gitattributes
+echo '*.frameling diff=frameling merge=frameling filter=frameling -text' >> .gitattributes
 ```
 
 The `.gitattributes` line is shared with everyone who clones; the `git config` lines are each person's own, because git

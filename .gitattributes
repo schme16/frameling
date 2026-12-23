@@ -8,7 +8,8 @@
 *.ico binary
 *.icns binary
 *.zip binary
-*.frameling binary
+# Drawings: git diff can show what changed in one (docs/git.md). They are frozen test answers here, so no merge and no filter.
+*.frameling diff=frameling -merge -text
 *.flplay binary
 *.gif binary
 *.cmd text eol=crlf
