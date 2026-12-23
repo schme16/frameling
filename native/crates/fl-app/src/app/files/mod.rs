@@ -11,6 +11,7 @@ pub mod dialogs;
 pub mod disk;
 pub mod favourites;
 pub mod font_chooser;
+pub mod git_cli;
 pub mod new_doc;
 pub mod names;
 pub mod pictures;

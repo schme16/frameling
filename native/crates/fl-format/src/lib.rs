@@ -14,3 +14,4 @@ pub mod patch;
 pub mod packed;
 pub mod history;
 pub mod variations;
+pub mod git;

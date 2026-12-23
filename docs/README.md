@@ -7,6 +7,7 @@ Start with `../native/README.md` (which crate holds what) and `architecture.md`.
 | [agent-brief.md](agent-brief.md) | The shared brief given to every build agent. |
 | [architecture.md](architecture.md) | How the native app is put together: the data it is built from, the crates, the frame loop, and where to add a command or a help topic. |
 | [format.md](format.md) | The `.frameling` document format, every type and field, how files are checked and repaired, compatibility rules, the `.flplay` package and the plugin manifest. |
+| [git.md](git.md) | Frameling files in git: the steady save, the text view for `git diff`, how `git merge` joins two versions of a drawing and what happens when both changed the same thing. |
 | [testing.md](testing.md) | The tests, the help audit and shortcut-clash check, the goldens, the capture and measuring scripts, and CI. |
 | [pixel-brush.md](pixel-brush.md) | The pixel brush engine: what a brush is made of (tip, spacing, scatter, grain, dual tip, dynamics routes, colour, wet), the maths, the file shape, and where a brush file from Photoshop, Krita, GIMP or Procreate lands. Read before writing an importer. |
 | [brush-import.md](brush-import.md) | Brush files from GIMP and Photoshop: which formats are read and from what, the rules every reader follows (untrusted input, `cleanDab`, say what was lost), the mapping, and what is doubtful. |
