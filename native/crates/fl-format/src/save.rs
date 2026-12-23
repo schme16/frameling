@@ -4,8 +4,8 @@
 //!
 //! It takes the document the way [`crate::load::load_file`] gives it out: a `serde_json::Value` whose byte arrays are
 //! `{"$blob": key}` placeholders, with the bytes in a [`Blobs`] map. Pixel drawings are RGBA under `drawing:<id>`, sounds
-//! and pictures are their file bytes. Every step keeps the TypeScript's key order, so `doc.json` comes out as the same
-//! text today's Frameling would write for the same document.
+//! and pictures are their file bytes. Every step keeps the document's own key order, and the loader keeps the file's
+//! (`load/order.rs`), so a document that was opened and not changed is written back as the same text.
 //!
 //! Two things are kept from one save to the next (`reuse.rs`): a pixel drawing's PNG, by the block it was made from, and the
 //! squeezed pieces of long entries like `doc.json`, by their bytes. Neither can give a different answer from a fresh save.
@@ -50,8 +50,8 @@ pub struct SavedEntry {
     pub stored: bool,
 }
 
-/// The `.frameling` bytes for `doc`. `created` is the ISO time for the manifest (`now.toISOString()`), also used as
-/// every entry's modified time.
+/// The `.frameling` bytes for `doc`. `created` is the ISO time for the manifest, also used as every entry's modified time:
+/// the time the file was first saved, which a save over the same file passes in again so the bytes do not change.
 pub fn save_file(doc: &Value, blobs: &Blobs, app: &str, created: &str, opts: &SaveOptions) -> Result<Vec<u8>, FileProblem> {
     save_file_report(doc, blobs, app, created, opts).map(|(bytes, _)| bytes)
 }

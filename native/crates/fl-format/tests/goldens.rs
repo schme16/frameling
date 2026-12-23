@@ -103,8 +103,18 @@ fn saved_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/saved-by-rust")
 }
 
-/// Saving a loaded document writes what today's Frameling writes for it (doc.json, the manifest, the same entries),
-/// and opening the result gives back the document that was saved.
+/// The text of `doc.json` inside a `.frameling`.
+fn doc_json_of(file: &[u8]) -> Vec<u8> {
+    use std::io::Read;
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(file)).unwrap();
+    let mut out = Vec::new();
+    z.by_name("doc.json").unwrap().read_to_end(&mut out).unwrap();
+    out
+}
+
+/// Saving a loaded document writes what the reference writer wrote for it (the same values in doc.json, the manifest, the same
+/// entries), and opening the result gives back the document that was saved. The fields of doc.json are in the file's own order
+/// (`load/order.rs`), so saving what was just opened changes nothing: the second save of every case is the first, byte for byte.
 #[test]
 fn every_golden_saves_the_same() {
     use fl_format::save::{files_to_save, zip_entries, SaveOptions};
@@ -112,12 +122,13 @@ fn every_golden_saves_the_same() {
     let out = saved_dir();
     std::fs::create_dir_all(&out).unwrap();
     let index: Vec<String> = serde_json::from_slice(&std::fs::read(d.join("index.json")).unwrap()).unwrap();
-    let (mut failures, mut cases, mut exact) = (Vec::new(), 0, 0);
+    let (mut failures, mut cases, mut as_filed) = (Vec::new(), 0, 0);
     for name in &index {
         let Ok(saved) = std::fs::read(d.join(format!("{name}.saved.json"))) else { continue };
         cases += 1;
         let golden: Value = serde_json::from_slice(&saved).unwrap();
-        let loaded = load_file(&std::fs::read(d.join(format!("{name}.frameling"))).unwrap()).unwrap();
+        let file = std::fs::read(d.join(format!("{name}.frameling"))).unwrap();
+        let loaded = load_file(&file).unwrap();
         // Steps go back in the way the store holds them.
         let stacks = loaded.history.as_ref().map(|h| h.as_stacks(fl_format::history::DEFAULT_HISTORY_STEPS));
         let source = stacks.as_ref().map(|(undo, redo)| fl_format::history::HistorySource { doc: &loaded.doc, undo, redo });
@@ -132,8 +143,9 @@ fn every_golden_saves_the_same() {
         let get = |n: &str| files.iter().find(|e| e.name == n).map(|e| e.bytes.clone()).unwrap_or_default();
         let doc_json = get("doc.json");
         let want = golden["docJson"].as_str().unwrap();
-        if doc_json == want.as_bytes() {
-            exact += 1;
+        // A file that needed no mending is written back as it was.
+        if doc_json == doc_json_of(&file) {
+            as_filed += 1;
         }
         let ours: Value = serde_json::from_slice(&doc_json).unwrap();
         let theirs: Value = serde_json::from_str(want).unwrap();
@@ -169,15 +181,36 @@ fn every_golden_saves_the_same() {
         // Open what we wrote: the same document comes back.
         let bytes = zip_entries(&files, WHEN).unwrap();
         std::fs::write(out.join(format!("{name}.frameling")), &bytes).unwrap();
+        // Saved again straight after opening: the same file.
+        match load_file(&bytes) {
+            Ok(l) => {
+                let stacks = l.history.as_ref().map(|h| h.as_stacks(fl_format::history::DEFAULT_HISTORY_STEPS));
+                let source = stacks.as_ref().map(|(undo, redo)| fl_format::history::HistorySource { doc: &l.doc, undo, redo });
+                let opts = SaveOptions { history: source.as_ref(), ..SaveOptions::default() };
+                match files_to_save(&l.doc, &l.blobs, "goldens", WHEN, &opts) {
+                    Ok(second) => {
+                        if let Some(e) = files.iter().find(|e| second.iter().find(|s| s.name == e.name).map(|s| &s.bytes) != Some(&e.bytes)) {
+                            let theirs = second.iter().find(|s| s.name == e.name).map(|s| s.bytes.clone()).unwrap_or_default();
+                            let at = e.bytes.iter().zip(&theirs).position(|(x, y)| x != y).unwrap_or(e.bytes.len().min(theirs.len()));
+                            let show = |v: &[u8]| String::from_utf8_lossy(&v[at.saturating_sub(60)..(at + 80).min(v.len())]).into_owned();
+                            failures.push(format!("{name}: saved again, {} changed at byte {at}: first …{}… then …{}…", e.name, show(&e.bytes), show(&theirs)));
+                        } else if second.len() != files.len() {
+                            failures.push(format!("{name}: saved again, {} entries became {}", files.len(), second.len()));
+                        }
+                    }
+                    Err(e) => failures.push(format!("{name}: the second save was refused: {}", e.message)),
+                }
+            }
+            Err(e) => failures.push(format!("{name}: what was saved would not open: {}", e.message)),
+        }
         let again = load_file(&bytes).map(|l| l.to_plain()).unwrap_or_else(|e| serde_json::json!({ "error": e.message }));
         let first: Value = serde_json::from_slice(&std::fs::read(d.join(format!("{name}.loaded.json"))).unwrap()).unwrap();
         if let Some(diff) = first_diff(&again["doc"], &first["doc"], "/reloaded") {
             failures.push(format!("{name}: {diff}"));
         }
     }
-    eprintln!("{exact} of {cases} doc.json files are byte for byte the same as today's");
+    eprintln!("{as_filed} of {cases} doc.json files were written back exactly as the file had them");
     assert!(cases >= 30, "only {cases} save cases");
-    assert_eq!(exact, cases, "doc.json text differs from today's (key order?) in {} cases", cases - exact);
     assert!(failures.is_empty(), "{} of {cases} cases differ:\n{}", failures.len(), failures.join("\n"));
 }
 

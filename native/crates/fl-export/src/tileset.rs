@@ -732,9 +732,10 @@ pub fn tileset_json(atlas: &Atlas, image: &str, fps: f64, maps: &[LayerMap]) -> 
             if let (Some(own), Some(tl)) = (own, tile) {
                 let mut edges = Map::new();
                 if let Some(bits) = tl.get("terrain").and_then(|t| t.get("bits")).and_then(Value::as_object) {
-                    for (k, v) in bits {
-                        if let Some(nm) = v.as_f64().and_then(name_of).filter(|x| !x.is_empty()) {
-                            edges.insert(k.clone(), json!(nm));
+                    // In the export's own order (right, then round clockwise), whatever order the file holds them in.
+                    for (k, ..) in PEERING {
+                        if let Some(nm) = bits.get(k).and_then(Value::as_f64).and_then(name_of).filter(|x| !x.is_empty()) {
+                            edges.insert(k.into(), json!(nm));
                         }
                     }
                 }

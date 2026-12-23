@@ -170,14 +170,27 @@ pub fn preview_png(doc: &Value, blobs: &fl_format::load::Blobs, current: f64, si
 }
 
 fn pack(snap: &Snapshot, doc: &Value, app: &str, plain: bool, preview: Option<&[u8]>) -> Result<Vec<u8>, String> {
-    pack_report(snap, doc, app, plain, preview).map(|(b, _)| b)
+    pack_report(snap, doc, app, plain, preview, &iso_now()).map(|(b, _)| b)
+}
+
+/// When the drawing in `file` says it was first saved: its manifest's `created`. A save over a drawing's own file keeps it, so a
+/// save that changes nothing writes the same file, byte for byte (the time is in the manifest and on every entry of the zip).
+pub fn created_of(file: &std::path::Path) -> Option<String> {
+    use std::io::Read;
+    let mut z = zip::ZipArchive::new(std::fs::File::open(file).ok()?).ok()?;
+    let mut text = String::new();
+    z.by_name("manifest.json").ok()?.take(64 * 1024).read_to_string(&mut text).ok()?;
+    let manifest: Value = serde_json::from_str(&text).ok()?;
+    let created = manifest.get("created")?.as_str()?;
+    // Only a time written the way `iso_now` writes it: anything else is replaced with a real one.
+    (created.len() == 24 && created.ends_with('Z') && created.is_ascii()).then(|| created.to_string())
 }
 
 /// `pack`, and what it did with the steps.
-fn pack_report(snap: &Snapshot, doc: &Value, app: &str, plain: bool, preview: Option<&[u8]>) -> Result<(Vec<u8>, SaveReport), String> {
+fn pack_report(snap: &Snapshot, doc: &Value, app: &str, plain: bool, preview: Option<&[u8]>, created: &str) -> Result<(Vec<u8>, SaveReport), String> {
     let history = if plain { None } else { snap.steps.as_ref().filter(|_| fl_format::history::history_fits_file(doc)).map(|(undo, redo)| HistorySource { doc, undo, redo }) };
     let opts = SaveOptions { preview, history: history.as_ref() };
-    save_file_report(doc, &snap.blobs, app, &iso_now(), &opts).map_err(|e| e.message)
+    save_file_report(doc, &snap.blobs, app, created, &opts).map_err(|e| e.message)
 }
 
 fn pick_path(title: &str, start_dir: &PathBuf, suggested: &str) -> Option<PathBuf> {
@@ -216,7 +229,10 @@ fn run(job: Job) -> Outcome {
                 m.insert("id".into(), Value::String(id.clone()));
             }
             let preview = preview_png(&snap.doc, &snap.blobs, snap.frame, &PREVIEW_SIZES, PREVIEW_MAX_BYTES);
-            let (bytes, report) = match pack_report(&snap, &snap.doc, &app, plain, preview.as_deref()) {
+            // Over its own file, the drawing keeps the time it was first saved. A new file, or a copy over some other drawing, gets now.
+            let own = !asked || old_path.as_deref().is_some_and(|o| path_key(o) == path_key(&target.to_string_lossy()));
+            let created = own.then(|| created_of(&target)).flatten().unwrap_or_else(iso_now);
+            let (bytes, report) = match pack_report(&snap, &snap.doc, &app, plain, preview.as_deref(), &created) {
                 Ok(b) => b,
                 Err(_) => return Outcome::Failed("Something went wrong while packing up your drawing, so it wasn't saved. Please try again.".into()),
             };
@@ -371,6 +387,34 @@ mod tests {
         assert!(zip_has(&written, "preview.png"), "the file carries its little picture");
         // No temporary file left beside it.
         assert!(!super::super::disk::temp_name(&target).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_save_that_changes_nothing_leaves_the_file_as_it_was() {
+        let dir = tmp("steady");
+        let target = dir.join("hero.frameling");
+        let save = |store: &Store, to: &PathBuf| {
+            let job = Job { purpose: Purpose::Save { path: Some(to.clone()), suggested: "hero".into(), start_dir: dir.clone(), old_path: None }, snap: snap_of(store, false), plain: false, app: "test".into() };
+            assert!(matches!(wait(&Worker::start(job, || {})), Outcome::Saved { .. }));
+            std::fs::read(to).unwrap()
+        };
+        let store = drawing();
+        let first = save(&store, &target);
+        // Later, and nothing drawn: the same bytes, the time it was first saved included.
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        assert!(save(&store, &target) == first, "saved again in the same sitting, the file changed");
+        // Opened another day and saved: still the same bytes.
+        let opened = fl_format::load::load_file(&first).unwrap();
+        let mut again = Store::new(opened.doc.clone());
+        again.load(opened.doc, opened.blobs, None, None);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        assert!(save(&again, &target) == first, "opened and saved with nothing drawn, the file changed");
+        // A new file has its own time.
+        let other = dir.join("copy.frameling");
+        save(&again, &other);
+        assert_ne!(created_of(&other), created_of(&target));
+        assert!(created_of(&target).is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
