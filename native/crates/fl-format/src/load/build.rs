@@ -46,11 +46,13 @@ pub struct Ctx<'a> {
     picture_ids: HashSet<String>,
     /// Redrawn drawings' stored changes, read with the variations and used once the originals are known.
     diffs: Diffs,
+    /// The document's own fields in the order the file has them (set by whoever reads the text; `build_doc_with` fills it in otherwise).
+    pub top_keys: Vec<String>,
 }
 
 impl<'a> Ctx<'a> {
     pub fn new(entries: &'a Entries) -> Self {
-        Ctx { entries, warnings: Vec::new(), blobs: Blobs::new(), drawing_kinds: HashMap::new(), picture_ids: HashSet::new(), diffs: Diffs::new() }
+        Ctx { entries, warnings: Vec::new(), blobs: Blobs::new(), drawing_kinds: HashMap::new(), picture_ids: HashSet::new(), diffs: Diffs::new(), top_keys: Vec::new() }
     }
 
     fn warn(&mut self, s: &str) {
@@ -328,6 +330,15 @@ impl<'a> Ctx<'a> {
     /// One drawing repaired (`None` when it is left out). Nothing about it is kept but what the later readers look up: its
     /// kind, and the pictures a pixel drawing decodes to.
     pub fn read_drawing(&mut self, id: &str, d: &mut Value, width: f64, height: f64) -> R<Option<Value>> {
+        let mut out = self.read_drawing_as_built(id, d, width, height)?;
+        // Its fields go back in the file's order, so saving it again writes the same text (see `order`).
+        if let Some(o) = &mut out {
+            super::order::follow(o, d);
+        }
+        Ok(out)
+    }
+
+    fn read_drawing_as_built(&mut self, id: &str, d: &mut Value, width: f64, height: f64) -> R<Option<Value>> {
         let kind = match &*d {
             Value::Object(o) => string(o.get("kind")).map(|s| s.to_string()),
             _ => {
@@ -714,6 +725,9 @@ impl<'a> Ctx<'a> {
             return Err(damaged());
         }
         let length = 1.0f64.max(round(num(raw.get("length"), 1.0)));
+        if self.top_keys.is_empty() {
+            self.top_keys = raw.keys().cloned().collect();
+        }
 
         // Drawings first, so cels can be checked against them.
         let streamed = read.is_some();
@@ -727,6 +741,9 @@ impl<'a> Ctx<'a> {
                 self.read_drawings(&mut raw_drawings, width, height)?
             }
         };
+
+        // The rest of the file as it was, for the order of its fields (the drawings are out of it by now).
+        let as_filed = raw.clone();
 
         // Reference pictures first, so a layer's shots can be checked against them.
         let pictures = self.unpack_pictures(raw.get("pictures"));
@@ -866,6 +883,8 @@ impl<'a> Ctx<'a> {
         }
         doc.insert("layers".into(), Value::Array(layer_values));
         doc.insert("drawings".into(), Value::Object(drawings));
+        super::order::follow_top(&mut doc, &as_filed, &self.top_keys);
+        drop(as_filed);
         let mut diffs = std::mem::take(&mut self.diffs);
         if streamed && (raw.get("variationOpen").is_some() || doc.get("artboards").is_some_and(|b| arr(Some(b)).is_some_and(|l| l.iter().any(|a| string(a.get("variationOf")).is_some_and(|v| !v.is_empty()))))) {
             // Redrawn drawings are made from the originals: those must be open.

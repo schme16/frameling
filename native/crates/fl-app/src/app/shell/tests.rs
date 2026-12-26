@@ -570,8 +570,8 @@ fn prefs_round_trip_in_the_same_fields_as_the_electron_app() {
 #[test]
 fn the_registry_loads_what_the_electron_app_registers() {
     let reg = data::load_registry();
-    assert_eq!(reg.all_commands().len(), 1069);
-    assert_eq!(reg.all_help().len(), 342);
+    assert_eq!(reg.all_commands().len(), 1070);
+    assert_eq!(reg.all_help().len(), 343);
     assert_eq!(reg.all_panels().len(), 32);
     assert_eq!(reg.all_tools().len(), 60);
     let _ = Kind::Command;
@@ -586,6 +586,18 @@ fn the_font_maker_is_found_by_plain_words() {
     for (typed, id) in [("make a font", "font.new"), ("how do i make my own typeface", "font.new"), ("export font", "font.export"), ("ttf", "font.export"), ("bitmap font", "font.export"), ("kerning", "view.panel.font"), ("font panel", "view.panel.font")] {
         let top: Vec<String> = palette::rank_palette(typed, &items, &[], 3, &ctx).iter().map(|h| h.item.id.clone()).collect();
         assert!(top.iter().any(|t| t == id), "{typed}: {top:?}");
+    }
+}
+
+/// What people would type to get their drawings working with git, and what each must bring up in the first three.
+#[test]
+fn the_git_set_up_is_found_by_plain_words() {
+    let reg = data::load_registry();
+    let items = palette::palette_items(reg.all_commands(), &reg.all_help(), &[], &|_| true);
+    let ctx = RankCtx { animated: false, families: palette::quiet_families(false) };
+    for typed in ["git", "github", "set up git", "how do i use git with my drawings", "version control", "merge conflict", "gitattributes", "git diff"] {
+        let top: Vec<String> = palette::rank_palette(typed, &items, &[], 3, &ctx).iter().map(|h| h.item.id.clone()).collect();
+        assert!(top.iter().any(|t| t == "file.gitSetUp"), "{typed}: {top:?}");
     }
 }
 

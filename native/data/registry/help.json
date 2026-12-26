@@ -4797,6 +4797,29 @@
   "media": "version-history.png"
  },
  {
+  "id": "frameling-and-git",
+  "title": "Frameling and git",
+  "summary": "Keep drawings in git: see what changed in one, join two people's edits to the same drawing, and keep small edits small.",
+  "section": "Files",
+  "keywords": [
+   "git",
+   "github",
+   "version control",
+   "source control",
+   "repository",
+   "repo",
+   "diff",
+   "merge",
+   "conflict",
+   "gitattributes",
+   "commit",
+   "team",
+   "lfs",
+   "other version"
+  ],
+  "media": "frameling-and-git.png"
+ },
+ {
   "id": "aseprite-import",
   "title": "Bringing in Aseprite files",
   "summary": "Open a pixel animation made in Aseprite (.aseprite or .ase) with its layers, frames, timing, tags and colours.",

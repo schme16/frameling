@@ -1986,6 +1986,29 @@
   "help": "send-a-copy"
  },
  {
+  "id": "git.setUp",
+  "title": "Drawings in a git folder",
+  "question": "This drawing is in a folder kept in git. Set the folder up, so git can show what changed in a drawing and join two people's edits instead of making you pick one?",
+  "options": [
+   {
+    "value": "yes",
+    "label": "Set it up",
+    "detail": "Adds one line to the folder's .gitattributes and tells git, in this folder only, to use this Frameling for drawings. Your drawings aren't changed."
+   },
+   {
+    "value": "no",
+    "label": "Leave it as it is",
+    "detail": "Git keeps treating a drawing as a file it can't read. File > Set this folder up for git does it whenever you like."
+   }
+  ],
+  "default": "no",
+  "dismiss": "no",
+  "highlight": "yes",
+  "mustAsk": true,
+  "category": "Files",
+  "help": "frameling-and-git"
+ },
+ {
   "id": "send.names",
   "title": "Your name on a copy you send",
   "question": "A note you leave is stamped with your name and the time. Should a copy you send keep them?",

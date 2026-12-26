@@ -7,6 +7,7 @@
 //! The undo and redo steps a file carries come back in `Loaded::history` (`readHistory`, see [`crate::history`]).
 
 mod build;
+mod order;
 pub mod img;
 pub mod js;
 pub mod read;
@@ -251,7 +252,9 @@ impl<'de> serde::de::Visitor<'de> for Top<'_, '_> {
     }
     fn visit_map<A: serde::de::MapAccess<'de>>(self, mut m: A) -> Result<Obj, A::Error> {
         let mut raw = Obj::new();
+        let mut keys: Vec<String> = Vec::new();
         while let Some(key) = m.next_key::<String>()? {
+            keys.push(key.clone());
             if key == "drawings" {
                 if self.read.is_some() {
                     return Err(serde::de::Error::custom("drawings twice"));
@@ -267,6 +270,7 @@ impl<'de> serde::de::Visitor<'de> for Top<'_, '_> {
             normalise_numbers(&mut v);
             raw.insert(key, v);
         }
+        self.ctx.top_keys = keys;
         Ok(raw)
     }
 }

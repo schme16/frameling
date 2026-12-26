@@ -515,6 +515,8 @@ impl App {
         let draw_cmds_for_dialogs = draw.cmds.clone();
         // A picture, measuring or perf run leaves no crash marker and has no cards over what it shoots.
         let quiet = args.shot.is_some() || args.scrub_dir.is_some() || args.perf || args.save_test.is_some() || args.show.is_some() || args.help.is_some() || args.prefs.is_some() || args.ask.is_some() || args.pen_debug || std::env::var_os("FRAMELING_DAB_DEMO").is_some();
+        // Nor is a folder offered a git set-up while a script is driving the app.
+        files.git.quiet.set(quiet || args.cmd_file.is_some() || std::env::var_os("FRAMELING_PEN_SCRIPT").is_some());
         let graphics = cc.wgpu_render_state.as_ref().map(|s| {
             let i = s.adapter.get_info();
             format!("{} ({:?})", i.name, i.backend)
@@ -1499,6 +1501,8 @@ impl eframe::App for App {
         }
         // A question or sheet from the file side takes the keys, so Escape closes it and nothing else.
         self.shell.env.modal_up = self.files.dialog_up() || self.pass6.pen_check.is_open();
+        // The canvas reads the keys the shell left, and it is drawn before any sheet: while one is up they are the sheet's.
+        self.canvas.overlay_up = self.shell.overlay_up();
         let loose = self.draw.is_loose();
         self.shell.loose = loose;
         // A press in the layers, the timeline or the artboards is about to change what the moved pixels are on.
@@ -1842,7 +1846,8 @@ impl App {
         self.pen.begin_frame(ctx, frame);
         crate::app::files::picker::note_window(frame);
         self.sync_tool_options();
-        self.draw.enter = ctx.input(|i| i.key_pressed(egui::Key::Enter));
+        // Enter on a question, a dialog or the palette is theirs: it doesn't also finish the lasso or the pen line under them.
+        self.draw.enter = !self.shell.overlay_up() && ctx.input(|i| i.key_pressed(egui::Key::Enter));
         self.draw.enter_down = ctx.input(|i| i.key_down(egui::Key::Enter));
         // Read before the tool finishes its lasso: that same Enter must not also play the animation.
         self.canvas.enter_held = self.draw.holds_enter();

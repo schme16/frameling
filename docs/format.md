@@ -15,7 +15,7 @@ A `.frameling` file is a zip (fflate) with:
 
 | Entry | What it is |
 |---|---|
-| `manifest.json` | `{format: 'frameling', version, app, created, name}`. `app` is the app version that saved it, `created` an ISO date. |
+| `manifest.json` | `{format: 'frameling', version, app, created, name}`. `app` is the app version that saved it, `created` the ISO time the file was first saved: a save over a drawing's own file keeps it (`created_of` in `fl-app/src/app/files/saver.rs`), and the same time goes on every entry of the zip. |
 | `doc.json` | The `Doc`, with binary parts swapped for entry names (below). |
 | `pixels/<id>.png` | One PNG per pixel drawing. `doc.json` holds the entry name in `pixels` instead of the bytes. |
 | `audio/<id>.<ext>` | One entry per sound clip (stored, not compressed). `doc.json` holds the entry name in `data`. |
@@ -28,6 +28,24 @@ the same way (`pack_artboards` in `fl-format/src/save.rs`). `save_file` always s
 
 PNGs are kept per pixel block, by a weak link to it (`fl-format/src/reuse.rs`). Edits replace pixel blocks rather than
 changing them, so an unchanged drawing is never encoded twice, which matters for autosave.
+
+### A save that changes nothing leaves the file the same
+
+Open a drawing, save it, and the file is the one that was there, byte for byte, so git (or a sync folder, or a backup)
+sees no change where there is none. Three things hold it:
+
+- **The time.** The manifest's `created` and the time on each zip entry are the time the file was first saved, not the
+  time of this save.
+- **The order of the fields.** The readers build every object afresh, in an order of their own. Once built, its fields are
+  put back in the order the file had them (`fl-format/src/load/order.rs`: things in a list are matched by `id`, a field
+  the file did not have goes last). So `doc.json` is written back in the order it was read in, whichever Frameling or
+  tool wrote it. Only the order moves, never a value.
+- **The writer.** The same document gives the same PNGs and the same squeezed bytes on every run.
+
+A value the reader mends (a missing default filled in, a damaged field dropped) does change the text, once. Held by
+`every_golden_saves_the_same` (`fl-format/tests/goldens.rs`: the second save of every case is the first, byte for byte),
+`saving_again_changes_nothing` (`fl-app/src/app/files/steady_tests.rs`: every example, saved as the app makes it, opened
+and saved again) and `a_save_that_changes_nothing_leaves_the_file_as_it_was` (`saver.rs`, through the real Save).
 
 ## Version and compatibility rules
 

@@ -237,6 +237,8 @@ pub struct Files {
     pub quill: super::quill::Quill,
     /// A save has just worked, and Quill hasn't been told yet. The window takes it each frame.
     pub saved_now: Option<SavedNow>,
+    /// Set this folder up for git, and its once-asked offer (`git_setup.rs`).
+    pub git: super::git_setup::GitSetup,
 }
 
 /// What a save that worked tells Quill: the little picture for his room, when the drawing isn't empty.
@@ -332,6 +334,7 @@ impl Files {
             app_version: env!("CARGO_PKG_VERSION").to_string(),
             quill: super::quill::Quill::new(),
             saved_now: None,
+            git: super::git_setup::GitSetup::new(),
         };
         f.look_for_lost_work();
         f
@@ -379,6 +382,7 @@ impl Files {
         }
         let shared = self.shared.clone();
         shell.commands.register("file.quit", Handler::new(move || shared.cmds.borrow_mut().push(Cmd::Quit)));
+        self.git.register(shell);
         // The asker: a question is shown as a sheet by `dialogs.rs`, and answers through the reply it was handed.
         let shared = self.shared.clone();
         self.choices.set_asker(Some(Rc::new(move |def, reply| {
@@ -388,6 +392,16 @@ impl Files {
             }
             *shared.ask.borrow_mut() = Some(ChoiceAsk::new(def, reply));
         })));
+    }
+
+    /// The git folder the drawing in front is saved in: looked at when it changes, offered a set-up once (`git_setup.rs`).
+    fn git_frame(&mut self, shell: &mut Shell) {
+        let (path, has_steps) = {
+            let s = self.store.borrow();
+            (s.ui().file_path.clone(), s.nested_tag().is_none() && (s.can_undo() || s.can_redo()))
+        };
+        let free = !self.dialog_up() && matches!(self.busy, Busy::Idle);
+        self.git.frame(path.as_deref(), has_steps, free, &self.choices, shell, &self.ctx);
     }
 
     pub fn context(&self) -> egui::Context {
@@ -497,6 +511,7 @@ impl Files {
         self.autosave_tick(now);
         self.close_requested(&mut acts);
         self.sync_title();
+        self.git_frame(shell);
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         self.worst_frame_ms = self.worst_frame_ms.max(ms);
         match wake_for(matches!(self.busy, Busy::Idle) && self.tab_ops.is_empty() && self.quit_run.is_none() && !self.reopen.active(), self.waiting_for_answer(), self.found_rx.is_some()) {
@@ -772,6 +787,7 @@ impl Files {
                 shell.say(note.unwrap_or_else(|| "Saved.".to_string()));
                 // Quill hears about it (`more6/pet`): the window hands it on.
                 self.saved_now = Some(SavedNow { made });
+                self.git.saved();
                 if let Some(a) = after {
                     self.run_after(a, acts);
                 }

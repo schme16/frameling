@@ -154,6 +154,10 @@ pub struct CanvasView {
     /// A text box had the keyboard when the frame began: a key it finishes with (Enter in a search box) is still the box's, even though
     /// the box has let go by the time the canvas looks. Set by the host at the start of each frame.
     pub typing_at_start: bool,
+    /// A question, a dialog, the palette or a menu is open over the page (the shell's `overlay_up`): the keys are its own, so Enter on
+    /// a question's OK does not also play the animation. The canvas is drawn before the sheet, so it can't wait for the sheet to take
+    /// the key. Set by the host each frame.
+    pub overlay_up: bool,
     /// A pen is at the tablet: a middle-button press is its button's copy, which the pen's own settings already act on, so it doesn't
     /// pan as well (it panned and picked a colour at once).
     pub pen_near: bool,
@@ -263,6 +267,7 @@ impl CanvasView {
             space_tap_plays: true,
             enter_held: false,
             typing_at_start: false,
+            overlay_up: false,
             pen_near: false,
             overrides: Default::default(),
             stats: Stats::default(),
@@ -826,19 +831,19 @@ impl CanvasView {
                 }
                 egui::Event::Key { key: egui::Key::Space, pressed, repeat, modifiers, .. } if !typing => {
                     if pressed && !modifiers.ctrl && !modifiers.mac_cmd && !modifiers.alt {
-                        if !repeat && !self.space_down {
+                        if !repeat && !self.space_down && !self.overlay_up {
                             self.space_down = true;
                             self.space.press(self.now_ms);
                         }
                     } else if !pressed && self.space_down {
                         self.space_down = false;
                         // A quick tap of Space plays or pauses; holding it and dragging only moves the page.
-                        if self.space.release(self.now_ms) && self.gesture.is_none() && self.space_tap_plays {
+                        if self.space.release(self.now_ms) && self.gesture.is_none() && self.space_tap_plays && !self.overlay_up {
                             self.run(Act::Play);
                         }
                     }
                 }
-                egui::Event::Key { key, pressed: true, repeat, modifiers, .. } if !typing => {
+                egui::Event::Key { key, pressed: true, repeat, modifiers, .. } if !typing && !self.overlay_up => {
                     if self.space_down {
                         self.space.spoil();
                     }

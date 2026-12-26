@@ -1927,7 +1927,7 @@ checksum = "5905ec755cc8386d7928353e4d356d2be3e89e81e5ca01fe630a1ca4d08dc175"
 
 [[package]]
 name = "fl-app"
-version = "0.5.16"
+version = "0.5.17"
 dependencies = [
  "anyhow",
  "arboard",
@@ -1990,7 +1990,7 @@ dependencies = [
 
 [[package]]
 name = "fl-audio"
-version = "0.5.16"
+version = "0.5.17"
 dependencies = [
  "cpal",
  "fl-doc",
@@ -2006,7 +2006,7 @@ dependencies = [
 
 [[package]]
 name = "fl-dab"
-version = "0.5.16"
+version = "0.5.17"
 dependencies = [
  "fl-pen",
  "flate2",
@@ -2016,7 +2016,7 @@ dependencies = [
 
 [[package]]
 name = "fl-doc"
-version = "0.5.16"
+version = "0.5.17"
 dependencies = [
  "fl-format",
  "fl-geom",
@@ -2028,7 +2028,7 @@ dependencies = [
 
 [[package]]
 name = "fl-export"
-version = "0.5.16"
+version = "0.5.17"
 dependencies = [
  "ab_glyph",
  "anyhow",
@@ -2054,7 +2054,7 @@ dependencies = [
 
 [[package]]
 name = "fl-font"
-version = "0.5.16"
+version = "0.5.17"
 dependencies = [
  "fl-doc",
  "fl-export",
@@ -2069,7 +2069,7 @@ dependencies = [
 
 [[package]]
 name = "fl-format"
-version = "0.5.16"
+version = "0.5.17"
 dependencies = [
  "anyhow",
  "flate2",
@@ -2085,7 +2085,7 @@ dependencies = [
 
 [[package]]
 name = "fl-geom"
-version = "0.5.16"
+version = "0.5.17"
 dependencies = [
  "fl-format",
  "flate2",
@@ -2097,7 +2097,7 @@ dependencies = [
 
 [[package]]
 name = "fl-import"
-version = "0.5.16"
+version = "0.5.17"
 dependencies = [
  "base64 0.22.1",
  "fl-dab",
@@ -2121,7 +2121,7 @@ dependencies = [
 
 [[package]]
 name = "fl-lipsync"
-version = "0.5.16"
+version = "0.5.17"
 dependencies = [
  "fl-doc",
  "fl-format",
@@ -2132,7 +2132,7 @@ dependencies = [
 
 [[package]]
 name = "fl-mascot"
-version = "0.5.16"
+version = "0.5.17"
 dependencies = [
  "fl-dab",
  "fl-doc",
@@ -2144,7 +2144,7 @@ dependencies = [
 
 [[package]]
 name = "fl-media"
-version = "0.5.16"
+version = "0.5.17"
 dependencies = [
  "fl-dab",
  "fl-format",
@@ -2155,7 +2155,7 @@ dependencies = [
 
 [[package]]
 name = "fl-particles"
-version = "0.5.16"
+version = "0.5.17"
 dependencies = [
  "fl-doc",
  "fl-format",
@@ -2168,7 +2168,7 @@ dependencies = [
 
 [[package]]
 name = "fl-pen"
-version = "0.5.16"
+version = "0.5.17"
 dependencies = [
  "flate2",
  "libm",
@@ -2177,7 +2177,7 @@ dependencies = [
 
 [[package]]
 name = "fl-pixel"
-version = "0.5.16"
+version = "0.5.17"
 dependencies = [
  "base64 0.22.1",
  "fl-dab",
@@ -2191,7 +2191,7 @@ dependencies = [
 
 [[package]]
 name = "fl-plugins"
-version = "0.5.16"
+version = "0.5.17"
 dependencies = [
  "base64 0.22.1",
  "fl-doc",
@@ -2212,7 +2212,7 @@ dependencies = [
 
 [[package]]
 name = "fl-render"
-version = "0.5.16"
+version = "0.5.17"
 dependencies = [
  "anyhow",
  "fl-dab",
@@ -2239,7 +2239,7 @@ dependencies = [
 
 [[package]]
 name = "fl-share"
-version = "0.5.16"
+version = "0.5.17"
 dependencies = [
  "anyhow",
  "fl-doc",
@@ -2264,7 +2264,7 @@ dependencies = [
 
 [[package]]
 name = "fl-stream"
-version = "0.5.16"
+version = "0.5.17"
 dependencies = [
  "fancy-regex",
  "fl-doc",
@@ -2282,7 +2282,7 @@ dependencies = [
 
 [[package]]
 name = "fl-text"
-version = "0.5.16"
+version = "0.5.17"
 dependencies = [
  "fl-doc",
  "fl-format",
